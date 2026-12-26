@@ -1487,8 +1487,18 @@ impl Space {
             let mut others = Vec::new();
             let mut found = None;
             while others.len() < 64 && (others.len() as u64 + 1) * (card + own) <= TRIED {
-                let (a, b) = (self.heap(card)?, self.heap_of(own, ordinary, D3D12_HEAP_FLAG_NONE)?);
+                // Linux (Wine/vkd3d-proton) hands out addresses downwards, so the card's heap first never
+                // leaves the ordinary one right behind it: try both orders in turn (tequila#82, cause 1;
+                // the alternating order is Elinchi's, tested there).
+                let (a, b) = if others.len() % 2 == 0 {
+                    let a = self.heap(card)?;
+                    (a, self.heap_of(own, ordinary, D3D12_HEAP_FLAG_NONE)?)
+                } else {
+                    let b = self.heap_of(own, ordinary, D3D12_HEAP_FLAG_NONE)?;
+                    (self.heap(card)?, b)
+                };
                 if b.cpu == a.cpu + card as usize {
+                    tracing::info!(try_ = others.len() + 1, "space: card and ordinary heaps in a row");
                     found = Some(vec![(card, a), (own, b)]);
                     break;
                 }
