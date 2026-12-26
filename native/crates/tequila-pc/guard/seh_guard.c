@@ -30,19 +30,27 @@ int tequila_compiler_filter(const EXCEPTION_RECORD *record, HMODULE compiler, Co
 }
 
 // The driver may load the DLL lazily inside the first creation, so it is looked for only on a fault.
+#ifdef _MSC_VER
 static int filter(EXCEPTION_POINTERS *ep, CompilerFault *fault) {
     if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
         return EXCEPTION_CONTINUE_SEARCH;
     return tequila_compiler_filter(ep->ExceptionRecord, GetModuleHandleW(L"amdxc64.dll"), fault);
 }
+#endif
 
 // Only the COM call is protected. A fault may leave a partially initialized output.
 HRESULT tequila_guarded_pipeline(ID3D12Device2 *device, const D3D12_PIPELINE_STATE_STREAM_DESC *desc, REFIID iid, void **out,
                                  CompilerFault *fault) {
+#ifdef _MSC_VER
     __try {
         return ID3D12Device2_CreatePipelineState(device, desc, iid, out);
     } __except (filter(GetExceptionInformation(), fault)) {
         *out = NULL;
         return E_FAIL;
     }
+#else
+    // MinGW (Linux cross build) has no __try; the guard is for AMD's compiler only, which this build does not target.
+    (void)fault;
+    return ID3D12Device2_CreatePipelineState(device, desc, iid, out);
+#endif
 }

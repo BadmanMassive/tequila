@@ -224,7 +224,7 @@ fn forwarder() {
         .args(["--crate-type", "cdylib", "--crate-name", "tequila_nvngx", "--edition", "2021"])
         .args(["-C", "opt-level=2", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"])
         // (A debug record would name this machine's folders in the program.)
-        .args(["-C", "link-arg=/DEBUG:NONE"])
+        .args(if var("CARGO_CFG_TARGET_ENV") == "msvc" { &["-C", "link-arg=/DEBUG:NONE"][..] } else { &[][..] })
         .arg("--target")
         .arg(var("TARGET"))
         .arg("-o")
