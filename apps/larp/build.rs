@@ -38,6 +38,14 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
+    } else if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+        // mingw cross-build for Linux/Proton (ported from our LarpCity build):
+        // MSVC's SDK auto-links the COM/DirectX GUIDs, mingw does not.
+        println!("cargo:rustc-link-arg-bins=-luuid");
+        println!("cargo:rustc-link-arg-bins=-ldxguid");
+        // Self-contained under Proton: no libstdc++-6.dll / libgcc_s to ship.
+        println!("cargo:rustc-link-arg-bins=-static-libgcc");
+        println!("cargo:rustc-link-arg-bins=-static-libstdc++");
     }
     built_in_raw(&[]);
     replacements();
