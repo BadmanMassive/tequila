@@ -552,6 +552,9 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
     runs below normal priority, on all of the processor's threads but two. The two share a page of memory: how many are done of how many, whether the game
     wants to begin, and at the end which files the driver and Windows have something of it in. If the game goes, the other one does, too, and one that
     gives no sign of life for two minutes before it has said how much there is to do is ended.
+  * **Another driver or build of Direct3D** has no use for the blobs, and the files begin anew. Under Wine the build of Direct3D is vkd3d-proton's, which
+    changes with Proton and goes back with it: there the store before is put aside (`pipelines-<head>.bin` and `.list`) and taken back when its head
+    returns. One is kept, or `LARP_PC_RENDER_SHELVES=<n>` (0: none, as on Windows).
   * **When the driver's compiler crashes** it takes that process with it (`broken.rs`). What is written by then stays. In the shared page each thread also
     notes the name of what it compiles, and that outlives the process; so whoever started it starts another, which first makes what was in hand then,
     one at a time. A pipeline it crashes on alone, too, goes on a list, `broken.txt` beside the blobs, with its name and programs, and the log says so. What is on the list
