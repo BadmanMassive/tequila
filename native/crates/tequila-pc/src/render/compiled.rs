@@ -162,10 +162,74 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// How many stores of other heads are kept beside the one in use (`LARP_PC_RENDER_SHELVES=<n>`, 0: none).
+const SHELVES: usize = 2;
+
+/// The store of another head is put aside, not emptied, and one put aside earlier for this head comes back: under Wine the head changes with
+/// every build of vkd3d-proton (Proton's updates, a vkd3d of one's own), and going back to one would otherwise compile all of it again. Before the
+/// files are opened, because an open file cannot be renamed. What goes wrong here only costs what is kept: `open` begins anew as before.
+fn shelve(folder: &Path, head: &[u8; HEAD]) {
+    let shelf = |of: &[u8], ending: &str| folder.join(format!("pipelines-{:016x}.{ending}", sum(of)));
+    let (code, list) = (folder.join(CODE), folder.join(LIST));
+    let head_of = |path: &Path| -> Option<[u8; HEAD]> {
+        let mut have = [0; HEAD];
+        let f = File::open(path).ok()?;
+        (f.metadata().ok()?.len() > HEAD as u64 && read_all(&f, &mut have, 0).is_ok()).then_some(have)
+    };
+    let (Some(had), Some(listed)) = (head_of(&code), head_of(&list)) else {
+        return restore(folder, head, &shelf);
+    };
+    if had == *head && listed == *head {
+        return;
+    }
+    if had == listed {
+        let moved = std::fs::rename(&code, shelf(&had, "bin")).and_then(|()| std::fs::rename(&list, shelf(&had, "list")));
+        match moved {
+            Ok(()) => tracing::info!("PC renderer: the kept pipelines of another driver or Direct3D are put aside ({})", shelf(&had, "bin").display()),
+            Err(e) => tracing::warn!("PC renderer: the kept pipelines of another driver or Direct3D could not be put aside, they begin anew: {e}"),
+        }
+    }
+    restore(folder, head, &shelf);
+    let most = std::env::var("LARP_PC_RENDER_SHELVES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(SHELVES);
+    let mut shelved: Vec<_> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with("pipelines-") && n.ends_with(".bin")))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    shelved.sort();
+    while shelved.len() > most {
+        let (_, bin) = shelved.remove(0);
+        let _ = std::fs::remove_file(bin.with_extension("list"));
+        match std::fs::remove_file(&bin) {
+            Ok(()) => tracing::info!("PC renderer: the oldest kept pipelines put aside are deleted ({})", bin.display()),
+            Err(e) => tracing::warn!("PC renderer: {}: {e}", bin.display()),
+        }
+    }
+}
+
+/// One put aside for this head is taken back, if there is one and nothing is in the way.
+fn restore(folder: &Path, head: &[u8; HEAD], shelf: &dyn Fn(&[u8], &str) -> std::path::PathBuf) {
+    let (bin, list) = (shelf(head, "bin"), shelf(head, "list"));
+    let full = |name: &str| std::fs::metadata(folder.join(name)).is_ok_and(|m| m.len() > HEAD as u64);
+    if !bin.exists() || !list.exists() || full(CODE) || full(LIST) {
+        return;
+    }
+    for name in [CODE, LIST] {
+        let _ = std::fs::remove_file(folder.join(name));
+    }
+    match std::fs::rename(&bin, folder.join(CODE)).and_then(|()| std::fs::rename(&list, folder.join(LIST))) {
+        Ok(()) => tracing::info!("PC renderer: the kept pipelines of this driver and Direct3D are taken back from {}", bin.display()),
+        Err(e) => tracing::warn!("PC renderer: the kept pipelines put aside for this driver could not be taken back: {e}"),
+    }
+}
+
 impl Compiled {
     /// The files of a folder, for the card and driver `head` names ([`card`]). An error: somebody else writes them, or they cannot be.
     pub(crate) fn open(folder: &Path, head: [u8; HEAD]) -> Result<Compiled, String> {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        shelve(folder, &head);
         let patience = Patience::of(Duration::from_secs(2));
         let file = |name: &str| {
             let path = folder.join(name);
