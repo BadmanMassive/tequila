@@ -135,7 +135,32 @@ fn signature(device: &ID3D12Device, samplers: &[Words], number: u32) -> Result<I
 
 /// Every sampler of the list takes its place, for a device nothing was made with yet. They have it for as long as what comes back is there.
 pub(super) fn take(device: &ID3D12Device) -> Result<Vec<ID3D12RootSignature>, String> {
-    ORDER.iter().map(|&w| signature(device, &[w], 0)).collect()
+    let taken = ORDER.iter().map(|&w| signature(device, &[w], 0)).collect::<Result<Vec<_>, _>>()?;
+    first_pipeline(device);
+    Ok(taken)
+}
+
+/// Under Wine the samplers are heard of later: vkd3d-proton gives the driver a root signature's samplers only with a pipeline (as embedded
+/// samplers of `VK_EXT_descriptor_heap`), so the root signatures above leave the order to whatever pipeline a process makes first, and that
+/// differs between the game, the compile before play and a trial. So the program that reads through all of them, in [`ORDER`], is made here,
+/// as the first pipeline of every process, and stays. `LARP_PC_SAMPLERS_FIRST=0`: not; `1`: on Windows, too.
+fn first_pipeline(device: &ID3D12Device) {
+    let asked = std::env::var("LARP_PC_SAMPLERS_FIRST").ok();
+    let on = match asked.as_deref().map(str::trim) {
+        Some("0") => false,
+        Some("1") => true,
+        _ => crate::panels::f1::base::rig::on_wine(),
+    };
+    if !on {
+        return;
+    }
+    match probe(device, 0, &[]) {
+        Ok(made) => {
+            tracing::info!("PC renderer: the samplers' places are taken by a first pipeline that reads through all {} (LARP_PC_SAMPLERS_FIRST=0: not)", ORDER.len());
+            std::mem::forget(made);
+        }
+        Err(why) => tracing::warn!("PC renderer: no first pipeline for the samplers' places: {why}"),
+    }
 }
 
 /// The program that reads through every sampler of the list, with what the driver made of it before, if that is known.
