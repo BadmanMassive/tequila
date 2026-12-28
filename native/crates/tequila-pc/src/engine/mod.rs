@@ -15,6 +15,7 @@ mod bvh_pool;
 pub mod color_filter;
 mod command_pages;
 mod crashguard;
+mod vehicleguard;
 pub mod crowds;
 mod csm_tuning;
 pub mod cutscene_bars;
@@ -199,6 +200,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         record32::install(base)?;
         crashguard::install(crate::title::BUILD, base);
         repairguard::install(crate::title::BUILD, base);
+        vehicleguard::install(crate::title::BUILD, base);
     }
     jobpool::install(crate::title::BUILD, base);
     poolfull::install(crate::title::BUILD, base);
