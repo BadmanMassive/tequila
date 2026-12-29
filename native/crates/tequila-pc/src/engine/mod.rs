@@ -56,6 +56,7 @@ mod record_guard;
 mod record_room;
 mod repairguard;
 pub mod shapes;
+mod requests;
 mod small;
 mod spins;
 mod split;
@@ -166,6 +167,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         joinwake::install(crate::title::BUILD, base);
         jobs::install(base)?;
         uploads::install(base)?;
+        requests::install(base)?;
         object_room::install(base)?;
         draw_distance::install(base, hooks)?;
         view_watch::install(base);
