@@ -64,6 +64,7 @@ mod steady_reflections;
 mod tables;
 mod textures;
 pub mod threads;
+mod uploads;
 mod tree_fade;
 mod tree_keys;
 mod tree_quality;
@@ -164,6 +165,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         // (It compares the places the next one changes.)
         joinwake::install(crate::title::BUILD, base);
         jobs::install(base)?;
+        uploads::install(base)?;
         object_room::install(base)?;
         draw_distance::install(base, hooks)?;
         view_watch::install(base);
