@@ -73,8 +73,10 @@ pub(crate) const GRANULE: u64 = 64 << 10;
 const PER: u64 = STEP / GRANULE;
 /// The size of a heap whose granules are dealt out one by one. Small: one granule in use keeps all of it. And it costs no more: memory of the
 /// card that the processor sees takes 0.35 ms to make for each MiB and 0.25 ms to give back, in heaps of whatever size.
-/// 1 MiB heaps (vodka-continued 0c36716, GPL-3.0-or-later) cut internal waste on 8-12 GiB cards without losing frame rate.
-const HEAP: u64 = 1 << 20;
+/// Not under 2 MiB, though: vkd3d-proton cuts smaller heaps for buffers out of blocks of 16 MiB (`vkd3d_memory_info_allow_suballocate`), and such a
+/// block goes back only when nothing at all is left in it. With heaps of 1 MiB (vodka-continued 0c36716, GPL-3.0-or-later) those that went back
+/// left holes on the card under Linux that no count of ours shows.
+const HEAP: u64 = 2 << 20;
 /// Frames such a heap stays with nothing in it.
 const KEPT: u64 = 300;
 /// With fewer free granules than this, heaps are made ahead of need ...
@@ -92,12 +94,11 @@ struct Reserve {
 
 impl Reserve {
     fn for_budget(pressure: Pressure, enabled: bool, trim_empty: bool, prompt: bool, tune: bool) -> Self {
-        let tiles = (HEAP / GRANULE) as usize;
         // SPARE_TUNE=0 still requests prompt trimming, always respecting the burst reserve.
         let immediate = enabled && trim_empty && prompt && !tune;
         match (enabled, pressure) {
-            (true, Pressure::Tight) => Self { spare: (16 << 20) / HEAP as usize, low: 8 * tiles, immediate: true },
-            (true, Pressure::Small) => Self { spare: (24 << 20) / HEAP as usize, low: 16 * tiles, immediate },
+            (true, Pressure::Tight) => Self { spare: (16 << 20) / HEAP as usize, low: (8 << 20) / GRANULE as usize, immediate: true },
+            (true, Pressure::Small) => Self { spare: (24 << 20) / HEAP as usize, low: (16 << 20) / GRANULE as usize, immediate },
             _ => Self { spare: SPARE, low: LOW, immediate },
         }
     }
@@ -3511,18 +3512,24 @@ mod tests {
         assert!(said.is_empty(), "{said:?}");
     }
 
+    /// vkd3d-proton cuts heaps for buffers under 2 MiB out of blocks of 16 MiB, which one heap that is still there keeps on the card.
+    #[test]
+    fn a_heap_is_large_enough_to_be_memory_of_its_own_under_linux() {
+        const { assert!(HEAP >= 2 << 20) };
+    }
+
     #[test]
     fn normal_pressure_keeps_the_stock_burst_reserve() {
-        assert_eq!((SPARE, LOW), (48, 512));
+        assert_eq!((SPARE, LOW), (24, 512));
         assert_eq!(LOW as u64 * GRANULE, 32 << 20);
-        assert_eq!(Reserve::for_budget(Pressure::Normal, true, true, true, true), Reserve { spare: 48, low: 512, immediate: false });
+        assert_eq!(Reserve::for_budget(Pressure::Normal, true, true, true, true), Reserve { spare: 24, low: 512, immediate: false });
     }
 
     #[test]
     fn spare_and_refill_respect_the_floors_with_every_trim_setting() {
         let original = Reserve { spare: SPARE, low: LOW, immediate: false };
         let tiles = (HEAP / GRANULE) as usize;
-        for (pressure, spare, low) in [(Pressure::Normal, 48, 32), (Pressure::Small, 24, 16), (Pressure::Tight, 16, 8)] {
+        for (pressure, spare, low) in [(Pressure::Normal, 24, 16), (Pressure::Small, 12, 8), (Pressure::Tight, 8, 4)] {
             for trim in [false, true] {
                 for prompt in [false, true] {
                     for tune in [false, true] {
