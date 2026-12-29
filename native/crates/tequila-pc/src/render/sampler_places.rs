@@ -231,7 +231,8 @@ pub(super) fn take(device: &ID3D12Device) -> Result<Vec<ID3D12RootSignature>, St
 /// Under Wine the samplers are heard of later: vkd3d-proton gives the driver a root signature's samplers only with a pipeline (as embedded
 /// samplers of `VK_EXT_descriptor_heap`), so the root signatures above leave the order to whatever pipeline a process makes first, and that
 /// differs between the game, the compile before play and a trial. So the program that reads through all of them, in [`ORDER`], is made here,
-/// as the first pipeline of every process, and stays. `LARP_PC_SAMPLERS_FIRST=0`: not; `1`: on Windows, too.
+/// as the first pipeline of every process, and stays. Right behind it comes the same program with [`WIDE`] in front and as many of [`ORDER`] as it
+/// has registers left, so those take the next places. `LARP_PC_SAMPLERS_FIRST=0`: not; `1`: on Windows, too.
 fn first_pipeline(device: &ID3D12Device) {
     let asked = std::env::var("LARP_PC_SAMPLERS_FIRST").ok();
     let on = match asked.as_deref().map(str::trim) {
@@ -242,20 +243,33 @@ fn first_pipeline(device: &ID3D12Device) {
     if !on {
         return;
     }
-    match probe(device, 0, &[]) {
-        Ok(made) => {
-            tracing::info!("PC renderer: the samplers' places are taken by a first pipeline that reads through all {} (LARP_PC_SAMPLERS_FIRST=0: not)", ORDER.len());
-            std::mem::forget(made);
+    for (n, samplers) in [ORDER, behind()].iter().enumerate() {
+        match probe_of(device, samplers, 0, &[]) {
+            Ok(Ok(made)) => {
+                tracing::info!("PC renderer: the samplers' places are taken by first pipeline {} of 2 (LARP_PC_SAMPLERS_FIRST=0: not)", n + 1);
+                std::mem::forget(made);
+            }
+            Ok(Err(why)) => return tracing::warn!("PC renderer: no first pipeline {} for the samplers' places: {why}", n + 1),
+            Err(why) => return tracing::warn!("PC renderer: no first pipeline {} for the samplers' places: {why}", n + 1),
         }
-        Err(why) => tracing::warn!("PC renderer: no first pipeline for the samplers' places: {why}"),
     }
+}
+
+/// As many as the program reads through: [`WIDE`], and then [`ORDER`] from its beginning, which have their places already.
+fn behind() -> [Words; ORDER.len()] {
+    std::array::from_fn(|i| WIDE.get(i).copied().unwrap_or_else(|| ORDER[i - WIDE.len()]))
 }
 
 const WHAT: &str = "a pipeline that reads through samplers";
 
 /// The program that reads through every sampler of the list, with what the driver made of it before, if that is known. Or what the driver says of it.
 fn probe(device: &ID3D12Device, number: u32, before: &[u8]) -> Result<windows::core::Result<(ID3D12RootSignature, ID3D12PipelineState)>, String> {
-    let signature = signature(device, &ORDER, number)?;
+    probe_of(device, &ORDER, number, before)
+}
+
+/// The same program with these samplers in its registers.
+fn probe_of(device: &ID3D12Device, samplers: &[Words; ORDER.len()], number: u32, before: &[u8]) -> Result<windows::core::Result<(ID3D12RootSignature, ID3D12PipelineState)>, String> {
+    let signature = signature(device, samplers, number)?;
     let mut desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
         pRootSignature: ManuallyDrop::new(Some(signature.clone())),
         CS: D3D12_SHADER_BYTECODE { pShaderBytecode: PROBE.as_ptr().cast(), BytecodeLength: PROBE.len() },
@@ -466,6 +480,15 @@ mod tests {
     const ASKED: &str = "TEQUILA_TEST_PLACES";
     /// Somebody else's samplers.
     const OTHERS: [Words; 2] = [[0x15, 1, 1, 1, 0, 1, 1, 0, 0, 0x4000_0000], [0x15, 4, 4, 4, 0, 1, 1, 0, 0, 0x4000_0000]];
+
+    #[test]
+    fn the_second_first_pipeline_adds_the_wide_ones_and_nothing_else() {
+        let all = behind();
+        assert_eq!(all[..WIDE.len()], WIDE);
+        assert!(all[WIDE.len()..].iter().all(|w| ORDER.contains(w)));
+        assert!(!ORDER.iter().any(|w| WIDE.contains(w)));
+        assert!((1..all.len()).all(|i| !all[..i].contains(&all[i])), "each once");
+    }
 
     #[test]
     fn only_complete_probes_for_this_device_reach_the_driver() {
