@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use tequila_input::{Asked, mnk, pad};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VSC_TO_VK_EX, MapVirtualKeyW};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, MAPVK_VSC_TO_VK_EX, MapVirtualKeyW, VK_SHIFT};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, HTCLIENT, IDC_ARROW, LoadCursorW, SetCursor, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN,
@@ -232,6 +232,24 @@ pub fn load(settings: std::path::PathBuf) {
     f1::load(settings);
 }
 
+const END: u8 = 0x23;
+
+/// Whether that press is for VIPT: End (not the number pad's), for who has had VIPT on since the start, and not while the key does something else.
+fn for_vipt(key: usize, lparam: isize, seen: bool, taken: impl FnOnce(u8) -> bool) -> bool {
+    const EXTENDED: isize = 1 << 24;
+    seen && key == usize::from(END) && lparam & EXTENDED != 0 && !taken(END)
+}
+
+/// Whether the player has that key for the game, a mod, or something else of Tequila's.
+fn has_other_use(key: u8) -> bool {
+    let own = [mnk::Own::NeuralRendering, mnk::Own::OnFoot, mnk::Own::CursorLock, mnk::Own::FirstPerson, mnk::Own::AutoCenter];
+    mnk::control_on(key)
+        || tequila_input::mod_key(key.into())
+        || is_overlay_key(key.into())
+        || screenshot::is_key(key.into())
+        || own.into_iter().any(|own| mnk::is_own_key(own, key))
+}
+
 /// A message for the game's window. True: it was for a panel, and Windows has nothing more to do with it.
 pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
     const F1: usize = 0x70;
@@ -305,6 +323,16 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
         WM_KEYDOWN | WM_SYSKEYDOWN if ours && screenshot::is_key(wparam) => {
             if !again {
                 screenshot::take();
+            }
+            true
+        }
+        WM_KEYDOWN if ours && !open() && for_vipt(wparam, lparam, render::vipt::seen(), has_other_use) => {
+            // SAFETY: a plain question about a key.
+            let shift = unsafe { GetKeyState(VK_SHIFT.into()) } < 0;
+            match shift {
+                _ if again => {}
+                false => settings::turn_vipt(),
+                true => settings::turn_vipt_split(),
             }
             true
         }

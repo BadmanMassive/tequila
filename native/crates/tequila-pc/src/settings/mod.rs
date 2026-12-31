@@ -1133,6 +1133,42 @@ fn keep_later_value(path: PathBuf, def: &'static Setting, value: &'static str) -
         .ok()
 }
 
+/// End: VIPT's light on or off until the game ends; the file keeps what the menu says. (That it is on is said when it is seen: `render::vipt::owe`.)
+pub(crate) fn turn_vipt() {
+    use crate::render::vipt;
+    if !vipt::on() {
+        return begin_vipt();
+    }
+    vipt::off_for_now();
+    let said = try_out("vipt", "off");
+    crate::panels::brief(said.as_ref().err().map_or("VIPT off", String::as_str));
+}
+
+fn begin_vipt() {
+    use crate::render::vipt;
+    if let Err(why) = try_out("vipt", "on") {
+        return crate::panels::brief(&format!("VIPT: {why}"));
+    }
+    vipt::owe();
+    if !vipt::ready() {
+        crate::panels::brief("VIPT is starting: a few seconds, the first time a minute or more");
+    }
+}
+
+/// Shift and End: that light beside the game's own, or over the whole picture. While it is off this turns it on, to be compared.
+pub(crate) fn turn_vipt_split() {
+    use crate::render::vipt;
+    let on = vipt::on();
+    let both = !on || !vipt::split();
+    if let Err(why) = try_out("vipt_split", if both { "on" } else { "off" }) {
+        return crate::panels::brief(&format!("VIPT: {why}"));
+    }
+    if !on || !vipt::runs() {
+        return begin_vipt();
+    }
+    crate::panels::brief(if both { vipt::BOTH } else { vipt::WHOLE });
+}
+
 /// Its key: neural rendering on or off, at once; the file keeps it, as the menu's row does.
 fn change_neural_rendering() {
     const KEY: &str = "neural_rendering";
