@@ -1905,6 +1905,7 @@ export default {
   "Windows ran out of virtual memory / pagefile (os error 1455): {0} Click below to set your pagefile to System Managed, then restart Windows.": "Windows sanal belleği / disk belleği dosyası tükendi (OS hatası 1455): {0} Disk belleği dosyanızı Sistem Yönetimli olarak ayarlamak için aşağıya tıklayın, ardından Windows'u yeniden başlatın.",
   "Windows reports {0} cores and {1} logical processors. If you experience stuttering, check SMT and motherboard gaming presets such as X3D Turbo Mode in your BIOS.": "Windows {0} çekirdek ve {1} mantıksal işlemci bildiriyor. Takılma yaşıyorsanız BIOS'unuzda SMT'yi ve X3D Turbo Mode gibi anakart oyun ön ayarlarını kontrol edin.",
   "With HDR on: leave out HDR10 metadata so Windows can process the picture as Dolby Vision. Auto: only when Windows sends Dolby Vision.": "HDR açıkken: Windows'un görüntüyü Dolby Vision olarak işleyebilmesi için HDR10 üst verilerini hariç tutar. Otomatik: yalnızca Windows Dolby Vision gönderdiğinde.",
+  "With Native on a GeForce card, 4× is the most.": "GeForce kartta Native ile en fazla 4× kullanılabilir.",
   "Workers": "İşçiler",
   "Works with JSON mod catalogs, GitHub repositories, WordPress sites, RSS and Atom feeds, and web pages that list mods.": "JSON mod katalogları, GitHub depoları, WordPress siteleri, RSS ve Atom akışları ve mod listeleyen web sayfalarıyla çalışır.",
   "World": "Dünya",

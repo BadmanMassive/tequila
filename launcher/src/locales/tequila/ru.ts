@@ -1905,6 +1905,7 @@ export default {
   "Windows ran out of virtual memory / pagefile (os error 1455): {0} Click below to set your pagefile to System Managed, then restart Windows.": "В Windows закончилась виртуальная память / файл подкачки (ошибка ОС 1455): {0} Нажмите ниже, чтобы перевести файл подкачки в режим «По выбору системы», затем перезагрузите Windows.",
   "Windows reports {0} cores and {1} logical processors. If you experience stuttering, check SMT and motherboard gaming presets such as X3D Turbo Mode in your BIOS.": "Windows сообщает о {0} ядрах и {1} логических процессорах. Если наблюдаются статтеры, проверьте в BIOS настройки SMT и игровые профили материнской платы, например X3D Turbo Mode.",
   "With HDR on: leave out HDR10 metadata so Windows can process the picture as Dolby Vision. Auto: only when Windows sends Dolby Vision.": "При включённом HDR: не передаёт метаданные HDR10, чтобы Windows могла обрабатывать изображение как Dolby Vision. Авто: только когда Windows выводит Dolby Vision.",
+  "With Native on a GeForce card, 4× is the most.": "С Native на видеокарте GeForce максимум — 4×.",
   "Workers": "Потоки",
   "Works with JSON mod catalogs, GitHub repositories, WordPress sites, RSS and Atom feeds, and web pages that list mods.": "Работает с JSON-каталогами, репозиториями GitHub, сайтами на WordPress, лентами RSS и Atom и страницами со списком модов.",
   "World": "Мир",

@@ -1907,6 +1907,7 @@ export default {
   "Windows ran out of virtual memory / pagefile (os error 1455): {0} Click below to set your pagefile to System Managed, then restart Windows.": "Windows 虚拟内存 / 页面文件不足（错误代码 1455）：{0} 请点击下方按钮将页面文件设为“系统管理的大小”，然后重启 Windows。",
   "Windows reports {0} cores and {1} logical processors. If you experience stuttering, check SMT and motherboard gaming presets such as X3D Turbo Mode in your BIOS.": "Windows 报告有 {0} 个核心和 {1} 个逻辑处理器。如果遇到卡顿，请检查 BIOS 中的 SMT 以及 X3D Turbo Mode 等主板游戏预设。",
   "With HDR on: leave out HDR10 metadata so Windows can process the picture as Dolby Vision. Auto: only when Windows sends Dolby Vision.": "开启 HDR 时：省略 HDR10 元数据，以便 Windows 按杜比视界处理画面。自动：仅在 Windows 输出杜比视界时生效。",
+  "With Native on a GeForce card, 4× is the most.": "在 GeForce 显卡上使用 Native 时，最高为 4×。",
   "Workers": "线程",
   "Works with JSON mod catalogs, GitHub repositories, WordPress sites, RSS and Atom feeds, and web pages that list mods.": "支持 JSON 模组目录、GitHub 仓库、WordPress 网站、RSS 和 Atom 订阅源，以及列出模组的网页。",
   "World": "世界",

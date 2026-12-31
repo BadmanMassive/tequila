@@ -1905,6 +1905,7 @@ export default {
   "Windows ran out of virtual memory / pagefile (os error 1455): {0} Click below to set your pagefile to System Managed, then restart Windows.": "Windows の仮想メモリ／ページファイルが不足しました (os error 1455): {0} 下をクリックしてページファイルを「システム管理サイズ」に設定し、Windows を再起動してください。",
   "Windows reports {0} cores and {1} logical processors. If you experience stuttering, check SMT and motherboard gaming presets such as X3D Turbo Mode in your BIOS.": "Windows は {0} コアと {1} 論理プロセッサを認識しています。カクつきが発生する場合は、BIOS で SMT や X3D Turbo Mode などのマザーボードのゲーム用プリセットを確認してください。",
   "With HDR on: leave out HDR10 metadata so Windows can process the picture as Dolby Vision. Auto: only when Windows sends Dolby Vision.": "HDR オン時: Windows が映像を Dolby Vision として処理できるよう HDR10 メタデータを省略します。自動: Windows が Dolby Vision を送信しているときのみ有効。",
+  "With Native on a GeForce card, 4× is the most.": "GeForce で Native を使う場合、最大は 4× です。",
   "Workers": "ワーカー",
   "Works with JSON mod catalogs, GitHub repositories, WordPress sites, RSS and Atom feeds, and web pages that list mods.": "JSONのMODカタログ、GitHubリポジトリ、WordPressサイト、RSS・Atomフィード、MODを一覧するWebページに対応しています。",
   "World": "ワールド",
