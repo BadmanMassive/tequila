@@ -776,8 +776,14 @@ async function lookForGame(): Promise<void> {
  * ============================================================================ */
 
 function setNotice(text?: unknown, error = false, actions?: NoticeAction[]): void {
-  notice = text === undefined || text === '' ? undefined : { text: String(text), error, actions }
+  notice = text === undefined || text === '' ? undefined : { text: error ? withAccessHint(String(text)) : String(text), error, actions }
   renderNotice()
+}
+
+/** Windows' "access denied" says nothing about what to do. */
+function withAccessHint(text: string): string {
+  if (!/os error 5(?!\d)|access is denied/i.test(text) || /antivirus/i.test(text)) return text
+  return `${text} Close the game if it is running, check your antivirus exclusions, and verify folder permissions.`
 }
 
 /** The game's folder is for the player to choose, and links (AMD notice, driver page) are no fixes: those have buttons of their own. */
@@ -2641,6 +2647,7 @@ function renderTitleSettingRow(def: Definition): string {
           data-revert-kind="${isRes ? 'option' : 'setting'}" data-revert-key="${esc(def.key)}"
           title="Reset ${esc(def.label)}" aria-label="Reset ${esc(def.label)}"${dim.disabled ? ' disabled' : ''}>${icons.revert}</button>
         ${controlHtml}
+        ${def.key === 'screenshot_folder' ? `<button type="button" class="btn sm" data-action="open-screenshots-folder">${icons.folder}<span>Open folder</span></button>` : ''}
       </div>
     </div>${def.key === 'upscaler_mode' ? renderRenderScaleRow(dim) : ''}`
 }
@@ -3641,6 +3648,45 @@ function renderPadChordRow(): string {
     </div>`
 }
 
+type ControllerStatus = { xinput_slots: number[]; remap_apps: string[]; steam_running: boolean }
+
+/** Undefined until first asked for, null when it cannot be told. */
+let controllerStatus: ControllerStatus | null | undefined
+let controllerStatusLoading = false
+
+async function refreshControllerStatus(): Promise<void> {
+  if (controllerStatusLoading) return
+  controllerStatusLoading = true
+  updateControllerStatus()
+  try {
+    controllerStatus = await invoke<ControllerStatus>('controller_status')
+  } catch {
+    controllerStatus = null
+  } finally {
+    controllerStatusLoading = false
+    updateControllerStatus()
+  }
+}
+
+/** Only the card's text changes, so focus and a running key capture stay. */
+function updateControllerStatus(): void {
+  const host = el('controller-status')
+  if (host) host.innerHTML = controllerStatusHtml()
+}
+
+function controllerStatusHtml(): string {
+  const status = controllerStatus
+  if (controllerStatusLoading) return '<span class="setting-label">Checking controller\u2026</span>'
+  if (!status) return '<p class="setting-desc">Unavailable</p>'
+  const slots = status.xinput_slots
+  const found = slots.length
+    ? `Controller detected (${slots.length === 1 ? 'slot' : 'slots'} ${slots.join(', ')})`
+    : 'No XInput controller detected'
+  return `<span class="setting-label">${esc(found)}</span>
+    ${status.remap_apps.length ? `<p class="setting-desc">${esc(`Remap or input apps running: ${status.remap_apps.join(', ')}`)}</p>` : ''}
+    ${status.steam_running || !slots.length ? '<p class="setting-desc">If your controller does not respond or buttons feel swapped, turn off Steam Input for TEQUILA (when added to Steam) and check any remap app.</p>' : ''}`
+}
+
 function renderKeybindsTab(): string {
   // These launch options are independent of bindings.ini, even if reading the file fails.
   const launchControls = `
@@ -3651,7 +3697,13 @@ function renderKeybindsTab(): string {
 
     <div class="adv-section">
       <h3 class="adv-section-title">Controllers</h3>
-      <div class="flat-rows">${renderFieldByKey('padMenu')}${renderPadChordRow()}${dualsenseFields.map(renderFieldByKey).join('')}</div>
+      <div class="flat-rows">
+        <div class="setting-row">
+          <div class="setting-info" id="controller-status" role="status">${controllerStatusHtml()}</div>
+          <div class="setting-control-cell">
+            <button type="button" class="btn sm" data-action="refresh-controller-status">${icons.refresh}<span>Refresh</span></button>
+          </div>
+        </div>${renderFieldByKey('padMenu')}${renderPadChordRow()}${dualsenseFields.map(renderFieldByKey).join('')}</div>
     </div>`
 
   if (bindingsLoading && !bindingsState) {
@@ -4094,6 +4146,7 @@ function drawSettingsTabContent(): void {
   if (settingsTab === 'keybinds' && !bindingsState && !bindingsLoading && !bindingsError) {
     void refreshBindings()
   }
+  if (settingsTab === 'keybinds' && controllerStatus === undefined) void refreshControllerStatus()
   if (settingsTab === 'sound') void refreshAudioOutputs()
   if (settingsTab === 'game' && !releasesList && !releasesLoading && !releasesAutoLoaded && navigator.onLine !== false) {
     releasesAutoLoaded = true
@@ -7164,6 +7217,19 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     }
     case 'open-logs':
       await invoke<void>('open_logs')
+      break
+    case 'open-screenshots-folder': {
+      const chosen = String(settingValue('screenshot_folder') ?? '')
+      const currentScreenshotsDir = /^(default|tequila)?$/i.test(chosen) ? '' : chosen
+      try {
+        await invoke('open_screenshots_folder', { dir: currentScreenshotsDir || null })
+      } catch (error) {
+        setNotice(error, true)
+      }
+      break
+    }
+    case 'refresh-controller-status':
+      await refreshControllerStatus()
       break
     case 'report-problem': {
       if (reportBusy) return
