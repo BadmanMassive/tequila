@@ -132,6 +132,21 @@ enum Tier {
     Four,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The card a test is about, in place of the one of this PC (which is looked at only when the renderer starts).
+    static TESTED: std::cell::Cell<Option<Tier>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` as on a card of 6 GB that has nothing of ours lying outside.
+#[cfg(test)]
+pub(super) fn on_six<T>(f: impl FnOnce() -> T) -> T {
+    let before = TESTED.replace(Some(Tier::Six));
+    let done = f();
+    TESTED.set(before);
+    done
+}
+
 /// Whether nothing of ours lies outside the card (`outside` bytes do), nor did a while ago.
 fn calm(outside: u64, now: u64, until: &AtomicU64) -> bool {
     if outside >= super::strayed::WORTH_A_WORD {
@@ -143,6 +158,10 @@ fn calm(outside: u64, now: u64, until: &AtomicU64) -> bool {
 
 /// Whether the renderer's card is a calm 4 GB or 6 GB card with its own budget tier. (Under Wine nobody says what was put away.)
 fn tier() -> Tier {
+    #[cfg(test)]
+    if let Some(tier) = TESTED.get() {
+        return tier;
+    }
     static BEGAN: OnceLock<Instant> = OnceLock::new();
     static WINE: OnceLock<bool> = OnceLock::new();
     static UNTIL: AtomicU64 = AtomicU64::new(0);
@@ -359,7 +378,14 @@ pub(super) fn left([used, room]: [u64; 2]) -> i64 {
 }
 
 fn spill_at(room: u64) -> u64 {
-    room.saturating_sub((room / 10).max(FREE))
+    static MIB: OnceLock<u64> = OnceLock::new();
+    let mib = *MIB.get_or_init(|| std::env::var("LARP_PC_SPILL_FREE_MB").ok().and_then(|v| v.trim().parse().ok()).filter(|v| *v <= 4096).unwrap_or(0));
+    room.saturating_sub(spill_free(room, mib))
+}
+
+/// What of a limit of `room` stays free of the files' textures: `mib` (`LARP_PC_SPILL_FREE_MB`), or by itself (0) a tenth, and [`FREE`] at the least.
+fn spill_free(room: u64, mib: u64) -> u64 {
+    if mib > 0 { mib << 20 } else { (room / 10).max(FREE) }
 }
 
 /// Show a separate target only when a cap or the texture placement policy sets one.
@@ -639,5 +665,7 @@ mod tests {
         assert_eq!(left([4 * GIB, 10 * GIB]), 5 * GIB as i64);
         assert_eq!(left([4 * GIB, 4 * GIB]), -(FREE as i64));
         assert_eq!(left([GIB, 0]), -(GIB as i64));
+        assert_eq!(spill_free(10 * GIB, 0), GIB);
+        assert_eq!(spill_free(10 * GIB, 350), 350 << 20);
     }
 }

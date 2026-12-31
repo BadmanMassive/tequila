@@ -992,6 +992,68 @@ async fn open_saves_folder(state: State<'_, Launcher>, data_dir: PathBuf) -> Rep
     save_operation(state, SaveAccess::Inspect, move |_| saves::open_saves_folder(&data_dir)).await
 }
 
+/// The folder `chosen` stands for, as the game reads `screenshot_folder`, and whether it is the default one.
+fn screenshots_dir(chosen: &str, data_dir: &Path, profile: Option<PathBuf>) -> Result<(PathBuf, bool)> {
+    let profile = || profile.context("The user folder could not be located");
+    Ok(match chosen.trim().to_ascii_lowercase().as_str() {
+        "" | "default" | "tequila" => (data_dir.join(saves::TITLE).join("screenshots"), true),
+        "pictures" => (profile()?.join("Pictures").join("Tequila"), false),
+        "captures" => (profile()?.join("Videos").join("Captures"), false),
+        _ => {
+            let path = PathBuf::from(chosen.trim());
+            ensure!(path.is_absolute(), "The screenshots folder must be a full path");
+            (path, false)
+        }
+    })
+}
+
+/// Rejects files and links; makes the folder only when it is the default one.
+fn check_screenshots_dir(path: &Path, default: bool) -> Result<()> {
+    if default {
+        fs::create_dir_all(path).map_err(runtimes::file_error(path))?;
+    }
+    let meta = fs::symlink_metadata(path)
+        .with_context(|| format!("The screenshots folder does not exist yet: {}", path.display()))?;
+    ensure!(meta.is_dir(), "The screenshots folder is a file or a link: {}", path.display());
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn open_screenshots_folder(state: State<'_, Launcher>, dir: Option<String>) -> Reply<()> {
+    reply((|| {
+        let config = {
+            let _lock = state.settings_io.lock().unwrap();
+            Config::load(&state.base).unwrap_or_else(|_| Config::initial(&state.base))
+        };
+        let data_dir = config::data_dir(&config.paths.data_dir)?;
+        let chosen = match dir.filter(|dir| !dir.trim().is_empty()) {
+            Some(dir) => dir,
+            None => settings::load(&data_dir)?.remove("screenshot_folder").unwrap_or_default(),
+        };
+        let profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
+        let (path, default) = screenshots_dir(&chosen, &data_dir, profile)?;
+        check_screenshots_dir(&path, default)?;
+        saves::open_in_explorer(&path).context("Opening the screenshots folder")
+    })())
+}
+
+#[derive(Serialize)]
+struct ControllerStatus {
+    xinput_slots: Vec<u8>,
+    remap_apps: Vec<String>,
+    steam_running: bool,
+}
+
+#[tauri::command(async)]
+fn controller_status() -> Reply<ControllerStatus> {
+    let (apps, steam_running) = pcsetup::controller_programs();
+    Ok(ControllerStatus {
+        xinput_slots: pcsetup::xinput_slots(),
+        remap_apps: apps.into_iter().map(str::to_owned).collect(),
+        steam_running,
+    })
+}
+
 #[tauri::command]
 async fn import_saves(state: State<'_, Launcher>, source: PathBuf, data_dir: PathBuf) -> Reply<String> {
     save_operation(state, SaveAccess::Replace, move |state| {
@@ -1464,6 +1526,8 @@ fn main() {
             list_save_backups,
             restore_save_backup,
             open_saves_folder,
+            open_screenshots_folder,
+            controller_status,
             inspect_tequila_install,
             import_from_tequila,
             inspect_vk_profile,
@@ -1509,4 +1573,28 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("LARP Launcher failed to start");
+}
+
+#[cfg(test)]
+mod screenshots_tests {
+    use super::*;
+
+    #[test]
+    fn screenshots_folder_follows_the_setting_and_rejects_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let profile = Some(data.join("profile"));
+        let (path, default) = screenshots_dir("tequila", data, profile.clone()).unwrap();
+        assert_eq!((path.clone(), default), (data.join(saves::TITLE).join("screenshots"), true));
+        check_screenshots_dir(&path, default).unwrap();
+        assert!(path.is_dir());
+        let (pictures, default) = screenshots_dir("pictures", data, profile.clone()).unwrap();
+        assert_eq!(pictures, data.join("profile").join("Pictures").join("Tequila"));
+        assert!(check_screenshots_dir(&pictures, default).is_err());
+        assert!(!pictures.exists());
+        assert!(screenshots_dir("relative\\folder", data, profile).is_err());
+        let file = data.join("file");
+        fs::write(&file, "x").unwrap();
+        assert!(check_screenshots_dir(&file, false).is_err());
+    }
 }
