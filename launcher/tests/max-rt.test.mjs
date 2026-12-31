@@ -37,6 +37,16 @@ test('no warning without a known budget, when forced, or with Max Ray Tracing of
   }
 })
 
+test('with ANR it is the same on any card, and only in Native', () => {
+  const anr = { ...native, upscaler: 'anr' }
+  for (const nvidia of [true, false]) {
+    assert.equal(maxRtLoss({ ...anr, nvidia }), 'off')
+    assert.equal(maxRtLoss({ ...anr, nvidia, budgetBytes: GB12 }), null)
+    assert.equal(maxRtLoss({ ...anr, nvidia, forced: true }), null)
+  }
+  assert.equal(maxRtLoss({ ...anr, engine: 'classic', frameGeneration: '2x' }), null)
+})
+
 test('no warning where something else than memory is missing', () => {
   assert.equal(maxRtLoss({ ...native, rayReconstruction: 'off' }), null)
   assert.equal(maxRtLoss({ ...native, upscaler: 'fsr' }), null)

@@ -7,9 +7,11 @@ export const RR_MIN_BUDGET = 19 * 2 ** 29
 export function maxRtLoss({
   engine, maxRt, rayReconstruction, upscaler, frameGeneration, forced = false, nvidia = true, budgetBytes, limitMib,
 }) {
-  // (Without Ray Reconstruction or DLSS it is not the memory that is missing, and forcing would not help.)
-  if (maxRt !== 'on' || rayReconstruction !== 'on' || forced || !nvidia) return null
-  if (upscaler !== 'default' && upscaler !== 'dlss') return null
+  // (Without Ray Reconstruction or whoever does it, DLSS or Native's ANR on any card, it is not the memory that is
+  // missing, and forcing would not help.)
+  if (maxRt !== 'on' || rayReconstruction !== 'on' || forced) return null
+  const anr = engine === 'native' && upscaler === 'anr'
+  if (!anr && (!nvidia || (upscaler !== 'default' && upscaler !== 'dlss'))) return null
   if (!(budgetBytes > 0)) return null
   // The player's own limit for the game's graphics memory counts like a smaller card.
   const budget = limitMib > 0 ? Math.min(budgetBytes, limitMib * 2 ** 20) : budgetBytes

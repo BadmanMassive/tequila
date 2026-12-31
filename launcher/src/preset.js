@@ -18,6 +18,7 @@ export function isUpscalerActive(upscaler, upscalerMode = '') {
     normalized === 'dlss' ||
     normalized === 'fsr' ||
     normalized === 'xess' ||
+    normalized === 'anr' ||
     normalized === 'dittosr' ||
     normalized === 'auto' ||
     normalized === 'default'

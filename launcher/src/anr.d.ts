@@ -1,0 +1,21 @@
+export const ANR_GET: string
+export const ANR_NATIVE_ONLY: string
+export const ANR_ONE_MODEL: string
+export const ANR_ONLY_ABOVE_4X: string
+export const anrNotes: Record<string, string>
+
+export function anrBlock(engine: string, status: string | undefined): string
+export function anrWanted(engine: string, upscaler: string, generator: string, frameGeneration: string): boolean
+export function clampMultiplier(value: string, generator: string, intel: boolean): string
+export function settingCoupling(
+  key: string,
+  next: string,
+  before: (key: string) => string,
+  card: { native: boolean; nvidia: boolean; intel: boolean },
+): Record<string, string>
+export function runtimeNotes(pkg: {
+  by_hand: boolean
+  files: number
+  missing: string[]
+  mismatched: string[]
+}): { version: string; missing: string; mismatched: string }

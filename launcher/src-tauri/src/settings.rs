@@ -57,6 +57,30 @@ const DEPTH_OF_FIELD: &[title::Choice] = &[
     title::Choice { text: "on", value: 1.0 },
 ];
 
+/// The words ANR adds to the title's choices. Only the native version knows them; the classic registry stays as it is.
+const UPSCALERS: &[title::Choice] = &[
+    title::Choice { text: "off", value: 0.0 },
+    title::Choice { text: "dlss", value: 1.0 },
+    title::Choice { text: "fsr", value: 2.0 },
+    title::Choice { text: "xess", value: 3.0 },
+    title::Choice { text: "anr", value: 4.0 },
+];
+const FRAME_GENERATORS: &[title::Choice] = &[
+    title::Choice { text: "dlss", value: 1.0 },
+    title::Choice { text: "fsr", value: 2.0 },
+    title::Choice { text: "xess", value: 3.0 },
+    title::Choice { text: "anr", value: 4.0 },
+];
+/// `5x` and `6x` are ANR's alone.
+const FRAME_GENERATION: &[title::Choice] = &[
+    title::Choice { text: "off", value: 0.0 },
+    title::Choice { text: "2x", value: 1.0 },
+    title::Choice { text: "3x", value: 2.0 },
+    title::Choice { text: "4x", value: 3.0 },
+    title::Choice { text: "5x", value: 4.0 },
+    title::Choice { text: "6x", value: 5.0 },
+];
+
 fn file_settings() -> impl Iterator<Item = FileSetting> {
     use title::{Choice, TitleChoices};
     let core = [
@@ -137,7 +161,13 @@ fn file_settings() -> impl Iterator<Item = FileSetting> {
         .filter(|def| !SETTINGS.iter().any(|s| s.key == def.key));
     SETTINGS.iter().filter(|s| !s.ini_only()).map(|s| FileSetting {
         key: s.key, page: s.page, label: s.label, about: s.about,
-        choices: if s.key == "depth_of_field" { TitleChoices::Fixed(DEPTH_OF_FIELD) } else { s.choices },
+        choices: match s.key {
+            "depth_of_field" => TitleChoices::Fixed(DEPTH_OF_FIELD),
+            "upscaler" => TitleChoices::Fixed(UPSCALERS),
+            "frame_generator" => TitleChoices::Fixed(FRAME_GENERATORS),
+            "frame_generation" => TitleChoices::Fixed(FRAME_GENERATION),
+            _ => s.choices,
+        },
         default_detail: s.target.layer_default(), at_launch: s.at_launch(), free: None,
     }).chain(extras)
 }

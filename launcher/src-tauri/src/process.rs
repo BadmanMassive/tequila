@@ -648,6 +648,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DLSS_PATH",
     "LARP_FSR_PATH",
     "LARP_XESS_PATH",
+    "LARP_ANR_PATH",
     "LARP_STREAMLINE_DIR",
     "LARP_MNK",
     "LARP_MNK_BINDINGS",
@@ -1140,7 +1141,8 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     child
         .env("LARP_DLSS_PATH", dlss_dir)
         .env("LARP_FSR_PATH", fsr_dir)
-        .env("LARP_XESS_PATH", &xess_dir);
+        .env("LARP_XESS_PATH", &xess_dir)
+        .env("LARP_ANR_PATH", root.join("anr"));
     if let Some(ref dir) = streamline_dir {
         child.env("LARP_STREAMLINE_DIR", dir);
     }
@@ -1163,6 +1165,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     } else {
         None
     };
+    // ANR's own frame generation (Native only): no unlocker and no XeMFG beside it, as with XeSS's.
+    let anr_fg = native::chosen(config)
+        && saved_settings.get("frame_generator").map(String::as_str) == Some("anr")
+        && matches!(saved_settings.get("frame_generation").map(String::as_str), Some("2x" | "3x" | "4x" | "5x" | "6x"));
     // (Native looks for itself, also among what its mods brought: `render/unlock.rs`.)
     let own_int8 = !native::chosen(config) && own_int8(&[root.to_owned(), root.join("mods")]).is_some();
     let dirs_for_mfg = || {
@@ -1219,6 +1225,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
                     clean_xemfg();
                 }
                 child.env("LARP_XESS_FG", mult);
+            }
+        } else if anr_fg {
+            if kind == Kind::Play && !dry_run {
+                clean_xemfg();
             }
         } else if !own_int8 {
             // (XeMFG does without Streamline: an AMD or Intel card has no use for it.)
@@ -1278,7 +1288,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             .env("LARP_DLSS_INT8", &launch.dlss_int8)
             .env("LARP_DLSS_INT8_DIR", dir);
         // (With XeSS's own frame generation chosen the package makes none.)
-        if launch.dlss_int8_fg_engine != config::FG_ENGINE_DLSS && xess_fg_mult.is_none() {
+        if launch.dlss_int8_fg_engine != config::FG_ENGINE_DLSS && xess_fg_mult.is_none() && !anr_fg {
             child.env("LARP_DLSS_INT8_FG_ENGINE", &launch.dlss_int8_fg_engine);
         }
     }
@@ -2093,7 +2103,7 @@ impl Runner {
                 output.note(note);
             }
             if no_xemfg {
-                output.note("XeMFG is on but not used in this start. It needs Built-in MFG-Unlocker turned on, the MFG-Unlocker and Intel XeSS runtimes, DLSS INT8 off, and FSR or XeSS Frame Generation off.");
+                output.note("XeMFG is on but not used in this start. It needs Built-in MFG-Unlocker turned on, the MFG-Unlocker and Intel XeSS runtimes, DLSS INT8 off, and FSR, XeSS or ANR Frame Generation off.");
             }
             if optiscaler_missing {
                 output.note("OptiScaler + dlssg-to-xefg MFG is enabled, but OptiScaler, dlssg-to-xefg, or Intel XeSS runtime files are missing. Install them in Settings -> Upscaling or Runtimes. MFG-Unlocker stays disabled while this mode is on.");
@@ -3512,6 +3522,52 @@ mod tests {
         assert_eq!(env(&config, Kind::Play, "LARP_XEMFG"), None, "no XeSS runtime: the game starts all the same");
         assert_eq!(env(&config, Kind::Play, "LARP_MFG_UNLOCKER"), None);
         assert!(is_managed_larp_env("LARP_XEMFG"));
+    }
+
+    /// ANR's folder is named to the game, and with its frame generation chosen the unlocker stays out.
+    #[test]
+    fn anr_frame_generation_loads_no_unlocker() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        for (folder, name) in [("mfg", "MFGUnlocker.dll"), ("streamline", "sl.interposer.dll")] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+            fs::write(root.join(folder).join(name), b"dll").unwrap();
+        }
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.launch.engine = config::ENGINE_NATIVE.into();
+        let env = |name: &str| {
+            let child = prepare_command(&config, &root, Kind::Play).unwrap();
+            child.get_envs().find(|(key, _)| *key == name).and_then(|(_, value)| Some(value?.to_owned()))
+        };
+        let choose = |generator: &str, times: &str| {
+            let values = Values::from([
+                ("upscaler".into(), "anr".into()),
+                ("frame_generator".into(), generator.into()),
+                ("frame_generation".into(), times.into()),
+            ]);
+            crate::settings::save(&config.paths.data_dir, &values).unwrap();
+        };
+        choose("dlss", "4x");
+        assert_eq!(env("LARP_ANR_PATH"), Some(root.join("anr").into_os_string()));
+        assert!(env("LARP_MFG_UNLOCKER").is_some());
+        for times in ["2x", "5x", "6x"] {
+            choose("anr", times);
+            assert_eq!(env("LARP_MFG_UNLOCKER"), None, "{times}");
+            assert_eq!(env("LARP_XESS_FG"), None);
+        }
+        assert!(is_managed_larp_env("LARP_ANR_PATH"));
     }
 
     #[test]
