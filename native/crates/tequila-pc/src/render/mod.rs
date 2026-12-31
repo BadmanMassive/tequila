@@ -105,8 +105,8 @@ pub(crate) mod laid;
 mod kin;
 pub(crate) mod light;
 mod layouts;
+pub(crate) mod ledger;
 mod list_bias;
-mod ledger;
 pub(crate) mod libraries;
 pub(crate) mod limit;
 mod long_noise;
@@ -126,6 +126,7 @@ mod passes;
 pub mod pictures;
 mod present;
 mod listing;
+pub(crate) mod lives;
 mod looks;
 mod screen;
 pub(crate) mod sharpen;
@@ -190,7 +191,7 @@ mod vblanks;
 mod vram_tune_eh;
 mod waits;
 pub(crate) mod warp;
-mod work;
+pub(crate) mod work;
 #[cfg(test)]
 pub(crate) mod testgpu;
 #[cfg(test)]

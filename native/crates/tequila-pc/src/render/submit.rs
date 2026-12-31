@@ -639,6 +639,7 @@ impl Submission {
                             }
                             g.led = open.leads.map(|s| (open.name, s));
                             super::listing::ran(open.name, which);
+                            super::lives::ran(open.name, which);
                             super::rays::ran(open.name);
                             super::neural::ran(open.name);
                             super::generate::ran(open.name);
@@ -730,6 +731,7 @@ impl Submission {
             }
             self.keeps_apart(which, g, &mut open);
             labels::went("late", which, open.name, 0);
+            super::lives::ran(open.name, which);
             g.group.push(Some(list.take(open.list)));
             g.batch.ran.push((open.number, open.marks));
             self.counts.ran[which].fetch_add(1, Relaxed);
@@ -770,6 +772,7 @@ impl Submission {
         }
         drop(end);
         labels::went("beside", BESIDE, open.name, n);
+        super::lives::ran(open.name, BESIDE);
         b.group.push(Some(list.take(open.list)));
         self.flush(BESIDE, &mut b);
         self.counts.ran[BESIDE].fetch_add(1, Relaxed);
@@ -841,6 +844,7 @@ impl Submission {
             }
         }
         labels::went("alone", ALONE, open.name, n);
+        super::lives::ran(open.name, ALONE);
         a.group.push(Some(list.take(open.list)));
         self.flush(ALONE, &mut a);
         self.counts.ran[ALONE].fetch_add(1, Relaxed);
@@ -895,6 +899,7 @@ impl Submission {
                 touched.extend(open.touch.take());
             }
             super::listing::ran(open.name, 0);
+            super::lives::ran(open.name, 0);
             super::rays::ran(open.name);
             labels::went("ahead", 0, open.name, n);
             g.group.push(Some(list.take(open.list)));

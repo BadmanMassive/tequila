@@ -1124,6 +1124,7 @@ extern "system" fn frame_ends() -> u64 {
         super::frames::ends(s.r.counts.draws.load(Relaxed));
         super::ab::frame();
         s.r.views.settle();
+        crate::journal::frame();
         // SAFETY: the engine's image, with its pool, and records it gave back.
         unsafe {
             s.given_back.frame(s.r.views.now(), |record| {
@@ -1203,7 +1204,7 @@ impl State {
             22 => other(super::warp::line()),
             23 => other(super::ledger::line()),
             24 => crate::engine::jobs::lines().into_iter().for_each(|line| tracing::info!("{line}")),
-            25 => clock::running().into_iter().for_each(|clock| ours(clock.line())),
+            25 => clock::running().filter(|_| clock::wanted() > 0).into_iter().for_each(|clock| ours(clock.line())),
             26 => self.say_unsaid(),
             27 => other(crate::engine::object_room::line()),
             28 => other(crate::engine::job_room::line()),

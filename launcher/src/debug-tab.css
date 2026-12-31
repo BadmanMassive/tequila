@@ -80,6 +80,13 @@
     0 0 0 3px var(--accent-soft);
 }
 
+.journal-areas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .debug-list:empty {
   display: none;
 }

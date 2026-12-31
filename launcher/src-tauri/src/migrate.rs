@@ -557,6 +557,7 @@ pub fn import_from_vk(
         let mut launch = vcfg.launch;
         // (VK's file knows none of these: what Tequila had stays.)
         launch.engine = current_config.launch.engine.clone();
+        launch.journal = current_config.launch.journal.clone();
         launch.fg_camera = current_config.launch.fg_camera.clone();
         launch.frame_cap = current_config.launch.frame_cap.clone();
         launch.debug_vars = current_config.launch.debug_vars.clone();
@@ -1408,6 +1409,7 @@ pub fn import_from_tequila(
             current_config.paths.data_dir = teq_data_dir.clone();
         }
         let mut launch = tcfg.launch;
+        launch.journal = current_config.launch.journal.clone();
         // Where this install's updates come from is its own choice, and so is what is being tried here.
         launch.allow_dev_updates = current_config.launch.allow_dev_updates;
         launch.dev_updates_reviewed = current_config.launch.dev_updates_reviewed;

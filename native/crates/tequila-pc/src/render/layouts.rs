@@ -290,6 +290,12 @@ impl Bound {
     pub(crate) fn says(&self) -> String {
         format!("tex{}:{:?}", self.tex.id, self.layout)
     }
+
+    /// What is the same of it in every session: width, height, format, and what is done with it.
+    pub(crate) fn shape(&self) -> (u64, u32, u32, Layout) {
+        let title = &self.tex.title;
+        (title.width, title.height, title.format, self.layout)
+    }
 }
 
 /// One texture barrier to come. Of a depth texture whose twins shaders write ([`State::twins`]), [`Layout::Written`] is the twins': the texture

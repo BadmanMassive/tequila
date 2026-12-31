@@ -41,6 +41,9 @@ mod prebuild;
 pub(super) use prebuild::{MAX_GEOMETRIES, Prebuild};
 pub(super) mod room;
 
+#[path = "../journal/taps/rays.rs"]
+pub(crate) mod tap;
+
 /// LARP_PC_RT_V2=0 restores RC2 sizing, decode lookup, bindings and build ordering.
 pub(super) fn rt_v2() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

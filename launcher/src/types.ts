@@ -95,6 +95,8 @@ export interface LaunchOptions {
   asyncCompute: boolean
   weatherFix: boolean
   steadyLight: boolean
+  /** What the native engine writes down of a session: how much, how often, and the areas it leaves out. */
+  journal: { level: number; every: string; without: string[] }
   /** The Debug tab's text, one variable to a line. */
   debugVars: string
   rtFarObjects: boolean

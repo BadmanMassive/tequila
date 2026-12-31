@@ -19,6 +19,9 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::*};
 
 use super::image;
 
+#[path = "../journal/taps/steady_reflections.rs"]
+pub(crate) mod tap;
+
 /// The test: `(phase, batch, distances, groups of four)`. It sets the phase's bit for each object of the batch that is too small.
 const TEST: usize = 0x55A_B4F0;
 /// Its two calls, both in the scan: with the distance from the camera, and with the way through the openings of an interior.
@@ -452,6 +455,7 @@ impl Lists {
             (object != 0).then(|| Who::new(object, call, self.phase_bit))
         }
     }
+
 }
 
 /// The engine's test, and then those back in that may stay.
@@ -473,6 +477,7 @@ unsafe fn hold(
     let (mut edge, mut n) = ([(0usize, Who(0), false); MOST], 0);
     // SAFETY: by contract, and each `i` is one of the entries.
     unsafe {
+        crate::journal::scanned(false, |tell| lists.each(tell));
         for i in 0..lists.entries {
             let Some(kind) = lists.kind(i) else { continue };
             let edges = *of_kinds[kind]
@@ -509,6 +514,7 @@ unsafe fn hold(
             }
             memory.is_there(who, now);
         }
+        crate::journal::scanned(true, |tell| lists.each(tell));
     }
 }
 

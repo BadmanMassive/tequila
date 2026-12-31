@@ -711,6 +711,9 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_RDNA2_BENT_CONES",
     "LARP_RDNA2_NIGHT_SHADOWS",
     "LARP_DSTORAGE_CACHE_GB",
+    "TEQUILA_JOURNAL",
+    "TEQUILA_JOURNAL_EVERY",
+    "TEQUILA_JOURNAL_AREAS",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -1316,6 +1319,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.frame_cap != config::FRAME_CAP_OFF {
         child.env("LARP_FRAME_CAP", &launch.frame_cap);
     }
+    child.envs(launch.journal.variables());
     if launch.display != DEFAULT {
         child.env("LARP_DISPLAY", &launch.display);
     }
@@ -4547,13 +4551,17 @@ mod tests {
         launch.frame_cap = "120".into();
         launch.display = "2".into();
         launch.rr_force = true;
+        launch.journal.level = 1;
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
         let set: Vec<String> = child
             .get_envs()
             .filter(|(_, value)| value.is_some())
             .map(|(key, _)| key.to_string_lossy().to_ascii_uppercase())
-            .filter(|key| key.starts_with("LARP_"))
+            .filter(|key| key.starts_with("LARP_") || key.starts_with("TEQUILA_JOURNAL"))
             .collect();
+        for key in crate::journal::VARIABLES {
+            assert!(set.iter().any(|k| k == key), "{key} not set by the test launch");
+        }
         for key in ["LARP_RESOLUTION", "LARP_DISPLAY", "LARP_NO_TEARING", "LARP_HIDE_PIPELINE_BANNER", "LARP_SHADOW_FIX", "LARP_ACHIEVEMENTS", "LARP_ACHIEVEMENT_SIZE", "LARP_ACHIEVEMENT_PLACE", "LARP_ACHIEVEMENT_VOLUME", "LARP_MNK", "LARP_MIP_BIAS", "LARP_DSTORAGE_CACHE_GB", "LARP_TEXTURE_POLICY", "LARP_QUAD_PREWARM", "LARP_RAIN_BARRIERS", "LARP_DS_SPEAKER", "LARP_DS_PS5_FEEL", "LARP_HAPTICS_GAIN_DB", "LARP_DS_SPEAKER_GAIN_DB", "LARP_HAPTICS_LOG", "LARP_FG_CAMERA", "LARP_FRAME_CAP", "LARP_RR_FORCE", "LARP_DLSS_INT8_FG_ENGINE", "LARP_IMPULSE_TRIGGERS"] {
             assert!(set.iter().any(|k| k == key), "{key} not set by the test launch");
         }

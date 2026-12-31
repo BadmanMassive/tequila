@@ -18,6 +18,9 @@ use super::recorder::Open;
 use super::submit::CARDS;
 use crate::d3d::err;
 
+#[path = "../journal/taps/clock.rs"]
+pub(crate) mod tap;
+
 /// Timestamps of a list at most: what comes behind the last but one counts for the kind before. (With 64, long lists of dispatches gave their second half
 /// to one program, and the structures for rays had no line.)
 const MARKS: usize = 512;
@@ -52,6 +55,9 @@ pub(crate) fn ours_kind(at: &std::panic::Location<'_>) -> u64 {
 
 /// What the work of ours recorded from `at` is called: `of our own: render/pt/gpu.rs:812`.
 pub(crate) fn ours_name(at: &std::panic::Location<'_>) -> String {
+    if tap::lasting() {
+        return tap::name(at);
+    }
     let file = at.file().replace('\\', "/");
     let short = file.rsplit_once("/src/").map_or(file.as_str(), |(_, rest)| rest);
     format!("of our own: {short}:{}", at.line())
@@ -85,6 +91,7 @@ pub(crate) struct Clock {
     called: Mutex<HashMap<usize, u64>>,
     /// Where timelines go, how many there are, and the lists of the next one.
     lined: Option<(PathBuf, Mutex<(u32, VecDeque<Lined>)>)>,
+    journal: tap::Journal,
 }
 
 /// Since the last report.
@@ -238,7 +245,7 @@ impl Clock {
             let (heap, answers) = (marks.ok_or("no timestamps")?, answers.ok_or("no room for timestamps")?);
             let mut seen = std::ptr::null_mut();
             answers.Map(0, None, Some(&mut seen)).map_err(err("timestamps for the processor"))?;
-            Ok(Clock { heap, answers, seen: seen as usize, rate, sums: Mutex::default(), names: Mutex::default(), called: Mutex::default(), lined: lined() })
+            Ok(Clock { heap, answers, seen: seen as usize, rate, sums: Mutex::default(), names: Mutex::default(), called: Mutex::default(), lined: lined(), journal: Default::default() })
         }
     }
 
@@ -272,6 +279,9 @@ impl Clock {
 
     /// The card is through with list `number`, which ran on its queue `which` behind those that were told of before.
     pub(crate) fn landed(&self, which: usize, number: usize, marks: &[u64]) {
+        if !self.tells(which, number, marks) {
+            return;
+        }
         let queue = usize::from(which != 0);
         let mut s = lock(&self.sums);
         if number >= LISTS || marks.is_empty() {
@@ -299,6 +309,9 @@ impl Clock {
 
     /// What keeps the card awake ran from then until then.
     pub(crate) fn counted(&self, ran: [u64; 2]) {
+        if self.journal.alone {
+            return;
+        }
         lock(&self.sums).counts.push(ran);
         if let Some((_, lists)) = &self.lined {
             lock(&self.names).entry(AWAKE).or_insert_with(|| "keeps the card awake".into());
@@ -311,6 +324,7 @@ impl Clock {
     }
 
     pub(crate) fn frame(&self) {
+        self.journal.frame();
         lock(&self.sums).frames += 1;
     }
 
@@ -430,10 +444,10 @@ fn named(queue: usize) -> usize {
 /// Starts the clock, if one is wanted.
 pub(crate) fn start(device: &ID3D12Device) {
     CLOCK.get_or_init(|| {
-        if wanted() == 0 {
+        if wanted() == 0 && !tap::asked() {
             return None;
         }
-        Clock::new(device).inspect_err(|why| tracing::warn!(why, "PC renderer: no clock of the card's")).ok()
+        Clock::new(device).and_then(|clock| clock.for_journal(device, wanted() == 0, tap::asked())).inspect_err(|why| tracing::warn!(why, "PC renderer: no clock of the card's")).ok()
     });
 }
 

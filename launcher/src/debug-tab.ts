@@ -38,7 +38,8 @@ export function createDebugTab(host: Host) {
   const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null
   const esc = (text: string) => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 
-  function render(): string {
+  /** `below`: what stands between the field and the list of all variables. */
+  function render(below = ''): string {
     return `
       <div class="flat-rows">
         <div class="setting-row debug-row">
@@ -53,7 +54,7 @@ export function createDebugTab(host: Host) {
             placeholder="LARP_RR_WATER=0" aria-label="Debug Variables" aria-describedby="debug-status">${esc(host.launch().debugVars)}</textarea>
           <div class="debug-status" id="debug-status" role="status"></div>
         </div>
-      </div>
+      </div>${below}
       <div class="adv-search-row">
         <div class="search-wrap">
           <span class="search-icon">${icons.search}</span>

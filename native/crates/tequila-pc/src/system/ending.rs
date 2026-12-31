@@ -172,6 +172,7 @@ fn last_things() {
     {
         tracing::warn!("the gamepads did not stop in time, and the game ends");
     }
+    crate::journal::ends();
 }
 
 /// The process ends at once. (In good order the drivers in it would clean up first: that takes seconds, is of no use to anybody, and may fail.)

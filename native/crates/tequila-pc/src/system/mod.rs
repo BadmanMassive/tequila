@@ -30,7 +30,7 @@ pub(crate) mod storage;
 mod shield;
 mod skip;
 mod store;
-mod streamed;
+pub(crate) mod streamed;
 mod streams;
 mod tasks;
 mod threads;

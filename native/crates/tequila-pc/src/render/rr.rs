@@ -921,6 +921,7 @@ pub(super) fn find(r: &Renderer, wanted: &Wanted) -> Result<Found, Missing> {
 }
 
 fn without(why: &str) {
+    crate::journal::without_rays(why);
     static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let mut said = held(&SAID);
     if said.len() < 20 && !said.iter().any(|s| s == why) {
@@ -931,6 +932,7 @@ fn without(why: &str) {
 
 /// It made a picture.
 pub(super) fn made() {
+    crate::journal::by_rays();
     if BACKOFF.reset(None) {
         tracing::info!("Ray Reconstruction: active again");
         super::dlss::log_state("rr_resumed");

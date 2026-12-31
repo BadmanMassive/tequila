@@ -35,6 +35,9 @@ use crate::title::get;
 #[path = "textures/spare.rs"]
 mod spare;
 
+#[path = "../journal/taps/textures.rs"]
+pub(crate) mod tap;
+
 pub(crate) const TARGET: u32 = 1;
 pub(crate) const DEPTH: u32 = 2;
 pub(crate) const UNORDERED: u32 = 4;
@@ -1376,11 +1379,11 @@ pub(crate) struct Counts {
     pub(crate) cold_pinned: AtomicU64,
     /// Depth textures that got twins, those of them that got them again, and those that got none for want of memory.
     pub(crate) twins: AtomicU64,
-    twins_again: AtomicU64,
-    twins_refused: AtomicU64,
+    pub(crate) twins_again: AtomicU64,
+    pub(crate) twins_refused: AtomicU64,
     /// Twins that went because nobody wrote them, and their bytes.
-    twins_went: AtomicU64,
-    twins_went_bytes: AtomicU64,
+    pub(crate) twins_went: AtomicU64,
+    pub(crate) twins_went_bytes: AtomicU64,
     /// Places that were made to show nothing, because what they showed was given up long ago ([`HELD`]).
     outlived: AtomicU64,
     /// Textures of the files' kind the game copied into.
@@ -2072,6 +2075,9 @@ impl Textures {
                     }
                     Published::New { replaced } => replaced,
                 };
+                if crate::journal::made(object, t.id, t.bytes(), took) {
+                    super::lives::back(now);
+                }
                 if cold_eligible {
                     let mut all_meta = self.cold_meta.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(meta) = all_meta.get_mut(&object)
@@ -2436,11 +2442,15 @@ impl Textures {
     /// Something uses it in this frame.
     #[inline]
     pub(crate) fn used(&self, t: &Tex) {
-        let now = self.frame.load(Relaxed);
+        let (now, last) = (self.frame.load(Relaxed), t.used.load(Relaxed));
         // (Written only when it changes: many threads ask for the same ones.)
-        if t.used.load(Relaxed) != now {
+        if last != now {
             t.used.store(now, Relaxed);
+            if super::lives::listens() && last + REST_IDLE <= now {
+                super::lives::back(now);
+            }
         }
+        super::lives::names(t.id);
         let play = self.play_frame.load(Relaxed);
         if t.play_used.load(Relaxed) != play {
             t.play_used.store(play, Relaxed);
@@ -2572,6 +2582,7 @@ impl Textures {
             let actual = evicted.bytes();
             self.counts.cold_evicted.fetch_add(1, Relaxed);
             self.counts.cold_evicted_bytes.fetch_add(actual, Relaxed);
+            crate::journal::given_back(object);
             if let Some(tell) = self.rested.get() {
                 tell(object);
             }
@@ -2620,6 +2631,7 @@ impl Textures {
         self.counts.rested.fetch_add(count, Relaxed);
         self.counts.rested_bytes.fetch_add(bytes, Relaxed);
         for (object, t) in due {
+            crate::journal::given_back(object);
             // (The views let go of it first, then it waits for its frames.)
             if let Some(tell) = self.rested.get() {
                 tell(object);

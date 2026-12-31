@@ -228,6 +228,8 @@ pub struct LaunchOptions {
     pub fg_camera: String,
     /// One of [`FRAME_CAPS`], or a whole number from 10 to 1000. Missing in files from before 0.8.2-rc5: off.
     pub frame_cap: String,
+    /// What the native engine writes down of a session.
+    pub journal: crate::journal::Journal,
     /// The Debug tab's text ([`crate::debug_vars`]), one variable to a line.
     pub debug_vars: String,
     /// Updates may also be the dev and release-candidate builds of [`crate::updater::DEV_REPO`]. Opt-in. Off: no
@@ -401,6 +403,7 @@ impl Default for LaunchOptions {
             optiscaler_xefg_multiplier: crate::optiscaler_xefg::DEFAULT_MULTIPLIER,
             fg_camera: FG_CAMERA_REAL.into(),
             frame_cap: FRAME_CAP_OFF.into(),
+            journal: Default::default(),
             debug_vars: String::new(),
             allow_dev_updates: false,
             dev_updates_reviewed: true,
@@ -798,6 +801,7 @@ impl Config {
         if !frame_cap_supported(&launch.frame_cap) {
             launch.frame_cap = defaults.frame_cap;
         }
+        launch.journal.tidy();
         if !TROPHY_SIZES.contains(&launch.trophy_size.as_str()) {
             launch.trophy_size = defaults.trophy_size;
         }

@@ -412,6 +412,7 @@ impl State {
         let shown = if each == 0 && self.generated.each != 0 { self.empties() } else { Ok(()) };
         let g = &mut self.generated;
         let now = (count, who, wanted);
+        crate::journal::generates(count, &now.2, elsewhere);
         if g.told.as_ref() != Some(&now) {
             match &now.2 {
                 Ok(0) if g.told.is_some() => tracing::info!("frame generation: off"),
@@ -550,7 +551,7 @@ impl State {
         let (since, stalled) = self.generated.pace.frame(now);
         // (Whatever ends this early leaves the next frame without one before it.)
         let earlier = self.generated.earlier.take();
-        let Some((mut inputs, view)) = generate::take().filter(|i| !plain && i.moves).and_then(|i| i.view.map(|view| (i, view))) else { return Ok(false) };
+        let Some((mut inputs, view)) = generate::take().filter(|i| !plain && i.moves).and_then(|i| i.view.map(|view| (i, view))) else { crate::journal::none_generated(0); return Ok(false) };
         let bright = of.format == DXGI_FORMAT_R16G16B16A16_FLOAT || of.bright;
         let made_for = match who {
             Generator::Fsr => For::Fsr(fsrfg::For::of(of.size, of.format, &inputs.said, bright)),
@@ -638,6 +639,7 @@ impl State {
         let frame = Frame { pictures, set, canvas: of.canvas, bright: of.bright, over_bright: of.over.is_some_and(|o| o.2), begun: false, panes: of.panes.to_vec(), number, marked: None };
         let mut next = Next { frame, behind, each };
         if let Err(why) = done {
+            crate::journal::none_generated(2);
             if field.is_some() {
                 // (It may be what DLSS does not take: the next goes without.)
                 self.warp.refuses(of.size);
@@ -656,6 +658,7 @@ impl State {
         g.failures = 0;
         g.earlier = Some(view);
         if reset {
+            crate::journal::none_generated(1);
             // (Between this and what was before there is nothing to be made: the engine's own is shown.)
             self.generated.next = Some(next);
             return self.catch_up().map(|()| true);

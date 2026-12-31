@@ -147,6 +147,7 @@ import { createModsPage } from './mods/mods'
 import './marketplace/marketplace.css'
 import { watchIme } from './ime'
 import { createMarketPage } from './marketplace/marketplace'
+import { createJournalTab } from './journal-tab'
 import './trophies/trophies.css'
 import './picker/picker.css'
 import { createTrophiesPage } from './trophies/trophies'
@@ -4208,7 +4209,7 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
 
   if (id === 'keybinds') return renderKeybindsTab()
 
-  if (id === 'debug') return debugTab.render()
+  if (id === 'debug') return debugTab.render(journalTab.render())
 
   if (id === 'game') {
     return `
@@ -4386,6 +4387,13 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
     </div>
     ${sections || `<div class="empty-state">No advanced settings match “${esc(filter.trim())}”.</div>`}`
 }
+
+const journalTab = createJournalTab({
+  launch: () => config.launch,
+  save: label => void saveConfig(label).catch(() => undefined),
+  native: () => config.launch.engine === 'native',
+  dataDir: () => config.paths.dataDir,
+})
 
 const debugTab = createDebugTab({
   launch: () => config.launch,
@@ -7068,6 +7076,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'debug-add':
       debugTab.add(triggerBtn?.dataset.debugName ?? '')
       break
+    case 'journal':
+      await journalTab.press(triggerBtn)
+      break
     case 'debug-clear':
       debugTab.clear()
       break
@@ -7823,7 +7834,7 @@ function wireEvents(): void {
             customResDraftH = null
             customResError = ''
           }
-          const defVal = boot.defaultLaunch[key as keyof LaunchOptions]
+          const defVal = boot.defaultLaunch[key as Exclude<keyof LaunchOptions, 'journal'>]
           setLaunchOptionValue(key as keyof LaunchOptions, defVal)
         }
       } else if (button.dataset.logFilter) {
