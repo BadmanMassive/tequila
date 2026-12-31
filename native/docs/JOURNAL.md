@@ -73,7 +73,9 @@ Things that *happen* (made, gone, long frame, pop) are written whatever "how oft
 - `journal-<date>.tqj`: everything. It describes itself: a list of all kinds of records with their fields and units is in it, so old files stay readable.
 
 If the game was killed or ended before the summary was ready, the next start with a journal writes the missing one. Paths and the name of the
-Windows user are taken out. A file grows to 1 GiB at the most; then the journal stops and says so. The PC, card, driver, settings and Tequila's variables are in the file on purpose.
+Windows user are taken out. Nothing removes old journals: the Debug tab says what they take on the disk, and has a button for their folder.
+**"Report a problem"** in the launcher takes the journals of its sessions along, in `journals/`: the summary always (made there if the game could not), the `.tqj` while all of them
+are under 14 MiB, never a picture. `report.json` says what is there and why something is not. A file grows to 1 GiB at the most; then the journal stops and says so. The PC, card, driver, settings and Tequila's variables are in the file on purpose.
 
 **Tables for your own analysis**, from the folder `native`:
 

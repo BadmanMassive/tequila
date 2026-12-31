@@ -94,8 +94,18 @@ From single drives on one laptop (RTX 3070 Ti Laptop, 8 GB), so take them as a r
 |---|---|
 | Its own thread | 0.2 to 4.4 % of one processor at level 3 |
 | In the game's threads | About 0.006 ms a frame at level 3, without what single records take |
-| File | About 4 to 7 MB a minute at levels 3 and 4; 1 GiB at the most, then it stops and says so |
-| Frames a second | Not measured for levels 1 to 5 |
+| File | About 3 MB an hour at level 1, 12 MB an hour at level 2, 4 to 7 MB a minute at levels 3 and 4; 1 GiB at the most, then it stops and says so |
+
+**Frames a second**, on v1.1.0-rc1 (31 Dec 2026): VIrage's route `city_60s`, a new start of the game for each flight, one flight to warm up and one that counts. No generated frames, no limit.
+
+| | Off | Level 1 | Level 2 | Level 3 |
+|---|---|---|---|---|
+| 1440p, DLSS balanced, Ray Reconstruction | 23.6, 23.5, 23.0, 23.0 | 22.5, 23.1, 23.3, 23.3 | 23.2, 23.8 | 22.5 |
+| 720p, DLSS performance (the card is mostly idle) | 26.2 | 26.9 | 27.5 | not flown |
+
+Flights at the same level differ by up to 0.8, so a cost of some percent cannot be told from chance. At 1440p five of the seven counted flights with a journal had one frame of
+0.2 to 0.46 s, and none of the four without. Over the whole sessions such frames came with the journal off too (1 to 4 in each). The cause is not known.
+Levels 4 and 5 were not measured.
 
 The journal writes down what it cost (`Itself`, `OwnWork`), and the summary begins with "CAREFUL" if that was a lot.
 
