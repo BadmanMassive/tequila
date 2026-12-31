@@ -110,7 +110,16 @@ From single drives on one laptop (RTX 3070 Ti Laptop, 8 GB), so take them as a r
 
 Flights at the same level differ by up to 0.8, so a cost of some percent cannot be told from chance. At 1440p five of the seven counted flights with a journal had one frame of
 0.2 to 0.46 s, and none of the four without. Over the whole sessions such frames came with the journal off too (1 to 4 in each). The cause is not known.
-Levels 4 and 5 were not measured.
+
+**Levels 4 and 5** were flown later (night to 1 Jan 2027) on the same route, in turns: off, 4, 5, 5, 4, off. 1440p, DLSS balanced, Ray Reconstruction on, Neural Rendering off, and nobody pressed Insert.
+
+| | Off | Level 4 | Level 5 |
+|---|---|---|---|
+| Frames a second | 22.8, 22.9 | 22.3, 22.0 | 21.8, 22.2 |
+| 1% low | 16.1, 16.5 | 14.2, 16.0 | 15.3, 15.0 |
+
+So about 3 to 4 % less. Most of it is keeping each draw of the last seconds for a mark (`TEQUILA_JOURNAL_BEFORE=0` turns that off) and looking at the trees. None of these flights had a frame over 0.17 s.
+After a press of Insert level 5 slows the game a lot, for about 26 seconds in one drive. Where the processor is the limit, levels 3 to 5 were not measured.
 
 The journal writes down what it cost (`Itself`, `OwnWork`), and the summary begins with "CAREFUL" if that was a lot.
 
