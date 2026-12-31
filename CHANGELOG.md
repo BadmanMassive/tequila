@@ -1,5 +1,14 @@
 # Changelog — Tequila
 
+## Unreleased
+
+### Fixes
+- **HUD scale keeps the vehicle card and the large minimap whole (Native, `Ememas07#128`):** with a HUD scale other than 100 %, the card with a vehicle's name, the sign for the next turn and the game's large minimap were cut in two. Each is scaled in one piece now, also where `hud_placement` moves the radar alone. By **kole07139**, after reports by fvzm and ScottyDontNZ.
+
+### Performance
+- **Less waiting between threads for texture views (Native, `Ememas07#110`):** the lists of what each view shows are spread so that threads do not slow each other down, with quicker lookups. `LARP_PC_VIEWS_SHARD_OPT=0` goes back. By **Sebastiannnnnnnnnnnnnnnn**.
+- **Quicker check for changed textures on processors with AVX-512 and VAES (Native, `Ememas07#111`):** others keep the check they had. `LARP_PC_FILES_SUM_VAES=0` goes back. By **Sebastiannnnnnnnnnnnnnnn**.
+
 ## v1.1.0-rc1 (2026-12-31)
 
 The release candidate of Tequila v1.1.0, made by **recompdev** from v1.0.1-rc1. It brings the fork's work since v1.0.1-rc2 together with fixes from other projects. Native renderer changes from `Ememas07#121` and `#124` that are not named here (among them a new way of clearing card memory and larger texture reserves) are not in it. No published version had them.
