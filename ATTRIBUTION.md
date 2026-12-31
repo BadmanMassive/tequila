@@ -285,6 +285,10 @@ In addition to Tequila's own development (**recompdev**, **Xmarc**), Tequila bui
   - **Avngr001** (Darner `5c4ab2d7`, PR #1392, GPL-3.0-or-later), ported by **BadmanMassive** (#450): 500 MiB for a frame's ray-tracing structures at Low (`native/crates/tequila-pc/src/render/rays/room.rs`).
   - **napfkuchen1** (#472, #475, GPL-3.0-or-later): vehicle wheel contacts let go of once (`native/crates/tequila-pc/src/engine/vehcontacts.rs`) and the guard for an unloaded road junction (`junctionguard.rs`).
 
+- **After Tequila v1.1.0-rc1** (GPL-3.0-or-later):
+  - **BadmanMassive** (`Ememas07/tequila` #129): the start check for a list's own depth bias closes its list first (`render/list_bias.rs`).
+  - **kole07139** (`Ememas07/tequila` #128): the radar's corner grows with what lies across its edge (`native/crates/tequila-pc/shaders/screen.hlsl`, `render/screen.rs`).
+  - **Sebastiannnnnnnnnnnnnnnn** (`Ememas07/tequila` #110, #111): padded shards for `keeps` and `shows` (`render/views.rs`) and the AVX-512 and VAES sum of a texture's bytes (`render/files.rs`).
 - **Tequila v1.1.0** community and upstream contributions (all GPL-3.0-or-later):
   - **albiiced** (`Ememas07/tequila` #95, #96, #97, #100): Mod Manager Replace & install, shared runtime deduplication, orphan adopt/replace, expanded VISE asset mirroring, dual-loader fallback (`mods/`), preserved `SizeOfImage` (`0x0B06D000`) for plugin compatibility (`mods/title_size.rs`), `view_angle` `E8` call-hook chaining (`callhook.rs`), and F9 frosted-glass feature micro-pills (`overlay/minibar.rs`, `tequila_perf.rs`).
   - **WaterFB** (`Ememas07/tequila` #72): the third-person FOV slider, in Tequila since v1.0.1-rc1 (`first_person_fov.rs`, `engine/view_angle.rs`).
