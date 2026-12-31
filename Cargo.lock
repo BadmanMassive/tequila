@@ -234,6 +234,7 @@ dependencies = [
  "blake3",
  "clap",
  "flate2",
+ "larp-backups",
  "larp-core",
  "larp-game",
  "larp-gpu",
@@ -263,6 +264,14 @@ dependencies = [
  "larp-shader",
  "memchr",
  "zlib-rs",
+]
+
+[[package]]
+name = "larp-backups"
+version = "1.1.0-rc1"
+dependencies = [
+ "tracing",
+ "windows-sys",
 ]
 
 [[package]]
