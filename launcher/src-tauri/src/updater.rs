@@ -998,7 +998,11 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
             (iter.next().is_none() && update_shader_name(name)).then_some(clean)
         }
         ("scripts" | "licenses" | "docs", Some(_)) => Some(clean),
-        ("native", Some(_)) => crate::native::SHIPPED.contains(&trimmed).then_some(clean),
+        // The mod host is a release file the game starts without, so it is not in `SHIPPED`.
+        ("native", Some(_)) => (crate::native::SHIPPED.contains(&trimmed)
+            || trimmed == "native/tequila-modhost.dll")
+            .then_some(clean),
+        ("tools", Some(_)) => (trimmed == "tools/tequila-modtool.exe").then_some(clean),
         _ => None,
     }
 }
@@ -2164,6 +2168,16 @@ mod tests {
         // User data untouched!
         assert_eq!(fs::read(&save_file).unwrap(), b"heat_haze=off\n");
         assert!(!dir.path().parent().unwrap().join("escape.txt").exists());
+    }
+
+    #[test]
+    fn only_the_shipped_mod_tool_and_mod_host_are_allowed() {
+        for entry in ["tools/tequila-modtool.exe", "native/tequila-modhost.dll"] {
+            assert!(allowed_release_entry(entry).is_some(), "{entry}");
+        }
+        for entry in ["tools/evil.exe", "tools/x/tequila-modtool.exe", "native/tequila_modhost.dll"] {
+            assert!(allowed_release_entry(entry).is_none(), "{entry}");
+        }
     }
 
     #[test]

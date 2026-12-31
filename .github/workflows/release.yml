@@ -79,7 +79,7 @@ jobs:
           cache-on-failure: true
           save-if: "true"
 
-      - name: Build native library and tool
+      - name: Build native library, tools and mod host
         shell: pwsh
         env:
           BUILD_ID: ${{ needs.prepare.outputs.build_id }}
@@ -149,12 +149,16 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Native lib build failed with exit code $LASTEXITCODE." }
             cargo build --release --locked -p tequila-game --bin tequila-native --target $targetTriple
             if ($LASTEXITCODE -ne 0) { throw "Native bin build failed with exit code $LASTEXITCODE." }
+            cargo build --release --locked -p tequila-modhost --target $targetTriple
+            if ($LASTEXITCODE -ne 0) { throw "Mod host build failed with exit code $LASTEXITCODE." }
+            cargo build --release --locked -p tequila-modtool --target $targetTriple
+            if ($LASTEXITCODE -ne 0) { throw "Mod tool build failed with exit code $LASTEXITCODE." }
           } finally {
             Pop-Location
           }
 
           $ErrorActionPreference = 'Stop'
-          foreach ($name in @('tequila_native.dll', 'tequila-native.exe')) {
+          foreach ($name in @('tequila_native.dll', 'tequila-native.exe', 'tequila_modhost.dll', 'tequila-modtool.exe')) {
             if (-not (Test-Path -LiteralPath (Join-Path $nativeOutput $name) -PathType Leaf)) {
               throw "The native build made no $name in '$nativeOutput'."
             }
@@ -169,6 +173,8 @@ jobs:
           path: |
             native/target/x86_64-pc-windows-msvc/release/tequila_native.dll
             native/target/x86_64-pc-windows-msvc/release/tequila-native.exe
+            native/target/x86_64-pc-windows-msvc/release/tequila_modhost.dll
+            native/target/x86_64-pc-windows-msvc/release/tequila-modtool.exe
 
   build-launcher:
     needs: prepare

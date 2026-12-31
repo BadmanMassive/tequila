@@ -81,6 +81,7 @@ fn prepare_in(child: &mut Command, dir: &Path, root: &Path, native: bool) -> Res
             mods.display()
         );
     }
+    ensure!(!crate::mods::library::safe_mode(root), "Exit Safe mode before benchmarking");
     make_results_dir(dir)?;
     // Both engines look in this folder before `mods`. Only this child gets it: a normal start never sees the benchmark.
     // Keep job-system hooks active so VIrage measures real game performance rather than disabling our CPU hooks.

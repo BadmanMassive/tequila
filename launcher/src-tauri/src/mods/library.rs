@@ -277,7 +277,75 @@ fn read(root: &Path) -> Result<Library> {
         p.metadata()?.len() < 32 * 1024 * 1024,
         "Library metadata too large"
     );
-    Ok(serde_json::from_slice(&fs::read(p)?).context("Cannot read mod library")?)
+    let mut lib = serde_json::from_slice(&fs::read(p)?).context("Cannot read mod library")?;
+    repair(root, &mut lib);
+    Ok(lib)
+}
+/// Repairs what a saved state may hold and no change could be made with: files the library may not touch, and files
+/// with two owners. The copy whose content is on disk keeps a file, then the enabled one. No file is touched.
+fn repair(root: &Path, lib: &mut Library) {
+    let allowed = |packages: &mut Map<String, Package>| {
+        packages.retain(|_, p| {
+            let had = p.files.len();
+            p.files.retain(|rel, _| policy(rel).is_ok());
+            p.defaults.retain(|rel, _| policy(rel).is_ok());
+            p.shared.retain(|rel, _| policy(rel).is_ok());
+            p.files.len() == had || !p.files.is_empty() || !p.shared.is_empty()
+        });
+    };
+    allowed(&mut lib.packages);
+    allowed(&mut lib.previous);
+    if let Some(good) = &mut lib.good {
+        allowed(good);
+    }
+    let mut owners: Map<String, Vec<(String, String)>> = Map::new();
+    for (id, p) in &lib.packages {
+        for rel in p.files.keys() {
+            owners
+                .entry(filekey(rel))
+                .or_default()
+                .push((id.clone(), rel.clone()));
+        }
+    }
+    let mut extra = Vec::new();
+    for mut copies in owners.into_values().filter(|c| c.len() > 1) {
+        copies.sort_by_cached_key(|(id, rel)| {
+            let p = &lib.packages[id];
+            let on_disk = check(root, rel)
+                .and_then(|path| digest(&path))
+                .is_ok_and(|h| h == p.files[rel]);
+            std::cmp::Reverse((on_disk, p.enabled))
+        });
+        let (keeper, kept) = &copies[0];
+        let hash = lib.packages[keeper].files[kept].clone();
+        extra.extend(copies.into_iter().skip(1).map(|(id, rel)| (id, rel, hash.clone())));
+    }
+    for (id, rel, kept) in extra {
+        let Some(p) = lib.packages.get_mut(&id) else {
+            continue;
+        };
+        let removed = p.files.remove(&rel);
+        p.defaults.remove(&rel);
+        // An identical shared runtime stays on record, to be handed over later.
+        if shared_runtime(install::file_part(&rel))
+            && let Some(h) = removed.filter(|h| *h == kept)
+        {
+            p.shared.insert(rel, h);
+        }
+        if p.files.is_empty() && p.shared.is_empty() {
+            lib.packages.remove(&id);
+        }
+    }
+}
+/// The files of the library's own packages, as `filekey`s.
+pub(super) fn owned(root: &Path) -> std::collections::HashSet<String> {
+    read(root)
+        .unwrap_or_default()
+        .packages
+        .values()
+        .filter(|p| !p.manual)
+        .flat_map(|p| p.files.keys().map(|r| filekey(r)))
+        .collect()
 }
 fn filekey(s: &str) -> String {
     s.to_lowercase()
@@ -513,6 +581,40 @@ fn gone(root: &Path, p: &Package) -> bool {
     let mut folders = Folders::new(root);
     !p.manual && own.peek().is_some() && own.all(|r| folders.absent(r))
 }
+/// Whether a missing entry point of `p` was moved into a `disabled` folder beside its place.
+fn parked(root: &Path, p: &Package) -> bool {
+    p.files.keys().filter(|r| entrypoint(r)).any(|rel| {
+        let Some((folder, name)) = rel.rsplit_once('/') else {
+            return false;
+        };
+        absent(root, rel)
+            && install::PARKED_DIRS.iter().any(|dir| {
+                check(root, &format!("{folder}/{dir}/{name}")).is_ok_and(|p| p.is_file())
+            })
+    })
+}
+/// Whether Tequila Mod Tool is bisecting this folder. It moves mod files aside between runs, so the library must not
+/// take them for deleted ones. Only a missing state file means no bisect: one that cannot be read or understood counts
+/// as a running bisect.
+pub fn bisect_active(root: &Path) -> bool {
+    match std::fs::read(root.join("ModLibrary/bisect.json")) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .and_then(|state| state.get("active")?.as_bool())
+            .unwrap_or(true),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+fn note_bisect() {
+    static NOTE: std::sync::Once = std::sync::Once::new();
+    NOTE.call_once(|| {
+        eprintln!("info: a mod bisect is running and owns the mods folder; the library leaves it unchanged");
+    });
+}
+/// Whether the player switched Safe mode on.
+pub(crate) fn safe_mode(root: &Path) -> bool {
+    read(root).is_ok_and(|lib| lib.safe)
+}
 /// Catches the library up with mod files deleted by hand. A package with none
 /// left is removed, and can be restored like any removed one. Before Play, one
 /// that lost a mod file is switched off, so that half a mod is never loaded.
@@ -535,7 +637,7 @@ fn heal(root: &Path, before_play: bool) -> Result<Vec<String>> {
         if !hurt(p) {
             continue;
         }
-        let removed = gone(root, p);
+        let removed = gone(root, p) && !parked(root, p);
         let title = p.title.clone();
         let mut next = lib.clone();
         if removed {
@@ -548,7 +650,7 @@ fn heal(root: &Path, before_play: bool) -> Result<Vec<String>> {
             next.packages.get_mut(&id).context("Not installed")?.enabled = false;
             next.broken.insert(id);
             notes.push(format!(
-                "{title}: some of its files were deleted, so it was turned off. Turn it on to restore them."
+                "{title}: some of its files were moved or deleted, so it was turned off. Turn it on to restore them."
             ));
         }
         if next.active != "Vanilla" {
@@ -2670,6 +2772,10 @@ pub(crate) fn action(root: &Path, op: &str, id: &str, value: &str) -> Result<Vec
             return Ok(vec!["Imported in place. No live files moved.".into()]);
         }
         "recover" => return Ok(vec!["Library checked".into()]),
+        "tidy" if bisect_active(root) => {
+            note_bisect();
+            return Ok(notes);
+        }
         "tidy" => return heal(root, false),
         "repair" => ensure!(
             next.packages.get(id).is_some_and(|p| p.enabled && !p.manual),
@@ -2743,6 +2849,9 @@ pub(crate) fn action(root: &Path, op: &str, id: &str, value: &str) -> Result<Vec
             return Ok(notes);
         }
         "safe" => next.safe = !next.safe,
+        // Unlike the toggle, this can never switch Safe mode back on.
+        "safe_off" if !next.safe => return Ok(notes),
+        "safe_off" => next.safe = false,
         "save" => {
             ensure!(
                 larp_modman::compat::safe_name(id) && id != "Vanilla",
@@ -2856,7 +2965,7 @@ pub(crate) fn action(root: &Path, op: &str, id: &str, value: &str) -> Result<Vec
     }
     let changed = apply(root, &old, &mut next, &merged, &mut notes)?;
     let title = match op {
-        "safe" => "Safe mode".to_owned(),
+        "safe" | "safe_off" => "Safe mode".to_owned(),
         "good" => "Last good session".to_owned(),
         "last" => old.last.clone(),
         _ => id.to_owned(),
@@ -2872,6 +2981,11 @@ pub(crate) fn action(root: &Path, op: &str, id: &str, value: &str) -> Result<Vec
 }
 pub(crate) fn prepare(cmd: &mut std::process::Command, root: &Path) -> Result<()> {
     if !root.join("ModLibrary").exists() {
+        // No library, so nothing is unfinished, bisected or in Safe mode.
+        if !larp_modman::is_all_off(&root.join("mods")) && !larp_modman::env_off() {
+            let _held = super::hold_changes();
+            super::sync::before_play(root);
+        }
         return Ok(());
     }
     let _held = super::hold_changes();
@@ -2879,6 +2993,11 @@ pub(crate) fn prepare(cmd: &mut std::process::Command, root: &Path) -> Result<()
         !check(root, PENDING)?.exists(),
         "Open Mods and recover the unfinished installation before playing"
     );
+    // The bisector decides what this run loads and has files moved aside: neither turn mods off nor heal or backfill.
+    if bisect_active(root) {
+        note_bisect();
+        return Ok(());
+    }
     let mut l = read(root)?;
     release(&mut l, &claimed(&installer::claims(root)));
     if l.safe || l.active == "Vanilla" || larp_modman::is_all_off(&root.join("mods")) {
@@ -2887,21 +3006,41 @@ pub(crate) fn prepare(cmd: &mut std::process::Command, root: &Path) -> Result<()
     }
     if !heal(root, true)?.is_empty() {
         l = read(root)?;
+        release(&mut l, &claimed(&installer::claims(root)));
     }
     // Backfill managed packages installed before Native asset support, or
     // before VISE itself. Never change the library from the read-only overview.
     let mut next = l.clone();
     // (Play has nowhere to show the notes about places that are taken.)
     let mut notes = Vec::new();
-    if assets::mirror(root, &mut next, &mut notes)? {
-        install::check_writable(&root.join("mods"))?;
-        apply(root, &l, &mut next, &Set::new(), &mut notes)?;
-        history::clear(root);
+    let backfill = (|| -> Result<()> {
+        if assets::mirror(root, &mut next, &mut notes)? {
+            install::check_writable(&root.join("mods"))?;
+            apply(root, &l, &mut next, &Set::new(), &mut notes)?;
+            history::clear(root);
+        }
+        Ok(())
+    })();
+    if let Err(error) = backfill {
+        eprintln!("launcher: the native copies were not added: {error:#}");
+    }
+    ensure!(
+        !check(root, PENDING)?.exists(),
+        "Open Mods and recover the unfinished installation before playing"
+    );
+    // Last, so that it mirrors what the library settled on.
+    if !larp_modman::env_off() {
+        super::sync::before_play(root);
     }
     Ok(())
 }
 pub(crate) fn session(root: &Path, success: bool) -> Result<()> {
     let _held = super::hold_changes();
+    // A bisect run is an experiment: it says nothing about the player's setup.
+    if bisect_active(root) {
+        note_bisect();
+        return Ok(());
+    }
     let dir = root.join("mods");
     install::check_writable(&dir)?;
     let mut lib = current(root)?;
@@ -3000,6 +3139,77 @@ mod tests {
         fs::write(dir.join("pack/bin/plugins/sample.ini"), "preset").unwrap();
         fs::write(dir.join("pack/installer.cmd"), "skip").unwrap();
         dir
+    }
+    #[test]
+    fn a_moved_entry_point_is_parked_not_deleted() -> Result<()> {
+        for dir in ["disabled", ".disabled"] {
+            let t = tempfile::tempdir()?;
+            let root = t.path();
+            let p = Package {
+                files: Map::from([("plugins/a.asi".to_owned(), String::new())]),
+                ..Default::default()
+            };
+            assert!(gone(root, &p) && !parked(root, &p), "{dir}");
+            fs::create_dir_all(root.join("plugins").join(dir))?;
+            fs::write(root.join("plugins").join(dir).join("a.asi"), b"a")?;
+            assert!(gone(root, &p) && parked(root, &p), "{dir}");
+        }
+        Ok(())
+    }
+    #[test]
+    fn a_read_state_drops_disallowed_files_and_second_owners() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path();
+        fs::create_dir_all(root.join("plugins"))?;
+        fs::write(root.join("plugins/a.asi"), b"a")?;
+        let on_disk = digest(&root.join("plugins/a.asi"))?;
+        let other = "0".repeat(64);
+        let package = |id: &str, enabled: bool, files: &[(&str, &String)]| {
+            let p = Package {
+                id: id.into(),
+                enabled,
+                files: files
+                    .iter()
+                    .map(|(rel, h)| ((*rel).to_owned(), (*h).clone()))
+                    .collect(),
+                ..Default::default()
+            };
+            (id.to_owned(), p)
+        };
+        let bad = || {
+            package(
+                "bad",
+                true,
+                &[("plugins/.disabled/x.asi", &other), ("tequila.exe", &other)],
+            )
+        };
+        let packages = Map::from([
+            bad(),
+            package(
+                "first",
+                true,
+                &[("plugins/a.asi", &other), ("plugins/b.asi", &other)],
+            ),
+            package(
+                "second",
+                false,
+                &[("plugins/a.asi", &on_disk), ("plugins/b.asi", &other)],
+            ),
+        ]);
+        let state = Library {
+            packages,
+            previous: Map::from([bad()]),
+            good: Some(Map::from([bad()])),
+            ..Default::default()
+        };
+        save(root, STATE, &state)?;
+        let lib = read(root)?;
+        assert_eq!(lib.packages.len(), 2);
+        let files = |id: &str| lib.packages[id].files.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(files("first"), ["plugins/b.asi"]);
+        assert_eq!(files("second"), ["plugins/a.asi"]);
+        assert!(lib.previous.is_empty() && lib.good.is_some_and(|g| g.is_empty()));
+        Ok(())
     }
     #[test]
     fn listed_folders_answer_like_looking_up_each_file() -> Result<()> {

@@ -32,7 +32,7 @@ use super::{
 };
 use crate::mods::{ini, library};
 use crate::mods::install::{
-    Item, SETTINGS, Step, Undo, check_writable, copy, follow_plugins, has_extension,
+    Item, PARKED_DIRS, SETTINGS, Step, Undo, check_writable, copy, follow_plugins, has_extension,
     installed_target, move_to_removed, same,
 };
 
@@ -107,6 +107,16 @@ impl Manifest {
     }
 }
 
+/// The places a file may wait at: `waiting`, which Tequila writes, and the same under the other parked folder.
+fn parked_places(waiting: &str) -> impl Iterator<Item = String> + '_ {
+    let rest = waiting
+        .strip_prefix("mods/")
+        .and_then(|rest| rest.strip_prefix(DISABLED_DIR));
+    PARKED_DIRS
+        .into_iter()
+        .filter_map(move |dir| rest.map(|rest| format!("mods/{dir}{rest}")))
+}
+
 /// A `.dll` or `.asi` directly in `mods\`: what the Mods page lists.
 fn listed(path: &str) -> Option<&str> {
     let name = path.strip_prefix("mods/")?;
@@ -144,8 +154,13 @@ impl Entry {
         let Some(waiting) = self.waiting(path) else {
             return Ok(None);
         };
-        let waiting = installed_target(&self.root, &waiting)?;
-        Ok(waiting.is_file().then_some((waiting, false)))
+        for place in parked_places(&waiting) {
+            let place = installed_target(&self.root, &place)?;
+            if place.is_file() {
+                return Ok(Some((place, false)));
+            }
+        }
+        Ok(None)
     }
 
     /// None when nothing of it is left. Any part that can be switched and is in
@@ -358,7 +373,8 @@ pub fn install(
     let mut in_the_way = Vec::new();
     for item in items.iter().filter(|item| !is_old(&item.rel)) {
         let waiting = listed(&item.rel).map(|name| format!("mods/{DISABLED_DIR}/{name}"));
-        for place in std::iter::once(item.rel.clone()).chain(waiting) {
+        let parked = waiting.iter().flat_map(|waiting| parked_places(waiting));
+        for place in std::iter::once(item.rel.clone()).chain(parked) {
             let path = installed_target(root, &place)?;
             if path.symlink_metadata().is_err() {
                 continue;
@@ -597,6 +613,23 @@ fn trash(mods_dir: &Path) -> Result<Trash> {
     Ok(Trash(folder.keep()))
 }
 
+/// Removes the copy of a script or plugin in `native\`, which would still load
+/// once the file at `path` is gone. A copy with other content stays.
+fn drop_native_copy(root: &Path, rel: &str, path: &Path) {
+    if !rel.starts_with("plugins/") && !rel.starts_with("scripts/") {
+        return;
+    }
+    let Ok(native) = installed_target(root, &format!("native/{rel}")) else {
+        return;
+    };
+    if let (Ok(copy), Ok(own)) = (fs::read(&native), fs::read(path))
+        && copy == own
+        && let Err(error) = fs::remove_file(&native)
+    {
+        eprintln!("launcher: {} was not removed: {error}", native.display());
+    }
+}
+
 /// Takes away all files of a mod, and gives those that were to stay.
 fn clear(
     entry: &Entry,
@@ -609,6 +642,7 @@ fn clear(
         let Some((path, _)) = entry.locate(&file.path)? else {
             continue;
         };
+        drop_native_copy(&entry.root, &file.path, &path);
         let to = if hash_file(&path)? == file.sha256 {
             let to = trash.join(index.to_string());
             fs::rename(&path, &to).with_context(|| format!("Removing {}", file.path))?;
@@ -651,6 +685,9 @@ fn switch(entry: &Entry, enabled: bool, undo: &mut Undo) -> Result<()> {
             fs::create_dir(&folder)?;
             undo.steps.push(Step::Folder(folder));
         }
+        if !enabled {
+            drop_native_copy(&entry.root, &file.path, &path);
+        }
         fs::rename(&path, &to).with_context(|| format!("Moving {}", file.path))?;
         undo.steps.push(Step::Moved(path, to));
     }
@@ -685,12 +722,9 @@ fn remove_empty(root: &Path, folders: &[String]) {
 
 /// Removes the folder a disabled mod's scripts waited in, once it is empty.
 fn remove_room(entry: &Entry) {
-    let room = entry
-        .root
-        .join("mods")
-        .join(DISABLED_DIR)
-        .join(entry.waiting_room());
-    remove_empty_tree(&room);
+    for dir in PARKED_DIRS {
+        remove_empty_tree(&entry.root.join("mods").join(dir).join(entry.waiting_room()));
+    }
 }
 
 fn remove_empty_tree(folder: &Path) {

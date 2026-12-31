@@ -447,7 +447,7 @@ pub(super) const LIGHTBAR_DEFAULT: [u8; 3] = [0, 0, 0x40];
 /// Points the title's pad apply at [`apply_hook`], which forwards the effects
 /// it builds and then runs the original, and installs the PS5 R2 vehicle notch
 /// and rumble curve (ported from larpcity/larp #1525/#1380/#1672). Placed unless `LARP_DS_TRIGGERS=0` (or `LARP_DUALSENSE=0`
-/// in auto mode), and only when the slot still holds the expected function.
+/// in auto mode), and only when the slot holds the expected function or another module's hook, which is then run as the original.
 /// Hooks activate automatically when a PlayStation pad is present at startup or
 /// connects later, leaving Xbox controllers untouched while none is connected.
 ///
@@ -465,27 +465,51 @@ pub(super) unsafe fn install_hook(base: usize, size: usize) {
     let active = enabled();
     let original = base + APPLY_RVA;
     let ours = apply_hook as *const () as usize;
-    ORIGINAL.store(original, Ordering::Release);
-    // SAFETY: the slot is in the mapped image's read-only data; the original is known before it is replaced.
-    let placed = unsafe { larp_loader::patch(base + APPLY_SLOT_RVA, &original.to_le_bytes(), &ours.to_le_bytes()) };
-    if let Err(error) = placed {
-        let slot = base + APPLY_SLOT_RVA;
-        let actual = if APPLY_SLOT_RVA + 8 <= size {
-            // SAFETY: inside the mapped image bounds checked above.
-            let raw = unsafe { std::ptr::read_unaligned(slot as *const usize) };
-            format!("{raw:#x}")
-        } else {
-            "out-of-bounds".to_owned()
-        };
+    let slot = base + APPLY_SLOT_RVA;
+    if APPLY_SLOT_RVA + 8 > size {
         tracing::warn!(
-            %error,
+            slot = format_args!("{slot:#x}"),
+            base = format_args!("{base:#x}"),
+            "adaptive triggers: none, the pad apply slot is outside the image"
+        );
+        return;
+    }
+    // SAFETY: inside the mapped image bounds checked above.
+    let raw = unsafe { std::ptr::read_unaligned(slot as *const usize) };
+    if raw == ours {
+        return;
+    }
+    let unexpected = |error: Option<larp_loader::DetourError>| {
+        tracing::warn!(
+            error = error.map(tracing::field::display),
             slot = format_args!("{slot:#x}"),
             expected = format_args!("{original:#x}"),
-            actual = %actual,
+            actual = format_args!("{raw:#x}"),
+            owner = %larp_loader::locate(raw),
             base = format_args!("{base:#x}"),
             "adaptive triggers: none, the pad apply slot is not as expected"
         );
+    };
+    // Another hook already in the slot is kept: ours runs it as the original.
+    let target = if raw == original || foreign_code(raw, base, size) {
+        raw
+    } else {
+        unexpected(None);
         return;
+    };
+    BASE.store(base, Ordering::Release);
+    ORIGINAL.store(target, Ordering::Release);
+    // SAFETY: the slot is in the mapped image's read-only data; the original is known before it is replaced.
+    let placed = unsafe { larp_loader::patch(slot, &target.to_le_bytes(), &ours.to_le_bytes()) };
+    if let Err(error) = placed {
+        unexpected(Some(error));
+        return;
+    }
+    if target != original {
+        tracing::info!(
+            "adaptive triggers: chained to {}",
+            larp_loader::locate(target)
+        );
     }
     if !hooks_enabled() {
         return;
@@ -506,6 +530,38 @@ pub(super) unsafe fn install_hook(base: usize, size: usize) {
 }
 
 static ORIGINAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The title's image, for [`capture`]: [`ORIGINAL`] may be another module's hook.
+static BASE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether `raw` is code of another loaded module, which is then pinned so that it stays.
+fn foreign_code(raw: usize, base: usize, size: usize) -> bool {
+    use windows_sys::Win32::System::LibraryLoader::{
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW,
+    };
+    use windows_sys::Win32::System::Memory::{
+        MEM_COMMIT, MEM_IMAGE, MEMORY_BASIC_INFORMATION, VirtualQuery,
+    };
+
+    if raw >= base && raw < base.saturating_add(size) {
+        return false;
+    }
+    // SAFETY: a structure of numbers and pointers.
+    let mut about: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: any address may be asked about; room for the answer.
+    let answered =
+        unsafe { VirtualQuery(raw as *const _, &mut about, std::mem::size_of_val(&about)) };
+    if answered == 0
+        || about.State != MEM_COMMIT
+        || about.Type != MEM_IMAGE
+        || about.Protect & 0xF0 == 0
+    {
+        return false;
+    }
+    let mut module = std::ptr::null_mut();
+    let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN;
+    // SAFETY: looks up the module containing the address.
+    unsafe { GetModuleHandleExW(flags, raw as *const u16, &mut module) != 0 }
+}
 
 unsafe extern "system" fn apply_hook(
     pad: *mut std::ffi::c_void,
@@ -526,7 +582,7 @@ unsafe extern "system" fn apply_hook(
     // SAFETY: forwarded from the title's call.
     let result = unsafe { apply(pad, list) };
     if (triggers_active || xbox_led::enabled()) && !RELEASING.load(Ordering::Acquire) {
-        let base = original - APPLY_RVA;
+        let base = BASE.load(Ordering::Acquire);
         // SAFETY: the list is the title's, and `capture` checks every pointer.
         unsafe { capture(base, list, triggers_active) };
     }
