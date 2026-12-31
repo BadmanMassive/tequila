@@ -995,7 +995,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "f4626932efcacc3c";
+        const LOOKED_AT: &str = "e227a959c5dfed59";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
@@ -1009,7 +1009,7 @@ mod tests {
         // (The four files in the recipe of a card without rays, by their digest: cb7343ea's, but for `bindings.rs`, which has the calibration buffer since.)
         let mut files = blake3::Hasher::new();
         MADE_WITHOUT_RAYS.iter().for_each(|f| _ = files.update(f.as_bytes()));
-        assert_eq!(files.finalize().to_hex().as_str(), "8a798cf5b5466bfd010d15dca8b5d0cf91f2f8f90259655ea25cf2ba3761e4e0");
+        assert_eq!(files.finalize().to_hex().as_str(), "31e04af697f2eff4938feade0c70e31638097875943d0a5d47cb2ce2fb0671fb");
         // The recipe as cb7343ea wrote it.
         let before = |card: Card, calibration: bool| -> [u8; 32] {
             set_card(card);
