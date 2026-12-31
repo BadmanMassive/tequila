@@ -3,6 +3,9 @@
 /crates/larp-shader/src/**/*.ll text eol=lf
 /crates/larp-gpu/src/shader_cache.rs text eol=lf
 
+# The launcher's tests want these texts with LF, also where Git writes CRLF (core.autocrlf=true).
+/launcher/src/locales/tequila/* text eol=lf
+
 # The native pack recipe embeds these Rust sources and snapshots byte for byte.
 /crates/larp-pack/made-as/*.rs.txt text eol=lf
 /crates/larp-pack/src/bindings.rs text eol=lf
