@@ -3680,10 +3680,10 @@ function controllerStatusHtml(): string {
   if (!status) return '<p class="setting-desc">Unavailable</p>'
   const slots = status.xinput_slots
   const found = slots.length
-    ? `Controller detected (${slots.length === 1 ? 'slot' : 'slots'} ${slots.join(', ')})`
-    : 'No XInput controller detected'
+    ? t('XInput controllers found: {0} (slots: {1})', slots.length, slots.join(', '))
+    : t('No XInput controller found. PlayStation controllers are read directly and are not listed here.')
   return `<span class="setting-label">${esc(found)}</span>
-    ${status.remap_apps.length ? `<p class="setting-desc">${esc(`Remap or input apps running: ${status.remap_apps.join(', ')}`)}</p>` : ''}
+    ${status.remap_apps.length ? `<p class="setting-desc">${esc(t('Remap or input apps running: {0}', status.remap_apps.join(', ')))}</p>` : ''}
     ${status.steam_running || !slots.length ? '<p class="setting-desc">If your controller does not respond or buttons feel swapped, turn off Steam Input for TEQUILA (when added to Steam) and check any remap app.</p>' : ''}`
 }
 
