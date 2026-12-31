@@ -1,5 +1,9 @@
 # Changelog — Tequila
 
+## Unreleased
+
+- **Frame counts with OptiScaler (Launcher):** The launcher had two multipliers in OptiScaler mode, Frame Generation and OptiScaler's own, and choosing 3× in one left the other at 2×. Native follows the first and Classic the second, so the choice could be without effect. On GeForce cards the two now move together, also for settings from before. The number is written to `OptiScaler.ini` with OptiScaler's Dynamic MFG on too, and when a runtime is missing at the start. `1` there means 2×, `2` means 3×. With Native on GeForce the most is 4×, and 5× and 6× are greyed out there.
+
 ## v1.1.0-rc1 (2026-12-31)
 
 The release candidate of Tequila v1.1.0, made by **recompdev** from v1.0.1-rc1. It brings the fork's work since v1.0.1-rc2 together with fixes from other projects. Native renderer changes from `Ememas07#121` and `#124` that are not named here (among them a new way of clearing card memory and larger texture reserves) are not in it. No published version had them.

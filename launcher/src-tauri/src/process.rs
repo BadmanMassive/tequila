@@ -476,6 +476,9 @@ pub fn sync_optiscaler_xefg(root: &Path, config: &Config, vendor_id: Option<u32>
         return Some("OptiScaler XeFG was not activated because the GPU vendor is unsupported or unknown; the launcher will start without its override.".to_owned());
     };
     let Some(sources) = optiscaler_xefg::find_sources(root, &config.paths.game_dir, route) else {
+        if let Err(error) = optiscaler_xefg::refresh_ini(active_dir, config.launch.optiscaler_xefg_multiplier, route) {
+            eprintln!("OptiScaler XeFG settings: {error:#}");
+        }
         return Some(
             "OptiScaler + dlssg-to-xefg MFG is enabled, but one or more runtimes are missing (install OptiScaler, dlssg-to-xefg, Intel XeSS, and for AMD/Intel the complete Streamline runtime)."
                 .to_owned(),

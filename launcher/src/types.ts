@@ -119,6 +119,7 @@ export interface LaunchOptions {
   xemfgStandalone: boolean
   /** The 3× or 4× of Frame Generation that XeMFG holds at 2×, for the time after it. Empty: none. */
   fgBeforeXemfg: string
+  fgWithOptiscaler: string
   /** OptiScaler v10 + dlssg-to-xefg + Intel XeSS Multi-Frame Generation (2×–6×) for RTX 20/30. */
   optiscalerXefg: boolean
   /** Multiplier for OptiScaler + dlssg-to-xefg MFG (2..=6). */
