@@ -3911,8 +3911,8 @@ mod tests {
     #[test]
     fn a_card_of_6_gb_does_not_go_over_what_windows_gives_it_however_calm() {
         let (card, gives) = (6141 * MIB, 5152 * MIB);
-        // As it counts, and as Windows says it.
-        limit::as_six(|| {
+        limit::on_six(|| {
+            // As it counts, and as Windows says it.
             for room in [5632 * MIB, gives] {
                 for under in [None, Some(0), Some(384 * MIB)] {
                     let (it, _) = calm(card, room, 600 * MIB, under);

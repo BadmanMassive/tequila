@@ -469,6 +469,15 @@ fn it_ends_with_the_thread_it_follows() {
 
 #[test]
 fn no_thread_stays_open_or_stopped() {
+    const OWN: &str = "TEQUILA_TEST_THREADS_LET_GO";
+    if std::env::var_os(OWN).is_none() {
+        // (In a process of its own: the handles are counted for all of it, and the tests of the renderer open hundreds meanwhile.)
+        let of_this = ["--exact", "engine::update_profile::tests::no_thread_stays_open_or_stopped", "--test-threads=1", "--nocapture"];
+        let ended = std::process::Command::new(std::env::current_exe().unwrap()).args(of_this).env(OWN, "1").output().unwrap();
+        let said = String::from_utf8_lossy(&ended.stdout);
+        assert!(ended.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&ended.stderr));
+        return;
+    }
     let _alone = alone();
     let handles = || {
         let mut count = 0;
@@ -482,7 +491,7 @@ fn no_thread_stays_open_or_stopped() {
     let before = handles();
     const TIMES: usize = 60;
     (0..TIMES).for_each(|_| drop(found()));
-    // Every time at least four threads were opened. (Other tests may have some of their own meanwhile.)
+    // Every time at least four threads were opened.
     let after = handles();
     assert!(after < before + 2 * TIMES as u32, "{before} handles, then {after}");
     // They run on: ticks go by.

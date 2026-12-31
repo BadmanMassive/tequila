@@ -3046,9 +3046,27 @@ pub(crate) mod tests {
     // On this machine's card (skipped where there is none, or no compiler for the small programs).
     // -------------------------------------------------------------------
 
+    const DXC: &str = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe";
+
+    /// What `dxc -dumpbin` says of a program, without what tells one version of the compiler from another: the hash of the bytes, the
+    /// compiler's own name and the version of the validator. (The SDK keeps its number, and so [`DXC`] its place, when it gets a newer one.)
+    fn listing(code: &[u8]) -> Vec<String> {
+        static N: AtomicU64 = AtomicU64::new(0);
+        let file = std::env::temp_dir().join(format!("tequila-listing-{}-{}.dxil", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        std::fs::write(&file, code).unwrap();
+        let run = std::process::Command::new(DXC).arg("-dumpbin").arg(&file).output().unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(run.status.success(), "dxc: {}", String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8(run.stdout).unwrap();
+        // (`!llvm.ident = !{!0}` names the line `!0 = ...`.)
+        let named = |of: &str| said.lines().find_map(|l| l.strip_prefix(of)?.strip_prefix(" = !{")?.strip_suffix('}')).map(|n| format!("{n} = "));
+        let versions = ["!llvm.ident", "!dx.valver"].map(|of| named(of).expect("the listing has it"));
+        let told = |l: &&str| !l.starts_with("; shader hash: ") && !versions.iter().any(|v| l.starts_with(v.as_str()));
+        said.lines().filter(told).map(str::to_owned).collect()
+    }
+
     /// A program of the finished programs' registers, compiled here.
     pub(crate) fn compiled(profile: &str, source: &str) -> Option<Vec<u8>> {
-        const DXC: &str = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe";
         if !Path::new(DXC).exists() {
             eprintln!("skipped: no dxc at {DXC}");
             return None;
@@ -4376,7 +4394,9 @@ pub(crate) mod tests {
         assert_eq!(taken.iter().map(ToString::to_string).collect::<Vec<_>>(), ["sv_position0 (row 0, xyzw)"]);
         assert_eq!(QUAD_MASK_BINDINGS.word_count(), 4);
         let Some(again) = compiled("ps_6_0", include_str!("../../shaders/quad_mask.hlsl")) else { return };
-        assert!(again == QUAD_MASK_SHADER, "shaders/quad_mask.dxil is not this source's compile: make it again as its header says");
+        // (Another version of the compiler gives other bytes for the same instructions.)
+        let same = again == QUAD_MASK_SHADER || listing(&again) == listing(QUAD_MASK_SHADER);
+        assert!(same, "shaders/quad_mask.dxil is not this source's compile: make it again as its header says");
     }
 
     // -------------------------------------------------------------------

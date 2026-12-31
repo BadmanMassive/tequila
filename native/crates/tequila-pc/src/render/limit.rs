@@ -132,6 +132,21 @@ enum Tier {
     Four,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The card a test is about, in place of the one of this PC (which is looked at only when the renderer starts).
+    static TESTED: std::cell::Cell<Option<Tier>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` as on a card of 6 GB that has nothing of ours lying outside.
+#[cfg(test)]
+pub(super) fn on_six<T>(f: impl FnOnce() -> T) -> T {
+    let before = TESTED.replace(Some(Tier::Six));
+    let done = f();
+    TESTED.set(before);
+    done
+}
+
 /// Whether nothing of ours lies outside the card (`outside` bytes do), nor did a while ago.
 fn calm(outside: u64, now: u64, until: &AtomicU64) -> bool {
     if outside >= super::strayed::WORTH_A_WORD {
@@ -141,25 +156,10 @@ fn calm(outside: u64, now: u64, until: &AtomicU64) -> bool {
     now >= until.load(Relaxed)
 }
 
-#[cfg(test)]
-thread_local! {
-    /// The tier a test wants instead of the one of the card in this PC.
-    static AS: std::cell::Cell<Option<Tier>> = const { std::cell::Cell::new(None) };
-}
-
-/// Runs `f` as on a calm card of 6 GB.
-#[cfg(test)]
-pub(super) fn as_six<T>(f: impl FnOnce() -> T) -> T {
-    let before = AS.replace(Some(Tier::Six));
-    let done = f();
-    AS.set(before);
-    done
-}
-
 /// Whether the renderer's card is a calm 4 GB or 6 GB card with its own budget tier. (Under Wine nobody says what was put away.)
 fn tier() -> Tier {
     #[cfg(test)]
-    if let Some(tier) = AS.get() {
+    if let Some(tier) = TESTED.get() {
         return tier;
     }
     static BEGAN: OnceLock<Instant> = OnceLock::new();

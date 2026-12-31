@@ -795,7 +795,7 @@ have to stay as they are. Everything else in the log says it in its own.
 
 | | |
 |---|---|
-| Unit tests | All: `cargo test --release --locked -p tequila-pc --lib -- --test-threads=1` (some measure time or the processor's work, and fail now and then beside others or on a busy PC). Parts: `cargo test -p tequila-pc --lib system::`, `settings::`, `engine::`, `start::`; `cargo test -p tequila-input -p tequila-sound` |
+| Unit tests | All: `cargo test --release --locked -p tequila-pc --lib -- --test-threads=1` (some measure time or the processor's work, and fail now and then beside others or on a busy PC; which, and why: [testing.md](../../docs/testing.md)). Parts: `cargo test -p tequila-pc --lib system::`, `settings::`, `engine::`, `start::`; `cargo test -p tequila-input -p tequila-sound` |
 | Visibility and streaming loops | With `TEQUILA_TEST_PROGRAM=<exe>` and default switches, `cargo test -p tequila-pc --lib engine::tick_2628:: -- --test-threads=1 --include-ignored --nocapture` compares results and times the original and patched code on synthetic records. |
 | Input's places against the exe | `TEQUILA_TEST_PROGRAM=<exe>`, `cargo test -p tequila-input program_tests -- --ignored` |
 | Visible list, frame heaps and page overlap | Set `TEQUILA_TEST_PROGRAM` to the retail exe. From `native/`, run `cargo test --locked -p tequila-pc --lib -- engine::visible:: engine::early:: engine::shared_pages:: --test-threads=1 --include-ignored --nocapture`. The image tests run isolated routines on private copies and time the forward overlap scan over 65,000 synthetic page entries. |
