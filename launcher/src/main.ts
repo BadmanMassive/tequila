@@ -3684,7 +3684,7 @@ function controllerStatusHtml(): string {
     : t('No XInput controller found. PlayStation controllers are read directly and are not listed here.')
   return `<span class="setting-label">${esc(found)}</span>
     ${status.remap_apps.length ? `<p class="setting-desc">${esc(t('Remap or input apps running: {0}', status.remap_apps.join(', ')))}</p>` : ''}
-    ${status.steam_running || !slots.length ? '<p class="setting-desc">If your controller does not respond or buttons feel swapped, turn off Steam Input for TEQUILA (when added to Steam) and check any remap app.</p>' : ''}`
+    ${status.steam_running && !slots.length ? '<p class="setting-desc">If your controller does not respond or buttons feel swapped, turn off Steam Input for TEQUILA (when added to Steam) and check any remap app.</p>' : ''}`
 }
 
 function renderKeybindsTab(): string {
