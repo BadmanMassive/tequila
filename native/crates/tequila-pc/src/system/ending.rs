@@ -172,6 +172,8 @@ fn last_things() {
     {
         tracing::warn!("the gamepads did not stop in time, and the game ends");
     }
+    // Windows' HDR goes off again if the start switched it on.
+    larp_hdr::end();
 }
 
 /// The process ends at once. (In good order the drivers in it would clean up first: that takes seconds, is of no use to anybody, and may fail.)

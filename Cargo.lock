@@ -237,6 +237,7 @@ dependencies = [
  "larp-core",
  "larp-game",
  "larp-gpu",
+ "larp-hdr",
  "larp-hle",
  "larp-loader",
  "larp-modman",
@@ -322,6 +323,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "larp-hdr"
+version = "1.1.0-rc1"
+dependencies = [
+ "tracing",
+ "windows",
+ "windows-sys",
+]
+
+[[package]]
 name = "larp-hle"
 version = "1.1.0-rc1"
 dependencies = [
@@ -331,6 +341,7 @@ dependencies = [
  "larp-formats",
  "larp-game",
  "larp-gpu",
+ "larp-hdr",
  "larp-loader",
  "larp-opus",
  "larp-pe",

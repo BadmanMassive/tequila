@@ -73,6 +73,8 @@ The program's log lies beside that of `tequila.exe` (`LARP_LOG_FILE`) as `<its n
    (The process that only compiles pipelines goes no further than this: PC_RENDER.md, "Pipelines before play".)
 4. Nobody else plays with the same saves (`system/alone.rs`): two would write over each other's. A file in the player's folder is held open that nobody can
    open meanwhile. If another game has it, that one's window comes to the front and this one ends; if it is just about to end, it is waited for.
+   Then Windows' HDR is switched on if the game is to have it (`crates/larp-hdr`, shared with the classic version; `LARP_HDR_AUTO=0`).
+   `system/ending.rs` puts that back.
 5. Mods (`src/mods.rs`): others change the program as it is, before us. The `mods` folders are those `tequila.exe` reads (above it, beside it, in `%LOCALAPPDATA%`), then the one beside this program; a `winmm.dll` proxy beside `tequila.exe` comes first. `LARP_NO_MODS=1`: no folder is read.
 6. The settings, for the next steps ask for them.
 7. While the first thread makes the device, `pc-recording` aims the engine's instructions at larger arrays. The first thread joins it before anything copies instructions. If the worker cannot start, the first thread does both jobs in order.

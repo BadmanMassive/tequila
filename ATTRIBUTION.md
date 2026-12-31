@@ -71,6 +71,7 @@ In addition to Tequila's own development (**recompdev**, **Xmarc**), Tequila bui
 - **Devcloud**: tracking down the 0.4.3 ASI mod clash.
 - **Devcloud**, **saintsrfb**, **Dark**, **Wr250r**, **exotxmarzog** & **Aces**: testing the 0.5.0 builds (stutters, crashes, DLSS 5, Support Bundles).
 - **Community testers on Fluxer**: live testing, bug reports, and validation across 6–16 GB+ GPUs.
+- **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): Windows' HDR for the time of the game (`crates/larp-hdr`, there after **larp-more-better**'s `hdrauto.rs`, GPL-3.0-or-later, and **RankFTW**'s HDR Auto-Toggle in RHI). Both versions of Tequila have it.
 
 ## The native version (`native/`, `crates/larp-pack`, `crates/larp-archive`)
 

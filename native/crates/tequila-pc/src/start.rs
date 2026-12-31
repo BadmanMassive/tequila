@@ -238,6 +238,8 @@ fn set_up() -> Result<Option<usize>, String> {
     panels::load(at.data.join("settings.ini"));
     trainer::rows::load(&at.data.join("settings.ini"));
     crashes(&at, base);
+    // (Before anybody asks for a screen in HDR; the end turns it back.)
+    larp_hdr::begin(&at.data.join("settings.ini"), render::hdr::wanted(), system::first_screens_name());
     let game = game(&at)?;
     session::begins(&game, &at.data);
     engine::fast_startup::before_device(&is, base, image.info());

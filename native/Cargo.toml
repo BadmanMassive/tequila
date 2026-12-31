@@ -41,6 +41,8 @@ larp-opus = { path = "crates/larp-opus" }
 larp-modman = { path = "../crates/larp-modman" }
 # What stands in the place it has at 16:9 on a wider picture; the classic version has it too.
 larp-wide = { path = "../crates/larp-wide" }
+# Windows' own HDR for the time of the game; the classic version has it too.
+larp-hdr = { path = "../crates/larp-hdr" }
 
 
 # External crates
