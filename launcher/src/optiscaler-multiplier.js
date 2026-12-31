@@ -1,6 +1,6 @@
-// With OptiScaler on a GeForce card two numbers say how many frames there are, and each engine follows another one:
-// Native asks DLSS for as many as Frame Generation says, Classic goes through Streamline, where OptiScaler puts the
-// launcher's multiplier (OverrideInterpolationCount) in the place of the game's. So the two are kept alike here.
+// With OptiScaler on a GeForce card two numbers say how many frames there are: both engines go through Streamline, where
+// OptiScaler puts the launcher's multiplier (OverrideInterpolationCount) in the place of the game's. Without Streamline's
+// files Native asks DLSS itself, for as many as Frame Generation says. So the two are kept alike here.
 
 /** Frame Generation goes no further in the game's own settings. */
 export const GAME_MOST = 4
