@@ -283,7 +283,7 @@ pub(super) fn default_text() -> String {
             out.push('\n');
             out.push_str(&format!("; {}. {}\n", s.label, s.about));
             let timing = match s.key {
-                "path_tracing" | "standalone_rtao" => "Off by default.".to_owned(),
+                "path_tracing" | "standalone_rtao" | "vipt" | "vipt_split" => "Off by default.".to_owned(),
                 _ => when(s.when),
             };
             let mut tail = format!("Values: {}. {timing}", values(s));

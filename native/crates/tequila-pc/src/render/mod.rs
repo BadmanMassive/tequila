@@ -205,6 +205,7 @@ mod true_native;
 mod turns;
 mod unlock;
 pub(crate) mod views;
+pub(crate) mod vipt;
 mod vblanks;
 mod vram_tune_eh;
 mod waits;

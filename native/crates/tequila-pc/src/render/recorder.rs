@@ -57,6 +57,7 @@ use super::targets::Targets;
 use super::textures::{COMPUTE, Shape, Tex, Textures};
 use super::waits::{self, Wait};
 use super::{trail, work};
+use super::vipt;
 use super::views::{Blocks, DrawViews, Mapped, NULL, SYSTEM, TITLE, Views, WORDS, copy_spans, short_word};
 use crate::d3d::err;
 use crate::title::get;
@@ -691,6 +692,7 @@ impl Renderer {
     pub(crate) fn frame(&self) {
         super::card::look();
         super::pressure::frame();
+        vipt::frame(self);
         if !self.ends.frame(Instant::now(), |when| self.lists.through(when)) {
             return;
         }
@@ -748,7 +750,7 @@ impl Renderer {
             n(&c.entered),
             n(&c.handed),
             n(&c.trimmed_34fb)
-        ) + &self.shelf.line()
+        ) + &self.shelf.line() + &vipt::line()
     }
 }
 
@@ -1233,6 +1235,7 @@ pub(crate) struct Recorder {
     lamps: lamp_history::Dispatch,
     /// How the chains of shadows go ([`raw_shadows`]).
     shadows: raw_shadows::Chains,
+    vipt: paths::Segment,
     /// What builds of structures work in.
     bench: Option<structures::Bench>,
     batch: structures::Batch,
@@ -1332,6 +1335,8 @@ pub(super) use structures::ScratchSweep;
 #[path = "estimate.rs"]
 pub(crate) mod estimate;
 use estimate::{Estimate, Role};
+#[path = "vipt/record.rs"]
+mod paths;
 #[path = "prove.rs"]
 mod proof;
 
@@ -1431,6 +1436,7 @@ impl Recorder {
             first_word: None,
             lamps: Default::default(),
             shadows: Default::default(),
+            vipt: paths::Segment::default(),
             bench: None,
             batch: Default::default(),
             spare: Default::default(),
@@ -1954,6 +1960,7 @@ impl Recorder {
         self.program = None;
         self.object = 0;
         self.shadows.anew();
+        self.vipt = paths::Segment::default();
     }
 
     /// The bits raised for a draw or dispatch, after the passes that want to be called were; and those before that.
@@ -2209,6 +2216,9 @@ impl Recorder {
                 self.write_down(Pipe::Graphics, "LEFT OUT (state)", None, None, None);
                 return;
             };
+            if vipt::open() {
+                self.vipt_lamps(work);
+            }
             if !self.arguments(list, Pipe::Graphics, made, quad) {
                 r.counts.left_out.fetch_add(1, Relaxed);
                 self.write_down(Pipe::Graphics, "LEFT OUT (arguments)", None, None, None);
@@ -2440,6 +2450,16 @@ impl Recorder {
             if clock::running().is_some() || crash::on() {
                 self.mark_dispatch(object);
             }
+            let ours = if vipt::open() { self.vipt_before(pipe) } else { paths::Behind::Nothing };
+            if ours == paths::Behind::LeftOut {
+                r.counts.left_out.fetch_add(1, Relaxed);
+                self.write_down(pipe, "LEFT OUT (its light is VIPT's)", None, None, None);
+                // (It says where the camera is all the same.)
+                if rr::on() {
+                    self.tell_of_rays(pipe);
+                }
+                return;
+            }
             let hash = self.hashes()[0];
             if indirect.is_some() && hash.is_some_and(raw_shadows::lamp_trace) && lamp_fence_enabled() {
                 // Both stages are legal on a compute queue. Queue this before either
@@ -2560,8 +2580,12 @@ impl Recorder {
                     self.follow(&cmd, pipe, &made.plan, role);
                 }
             }
-            if raw::goes() {
+            if raw::goes() && !self.vipt_mirrors() {
                 self.follow_raw(pipe, indirect);
+            }
+            // (Last: ours go over what is there, and over what was done to it.)
+            if ours != paths::Behind::Nothing {
+                self.vipt_behind(pipe, ours);
             }
             self.smooth(pipe);
         }
@@ -3326,6 +3350,41 @@ impl Recorder {
                 super::hdr::layer_bound(hash, &words);
             }
         }
+        // SAFETY: the caller's; the tables are up to date.
+        unsafe { self.bind(list, pipe, n, &roots, plan, quad) };
+        // Descriptor runs always need their upload waits. Don't construct a
+        // BoundClean snapshot on a draw that will unconditionally reject it.
+        if cache && (!self.v2 || plan.stages.iter().all(|s| s.srvs.is_empty() && s.uavs.is_empty())) {
+            self.sets[n].bound_clean = BoundClean::capture(self, plan, roots, quad);
+        }
+        true
+    }
+
+    /// A root signature and everything `plan` names, for a pipeline that is set by the caller and stands beside one of the engine's: what is bound for that
+    /// one goes for ours. `plan` stays where it is for good, and names no structures. `false`: the engine has no layout.
+    unsafe fn arguments_of(&mut self, pipe: Pipe, signature: &ID3D12RootSignature, plan: &Plan) -> bool {
+        let n = usize::from(pipe != Pipe::Graphics);
+        // SAFETY: the caller's.
+        let Some(roots) = (unsafe { pipe.roots(self.ctx) }) else { return false };
+        self.sets[n].bound_clean = None;
+        for i in 0..roots.tables.len() {
+            // SAFETY: the caller's.
+            unsafe { self.table(pipe, n, i, &roots) };
+        }
+        self.release_for_write(None);
+        let Some(list) = commands(&self.open, None) else { return false };
+        // SAFETY: a signature that lives as long as the lists that use it; a list of ours.
+        unsafe {
+            if n == 0 { state_call!(list, SetGraphicsRootSignature(signature)) } else { state_call!(list, SetComputeRootSignature(signature)) }
+        }
+        self.sets[n].anew(signature.as_raw() as usize);
+        // SAFETY: the caller's; the tables are up to date.
+        unsafe { self.bind(None, pipe, n, &roots, plan, 0) };
+        true
+    }
+
+    /// Sets what a plan names, on the signature that is set.
+    unsafe fn bind(&mut self, list: Commands<'_>, pipe: Pipe, n: usize, roots: &Roots, plan: &Plan, quad: u32) {
         if let Some(param) = plan.system
             && !self.sets[n].system
         {
@@ -3343,18 +3402,12 @@ impl Recorder {
         // For just the leading table, Roots::table_at usually takes one
         // comparison. Save building a 64-slot index for that case.
         let index = self.r.fast_lookup && (!self.v2 || roots.tables[1..].iter().any(|t| t.0 != 0));
-        let slot_table = SlotTable::new(&roots, index);
+        let slot_table = SlotTable::new(roots, index);
         for stage in &plan.stages {
             // SAFETY: the caller's.
             unsafe { self.stage(list, pipe, n, &slot_table, plan, stage, quad) };
         }
         self.views_base = None;
-        // Descriptor runs always need their upload waits. Don't construct a
-        // BoundClean snapshot on a draw that will unconditionally reject it.
-        if cache && (!self.v2 || plan.stages.iter().all(|s| s.srvs.is_empty() && s.uavs.is_empty())) {
-            self.sets[n].bound_clean = BoundClean::capture(self, plan, roots, quad);
-        }
-        true
     }
 
     /// Sets the depth bias of the engine's pipeline behind one of ours that has none of its own ([`list_bias`]). `false`: that cannot be, and a shadow

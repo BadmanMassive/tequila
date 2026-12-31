@@ -1,5 +1,6 @@
 //! The texts of the F1 menu: Darner's own in every language it has (`locales/*.json`), as a table in the program.
 mod build_pictures;
+mod build_vipt;
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -248,6 +249,7 @@ fn main() {
         println!("cargo:rustc-cfg=retail_pt_hooks");
     }
     build_pictures::write();
+    build_vipt::write();
     forwarder("nvngx");
     forwarder("fmp");
     // (What stands between AMD's compiler and the program: `src/render/guard.rs`.)

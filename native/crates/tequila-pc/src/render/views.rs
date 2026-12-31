@@ -3045,6 +3045,11 @@ impl Views {
         }
     }
 
+    /// The card's address of the shifts (t253), for programs with a root signature of their own.
+    pub(super) fn shifts_at(&self) -> u64 {
+        self.shifts.va
+    }
+
     pub(crate) fn frame(&self) {
         if let Some(d) = &self.deferred {
             d.rotate(self);

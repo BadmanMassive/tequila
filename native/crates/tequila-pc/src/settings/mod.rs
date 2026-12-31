@@ -723,6 +723,9 @@ fn tell(o: &Opt) {
                 tracing::warn!(why, "Standalone RTAO unavailable");
             }
         }
+        Target::Vipt => crate::render::vipt::ask(value == Some(1.0)),
+        Target::ViptProfile => crate::render::vipt::ask_profile(["normal", "light", "high", "max"][value.map_or(0, |v| v as usize).min(3)]),
+        Target::ViptSplit => crate::render::vipt::ask_split(value == Some(1.0)),
         Target::RayReconstruction => {
             crate::render::rr::ask_force(value == Some(2.0));
             crate::render::rr::ask(value.is_some_and(|v| v != 0.0));

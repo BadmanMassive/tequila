@@ -129,7 +129,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
 
         // 3. Ray Tracing
         "ray_tracing" | "ray_reconstruction" | "rr_preset" | "beer_rr" | "path_tracing"
-        | "standalone_rtao" | "distant_rt_shadows" | "hw_rt_host" | "hw_rt_positions"
+        | "standalone_rtao" | "vipt" | "vipt_profile" | "vipt_split" | "distant_rt_shadows" | "hw_rt_host" | "hw_rt_positions"
         | "hw_rt_compact" | "full_reflections" | "reflection_estimate" | "light_estimate"
         | "mirror_light" | "water_light" | "neutral_probe" | "fog_cap" | "shadow_lift"
         | "rt_directional_shadows" | "rt_local_shadows" | "rt_lod_light_shadows"
@@ -214,7 +214,7 @@ const UPSCALING_ORDER: &[&str] = &[
 ];
 const RAY_TRACING_ORDER: &[&str] = &[
     "ray_tracing", "ray_reconstruction", "rr_preset", "beer_rr", "path_tracing",
-    "standalone_rtao", "distant_rt_shadows", "hw_rt_host", "hw_rt_positions",
+    "standalone_rtao", "vipt", "vipt_profile", "vipt_split", "distant_rt_shadows", "hw_rt_host", "hw_rt_positions",
     "hw_rt_compact", "full_reflections", "reflection_estimate", "light_estimate",
     "mirror_light", "water_light", "neutral_probe", "fog_cap", "shadow_lift",
     "rt_directional_shadows", "rt_local_shadows", "rt_lod_light_shadows", "rt_dynamic_shadows",
@@ -319,7 +319,7 @@ fn about_text(def: &Setting) -> &'static str {
 }
 
 fn default_is_off(def: &Setting) -> bool {
-    matches!(def.key, "pad_first_person" | "amd_anti_lag2") || matches!(def.target, Target::SharperTextures | Target::PathTracing | Target::StandaloneRtao)
+    matches!(def.key, "pad_first_person" | "amd_anti_lag2") || matches!(def.target, Target::SharperTextures | Target::PathTracing | Target::StandaloneRtao | Target::Vipt | Target::ViptSplit)
 }
 
 /// The choice a row's list is opened at.
@@ -363,7 +363,7 @@ fn text(o: &Shown, pick: Pick) -> String {
     if target == Target::PathTracing {
         return ["Off", "Lite", "Full"][pick.unwrap_or(0)].into();
     }
-    if target == Target::StandaloneRtao {
+    if matches!(target, Target::StandaloneRtao | Target::Vipt | Target::ViptSplit) {
         return if pick == Some(1) { "On" } else { "Off" }.into();
     }
     if o.def.key == "pad_first_person" {
