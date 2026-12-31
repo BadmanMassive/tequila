@@ -79,6 +79,30 @@ fn file_settings() -> impl Iterator<Item = FileSetting> {
             choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "on", value: 1.0 }]),
             default_detail: Some("off"), at_launch: false, free: None,
         },
+        // VIPT by noasden, GPL-3.0-or-later. It never changes another option, and no other option changes it: only presets put it off.
+        FileSetting {
+            key: "vipt", page: Page::Picture, label: "VIPT Path Tracing",
+            about: "Experimental. Path traced sun, lamps, bounced light and reflections by VIPT. Requires Native, Ray Tracing, DLSS and Ray Reconstruction, and turns none of them on by itself. The first start takes a minute or more.",
+            choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "on", value: 1.0 }]),
+            default_detail: Some("off"), at_launch: false, free: None,
+        },
+        FileSetting {
+            key: "vipt_profile", page: Page::Picture, label: "VIPT profile",
+            about: "How many rays VIPT may use. Normal is meant for most cards, Light is the fastest, High and Max cost much more. Requires Native.",
+            choices: TitleChoices::Fixed(&[
+                Choice { text: "normal", value: 0.0 },
+                Choice { text: "light", value: 1.0 },
+                Choice { text: "high", value: 2.0 },
+                Choice { text: "max", value: 3.0 },
+            ]),
+            default_detail: Some("normal"), at_launch: false, free: None,
+        },
+        FileSetting {
+            key: "vipt_split", page: Page::Picture, label: "VIPT comparison",
+            about: "The left half of the picture keeps the game's own light, the right half has VIPT's. Costs more than VIPT alone. Requires Native.",
+            choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "on", value: 1.0 }]),
+            default_detail: Some("off"), at_launch: false, free: None,
+        },
         FileSetting {
             key: "sharper_textures", page: Page::Picture, label: "Sharper Textures",
             about: "Loads textures based on screen resolution rather than the smaller upscaler render resolution, and keeps loading detail above ~100 km/h. Uses more VRAM; keep off when video memory is almost full. Requires Native.",
@@ -726,6 +750,7 @@ const PS5_PRO_PRESET: &[(&str, &str)] = &[
     ("ray_reconstruction", "on"),
     ("path_tracing", "off"),
     ("standalone_rtao", "off"),
+    ("vipt", "off"),
     ("sharper_textures", "off"),
     // Max Ray Tracing goes with Ray Reconstruction (`ps5_pro_values_for`): without it the
     // edges of car windows fray and reflections smear while the camera turns.
@@ -1180,6 +1205,7 @@ const PICTURE_QUALITY: &[&str] = &[
     "ray_reconstruction",
     "path_tracing",
     "standalone_rtao",
+    "vipt",
     "rr_mode",
     "rr_preset",
     "beer_rr",
@@ -1301,6 +1327,7 @@ fn console_values(console: &str) -> Values {
         .collect();
     values.insert("path_tracing".into(), "off".into());
     values.insert("standalone_rtao".into(), "off".into());
+    values.insert("vipt".into(), "off".into());
     values.insert("sharper_textures".into(), "off".into());
     // PS5 Pro RT turns it on.
     values.insert("steady_indirect_light".into(), DEFAULT.into());
@@ -1593,6 +1620,8 @@ mod tests {
         for preset in [ps5_pro_values(), console_values("series-s"), console_values("series-x")] {
             assert_eq!(preset["path_tracing"], "off");
             assert_eq!(preset["standalone_rtao"], "off");
+            assert_eq!(preset["vipt"], "off");
+            assert!(!preset.contains_key("vipt_profile") && !preset.contains_key("vipt_split"));
             assert_eq!(preset["sharper_textures"], "off");
         }
         for mode in ["off", "on"] {
@@ -2455,6 +2484,9 @@ mod tests {
             ("cutscene_bars", "off"),
             ("preload_workers", "8"),
             ("adapter", "2"),
+            ("vipt", "on"),
+            ("vipt_profile", "high"),
+            ("vipt_split", "on"),
             ("rr_preset", "e"),
             ("exposure", "+0.5"),
             ("hw_rt_host", "card"),
@@ -2469,6 +2501,9 @@ mod tests {
         assert_eq!(load(temp.path()).unwrap(), edits);
         // Presets leave f10_style and other non-quality settings intact.
         apply_console_preset(temp.path(), "series-x").unwrap();
-        assert_eq!(load(temp.path()).unwrap().get("f10_style").map(String::as_str), Some("game"));
+        let after = load(temp.path()).unwrap();
+        assert_eq!(after.get("f10_style").map(String::as_str), Some("game"));
+        // VIPT goes off with the other light, its profile stays the player's.
+        assert_eq!(["vipt", "vipt_profile", "vipt_split"].map(|key| after[key].as_str()), ["off", "high", "on"]);
     }
 }

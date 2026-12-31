@@ -628,10 +628,15 @@ function getFieldDimState(key: string): DimState {
   if ((key === 'path_tracing' || key === 'standalone_rtao') && config.launch.engine !== 'native') {
     return { disabled: true, offHint: 'Select Native to use this DXR 1.1 feature.' }
   }
+  // (VIPT turns nothing on by itself and is not reset by what it needs: these are only hints.)
+  const isVipt = key === 'vipt' || key === 'vipt_profile' || key === 'vipt_split'
+  if (isVipt && config.launch.engine !== 'native') {
+    return { disabled: true, offHint: 'Select Native to use VIPT.' }
+  }
   if (key === 'ray_tracing' && config.launch.engine !== 'native') {
     return { disabled: true, offHint: 'Select Native to turn ray tracing off.' }
   }
-  if (['path_tracing', 'standalone_rtao', 'beer_rr', 'full_reflections', 'rtFarObjects'].includes(key) &&
+  if (['path_tracing', 'standalone_rtao', 'vipt', 'vipt_profile', 'vipt_split', 'beer_rr', 'full_reflections', 'rtFarObjects'].includes(key) &&
       config.launch.engine === 'native' && settingValue('ray_tracing') === 'off') {
     return { disabled: true, offHint: 'Turn on Ray Tracing first.' }
   }
@@ -647,7 +652,7 @@ function getFieldDimState(key: string): DimState {
   if (key === 'path_tracing' && !isNvidiaGpu()) {
     return { disabled: true, offHint: 'Requires DLSS Ray Reconstruction and DXR 1.1 hardware.' }
   }
-  if (key === 'beer_rr' && !isNvidiaGpu()) {
+  if ((key === 'beer_rr' || isVipt) && !isNvidiaGpu()) {
     return { disabled: true, offHint: 'Needs a GeForce RTX card: it runs on DLSS Ray Reconstruction.' }
   }
   if (notForThisGpu(key)) {
@@ -2640,6 +2645,7 @@ function renderTitleSettingRow(def: Definition): string {
           <label class="setting-label" for="${id}">${esc(def.label)}</label>
           ${nativeBadgeKeys.has(def.key) ? '<span class="native-badge">Native</span>' : ''}
           ${def.key === 'path_tracing' ? '<span class="exp-badge">Experimental Path Tracing</span>' : ''}
+          ${def.key === 'vipt' ? '<span class="exp-badge">Experimental</span>' : ''}
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>
@@ -2966,7 +2972,7 @@ function presetActive(presetValues: Values | null): boolean {
   // A PS5 Pro file from before Beer RR has no line for it: that is off.
   return preset.length > 0 && preset.every(([key, value]) =>
     values[key] === value || (key === 'ray_reconstruction' && value === 'on' && isRayReconstructionOn(values[key])) ||
-    (['beer_rr', 'path_tracing', 'standalone_rtao', 'sharper_textures'].includes(key) && value === 'off' && (values[key] ?? 'default') === 'default'))
+    (['beer_rr', 'path_tracing', 'standalone_rtao', 'vipt', 'sharper_textures'].includes(key) && value === 'off' && (values[key] ?? 'default') === 'default'))
 }
 
 function renderPs5ProPills(): string {

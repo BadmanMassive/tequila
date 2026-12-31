@@ -2499,4 +2499,13 @@ export default {
   "{0}: {1} PC Setup fixes are not applied yet ({2}). Apply them below and try again.": "{0}: {1} correções da Configuração do PC ainda não foram aplicadas ({2}). Aplique-as abaixo e tente de novo.",
   "−1 Level": "−1 nível",
   "−2 Levels": "−2 níveis",
+  "Experimental. Path traced sun, lamps, bounced light and reflections by VIPT. Requires Native, Ray Tracing, DLSS and Ray Reconstruction, and turns none of them on by itself. The first start takes a minute or more.": "Experimental. Sol, lâmpadas, luz rebatida e reflexos com o path tracing do VIPT. Requer o motor nativo, ray tracing, DLSS e Ray Reconstruction, e não ativa nenhum deles sozinho. A primeira inicialização leva um minuto ou mais.",
+  "How many rays VIPT may use. Normal is meant for most cards, Light is the fastest, High and Max cost much more. Requires Native.": "Quantos raios o VIPT pode usar. Normal serve para a maioria das placas, Leve é o mais rápido, Alto e Máximo custam muito mais. Requer o motor nativo.",
+  "Light": "Leve",
+  "Max": "Máximo",
+  "Select Native to use VIPT.": "Selecione Nativo para usar o VIPT.",
+  "The left half of the picture keeps the game's own light, the right half has VIPT's. Costs more than VIPT alone. Requires Native.": "A metade esquerda da imagem mantém a luz do jogo e a direita usa a do VIPT. Custa mais que o VIPT sozinho. Requer o motor nativo.",
+  "VIPT Path Tracing": "Path tracing VIPT",
+  "VIPT comparison": "Comparação do VIPT",
+  "VIPT profile": "Perfil do VIPT",
 } as const

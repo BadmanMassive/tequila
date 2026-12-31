@@ -2070,4 +2070,13 @@ export default {
   "{0}: programs and scripts were skipped ({1}). Tequila only installs mod files.": "{0}: đã bỏ qua chương trình và script ({1}). Tequila chỉ cài tệp mod.",
   "−1 Level": "−1 mức",
   "−2 Levels": "−2 mức",
+  "VIPT Path Tracing": "VIPT Path Tracing",
+  "VIPT profile": "Cấu hình VIPT",
+  "VIPT comparison": "So sánh VIPT",
+  "Experimental. Path traced sun, lamps, bounced light and reflections by VIPT. Requires Native, Ray Tracing, DLSS and Ray Reconstruction, and turns none of them on by itself. The first start takes a minute or more.": "Thử nghiệm. VIPT dò đường đi của ánh sáng mặt trời, đèn, ánh sáng dội lại và phản chiếu. Cần bản Native, Ray Tracing, DLSS và Ray Reconstruction, và không tự bật mục nào trong số đó. Lần khởi động đầu tiên mất một phút hoặc lâu hơn.",
+  "How many rays VIPT may use. Normal is meant for most cards, Light is the fastest, High and Max cost much more. Requires Native.": "Số tia mà VIPT được dùng. Thường phù hợp với đa số card, Nhẹ là nhanh nhất, Cao và Tối đa tốn hơn nhiều. Cần bản Native.",
+  "The left half of the picture keeps the game's own light, the right half has VIPT's. Costs more than VIPT alone. Requires Native.": "Nửa trái hình ảnh giữ ánh sáng của game, nửa phải dùng ánh sáng của VIPT. Tốn hơn so với chỉ dùng VIPT. Cần bản Native.",
+  "Light": "Nhẹ",
+  "Max": "Tối đa",
+  "Select Native to use VIPT.": "Chọn bản Native để dùng VIPT.",
 } as const
