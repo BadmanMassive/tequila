@@ -52,6 +52,24 @@ pub(in super::super) fn middle(gpu: &Gpu, picture: &ID3D12Resource, [w, h]: [u32
     [0, 1, 2].map(|i| number(u16::from_le_bytes([texel[2 * i], texel[2 * i + 1]])))
 }
 
+/// Nothing but the card's word lets go of what was made, and then no picture is needed for it.
+#[test]
+#[ignore = "needs a card and ANR's files"]
+fn what_is_left_goes_without_another_picture() {
+    let gpu = Gpu::get().expect("a card");
+    let library = begins_for(&gpu);
+    let mut context = Context::new(0x29, [1280, 720], [1920, 1080]).expect("a context");
+    context.rays = Side::There(make(&library, Shape { marks: 0x29, render: [1280, 720], output: [1920, 1080] }, true).expect("a feature"));
+    context.ends();
+    assert_eq!(held(&LEFT).len(), 1);
+    sweep(|_| false);
+    assert_eq!(held(&LEFT).len(), 1, "a list on its way may use it");
+    sweep(|_| true);
+    assert!(held(&LEFT).is_empty());
+    drop(context);
+    assert!(held(&LEFT).is_empty(), "it went once");
+}
+
 /// Both kinds, from several drawn sizes, as the engine's lists have them: what is read is made ready in the list before, and all go to the card at once.
 #[test]
 #[ignore = "needs a card and ANR's files"]

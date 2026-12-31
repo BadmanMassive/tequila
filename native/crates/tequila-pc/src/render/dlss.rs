@@ -499,7 +499,15 @@ fn leave(feature: Option<Feature>) {
 /// Run even if the next picture is FSR or plain. Never wait for NGX creation here.
 /// The context lock excludes new recordings with a feature once leave takes it.
 pub(super) fn sweep(through: impl Fn(Instant) -> bool) {
-    sweep_with(&LEFT_OTHERS, NGX.get(), through);
+    sweep_with(&LEFT_OTHERS, NGX.get(), &through);
+    sweep_anr(through);
+}
+
+/// (While a context of ANR's is there its own pictures do it, on the thread that uses the library.)
+fn sweep_anr(through: impl Fn(Instant) -> bool) {
+    if ANR_CONTEXTS.load(Acquire) == 0 {
+        anr::sweep(through);
+    }
 }
 
 fn sweep_with<T>(others: &Mutex<Vec<(Instant, T)>>, ngx: Option<&Ngx>, through: impl Fn(Instant) -> bool) {
@@ -560,12 +568,12 @@ fn sweep_on_reset_with(device: &ID3D12Device, through: impl Fn(Instant) -> bool)
     if !*ON.get_or_init(|| says("LARP_PC_DLSS_RESET_RETIRE")) {
         return;
     }
+    // As in rr::poll, removal can signal all fences without completing work.
+    // SAFETY: a plain query of the installed device.
+    let through = |when| through(when) && unsafe { device.GetDeviceRemovedReason() }.is_ok();
+    sweep_anr(through);
     let Some(ngx) = NGX.get() else { return };
-    sweep_features(ngx, |when| {
-        // As in rr::poll, removal can signal all fences without completing work.
-        // SAFETY: a plain query of the installed device.
-        through(when) && unsafe { device.GetDeviceRemovedReason() }.is_ok()
-    });
+    sweep_features(ngx, through);
 }
 
 /// # Safety
@@ -637,7 +645,11 @@ extern "system" fn destroy(context: *mut usize, _memory: usize) -> u32 {
             }
             leave(asked.feature);
             leave(asked.rays);
-            held(&LEFT_OTHERS).extend(asked.other.map(|context| (Instant::now(), context)));
+            let mut other = asked.other;
+            if let Some(Other::Anr(context)) = &mut other {
+                context.ends();
+            }
+            held(&LEFT_OTHERS).extend(other.map(|context| (Instant::now(), context)));
         }
         None => return WRONG,
     }

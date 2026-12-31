@@ -157,8 +157,27 @@ fn meant(which: u32, there: impl Fn(Who) -> bool) -> Who {
     one.filter(|&w| there(w)).unwrap_or(Who::Own)
 }
 
+/// FSR or XeSS as the one the engine was told last (0: another), beside [`TAKEN`], which is locked while some ask.
+static STAYS: AtomicU8 = AtomicU8::new(0);
+
+fn told_engine(who: Who) {
+    DLSS_LEFT_OUT.told(who);
+    STAYS.store(match who { Who::Fsr => 2, Who::Xess => 3, _ => 0 }, Relaxed);
+}
+
+/// While ANR gets ready the one that makes the pictures goes on, rather than a third for a second.
+fn until_ready(which: u32, who: Who, stays: u8, comes: bool) -> Who {
+    match stays {
+        2 if which == ANR && who != Who::Anr && comes => Who::Fsr,
+        3 if which == ANR && who != Who::Anr && comes => Who::Xess,
+        _ => who,
+    }
+}
+
 fn asked() -> Choice {
-    let who = super::raw::held_by(meant(ASKED.load(Relaxed), Who::there));
+    let which = ASKED.load(Relaxed);
+    let who = until_ready(which, meant(which, Who::there), STAYS.load(Relaxed), which == ANR && super::anr::may_come());
+    let who = super::raw::held_by(who);
     Choice { who, part: if who == Who::Own { crate::scale::wished() } else { ASKED_PART.load(Relaxed) } }
 }
 
@@ -204,7 +223,7 @@ fn held<T>(lock: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
 fn taken() -> Choice {
     *held(&TAKEN).get_or_insert_with(|| {
         let choice = asked();
-        DLSS_LEFT_OUT.told(choice.who);
+        told_engine(choice.who);
         choice
     })
 }
@@ -352,11 +371,17 @@ extern "system" fn size(fsr: usize, width: *mut i32, height: *mut i32, of_width:
 extern "system" fn resetting() {
     let wish = asked();
     let was = held(&TAKEN).replace(wish);
-    DLSS_LEFT_OUT.told(wish.who);
+    told_engine(wish.who);
     super::rr::sync_glass_rays();
     if was != Some(wish) {
         DRAWN.store(0, Relaxed);
         tracing::info!("upscaler: from now on {wish}");
+        if wish.who == Who::Anr || was.is_some_and(|was| was.who == Who::Anr) || super::generate::wants_anr() {
+            super::limit::remakes();
+        }
+        if wish.who != Who::Anr {
+            super::anr::rests();
+        }
     }
     if super::pt::watching() {
         super::pt::on_frame_reset(wish.who == Who::Dlss && super::rr::on());
@@ -479,6 +504,10 @@ mod tests {
         assert_eq!(meant(ANR, |w| w != Who::Anr), Who::Dlss);
         assert_eq!(meant(ANR, |w| matches!(w, Who::Fsr | Who::Xess)), Who::Fsr);
         assert_eq!(meant(ANR, |w| w == Who::Xess), Who::Own);
+        // The one at work goes on until it is ready, and no longer; nor if it does not come.
+        assert_eq!([0, 2, 3].map(|stays| until_ready(ANR, Who::Dlss, stays, true)), [Who::Dlss, Who::Fsr, Who::Xess]);
+        assert_eq!([0, 2, 3].map(|stays| until_ready(ANR, Who::Anr, stays, true)), [Who::Anr; 3]);
+        assert_eq!([until_ready(ANR, Who::Dlss, 3, false), until_ready(1, Who::Dlss, 3, true)], [Who::Dlss; 2]);
         // (Nobody gets it who did not choose it.)
         assert_eq!([NOTHING, 0, 1, 2, 3].map(|n| meant(n, |w| w == Who::Anr)), [Who::Own; 5]);
     }

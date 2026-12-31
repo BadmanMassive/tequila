@@ -48,7 +48,10 @@ static WHY: OnceLock<String> = OnceLock::new();
 static NO_RAYS: OnceLock<String> = OnceLock::new();
 /// It has what the picture of now takes, and may take over.
 static UP: AtomicBool = AtomicBool::new(false);
-static WARMS: AtomicBool = AtomicBool::new(false);
+/// Since when what the first picture takes is being made.
+static WARMS: Mutex<Option<Instant>> = Mutex::new(None);
+/// Whether the plain one was made in this run, and that with the rays.
+static MADE: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 
 fn tell(level: Level, text: &str) {
     match level {
@@ -234,6 +237,7 @@ fn make(library: &Arc<Library>, shape: Shape, rays: bool) -> Result<Made, String
     let feature = library.upscaler(rays, render, output, marks(engine, rays))?;
     let info = feature.info().map_or_else(String::new, |i| format!(": {}, {}, {}, {} MiB", i.model, i.path, i.precision, i.bytes >> 20));
     tracing::info!("ANR: {} made for {render:?} to {output:?} in {:?}{info}", if rays { "Ray Reconstruction" } else { "the upscaler" }, began.elapsed());
+    MADE[usize::from(rays)].store(true, Relaxed);
     Ok(Made { feature, shape })
 }
 
@@ -244,10 +248,18 @@ fn leave(made: Option<Made>) {
     held(&LEFT).extend(made.map(|made| (Instant::now(), made)));
 }
 
-fn sweep() {
+/// Lets go of those the card is through with. Each picture does it, and [`dlss::sweep`] once no context of ours is left: after a change to another
+/// upscaler no picture comes here any more, and what stayed took room on the card until the game ended.
+pub(super) fn sweep(through: impl Fn(Instant) -> bool) {
     // (They go outside the lock: that calls the library.)
-    let gone: Vec<_> = held(&LEFT).extract_if(.., |(since, _)| dlss::retired(*since)).collect();
+    let gone: Vec<_> = held(&LEFT).extract_if(.., |(since, _)| through(*since)).collect();
+    if gone.is_empty() {
+        return;
+    }
+    let bytes: u64 = gone.iter().filter_map(|(_, made)| made.feature.info()).map(|info| info.bytes).sum();
+    let many = gone.len();
     drop(gone);
+    tracing::info!("ANR: {many} let go, {} MiB", bytes >> 20);
 }
 
 /// What the engine said last, whoever does it, and the features made for that before the engine is told to change: the first picture has them.
@@ -275,8 +287,16 @@ fn prepares(hdr: bool) {
 
 /// Makes what the picture of now takes, on a thread of its own, and then lets it take over.
 fn warm(library: Arc<Library>, shape: Shape) {
-    if WARMS.swap(true, AcqRel) {
-        return;
+    {
+        let mut warms = held(&WARMS);
+        if let Some(since) = *warms {
+            // (Two of them may be made, one after the other.)
+            if since.elapsed() >= 2 * late(rr::asked() && rays()) {
+                fails("what makes its pictures did not come".into());
+            }
+            return;
+        }
+        *warms = Some(Instant::now());
     }
     let work = move || {
         prepares(shape.marks & HDR != 0);
@@ -302,12 +322,27 @@ fn warm(library: Arc<Library>, shape: Shape) {
     }
 }
 
+/// The engine goes over to another upscaler. If ANR is chosen again, what it takes is made anew before that takes over, as the first time: it came to pass
+/// that one was never made, and the picture trembled for as long as ANR was chosen.
+pub(super) fn rests() {
+    if UP.swap(false, AcqRel) {
+        *held(&WARMS) = None;
+        let ready = std::mem::take(&mut *held(&READY));
+        ready.into_iter().for_each(|(_, made)| leave(Some(made)));
+    }
+}
+
+/// What is not there by then does not come any more. The first of a kind took up to half a minute on a new PC, each after that less than five seconds.
+fn late(rays: bool) -> Duration {
+    Duration::from_secs(if MADE[usize::from(rays)].load(Relaxed) { 15 } else { 60 })
+}
+
 /// One of the two things that make pictures: not there, on its way, or there.
 #[derive(Default)]
 enum Side {
     #[default]
     None,
-    Coming(Shape, Receiver<Result<Made, String>>),
+    Coming(Shape, Receiver<Result<Made, String>>, Instant),
     There(Made),
 }
 
@@ -318,7 +353,7 @@ impl Side {
 
     /// Has it made for this if it is not. It comes on a thread of its own: pictures go on meanwhile.
     fn wants(&mut self, shape: Shape, rays: bool) {
-        if matches!(self, Side::Coming(of, _) if *of == shape) || matches!(self, Side::There(made) if made.shape == shape) {
+        if matches!(self, Side::Coming(of, ..) if *of == shape) || matches!(self, Side::There(made) if made.shape == shape) {
             return;
         }
         self.goes();
@@ -342,13 +377,13 @@ impl Side {
             }
         };
         if std::thread::Builder::new().name("ANR makes".into()).spawn(work).is_ok() {
-            *self = Side::Coming(shape, rx);
+            *self = Side::Coming(shape, rx, Instant::now());
         }
     }
 
     /// What was on its way may be there now; an error: it is not made, and why.
     fn poll(&mut self) -> Result<(), String> {
-        let Side::Coming(_, rx) = self else { return Ok(()) };
+        let Side::Coming(_, rx, _) = self else { return Ok(()) };
         match rx.try_recv() {
             Ok(Ok(made)) => *self = Side::There(made),
             Err(TryRecvError::Empty) => {}
@@ -364,11 +399,15 @@ impl Side {
         Ok(())
     }
 
+    fn is_late(&self, rays: bool) -> bool {
+        matches!(self, Side::Coming(_, _, since) if since.elapsed() >= late(rays))
+    }
+
     fn goes(&mut self) {
         match std::mem::take(self) {
             Side::There(made) => leave(Some(made)),
             // (One that is there already, and that nobody took.)
-            Side::Coming(_, rx) => leave(rx.try_recv().ok().and_then(Result::ok)),
+            Side::Coming(_, rx, _) => leave(rx.try_recv().ok().and_then(Result::ok)),
             Side::None => {}
         }
     }
@@ -399,8 +438,7 @@ pub(super) struct Context {
 
 impl Drop for Context {
     fn drop(&mut self) {
-        self.up.goes();
-        self.rays.goes();
+        self.ends();
     }
 }
 
@@ -422,6 +460,12 @@ fn does(surfaces: bool, rays: bool, up: bool) -> Does {
 }
 
 impl Context {
+    /// The engine let go of it: no list that begins from here on uses what it made.
+    pub(super) fn ends(&mut self) {
+        self.up.goes();
+        self.rays.goes();
+    }
+
     pub(super) fn new(marks: u32, most: [u32; 2], output: [u32; 2]) -> Result<Context, String> {
         if library().is_none() {
             return Err("it is not there".into());
@@ -466,6 +510,10 @@ impl Context {
         if let Err(why) = self.up.poll() {
             fails(why);
         }
+        // (Until then the picture is only made large, and trembles.)
+        if library().is_some() && (self.up.is_late(false) || self.rays.is_late(true)) {
+            fails("what makes its pictures did not come".into());
+        }
         self.unwanted = [if wants_rays { 0 } else { self.unwanted[0].saturating_add(1) }, if wants_rays && self.missed == 0 { self.unwanted[1].saturating_add(1) } else { 0 }];
         if wants_rays {
             self.rays.wants(shape, true);
@@ -509,7 +557,7 @@ fn no_list<T>() -> Result<T, String> {
 /// # Safety
 /// The recorder's context is this thread's.
 pub(super) unsafe fn picture(context: &mut Context, r: &mut Recorder, renderer: &Arc<Renderer>, e: &Engines) -> Result<(), String> {
-    sweep();
+    sweep(dlss::retired);
     let Said { render, .. } = e.said;
     let device = &renderer.device;
     let hdr = context.marks & HDR != 0;

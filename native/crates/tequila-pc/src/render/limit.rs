@@ -6,7 +6,7 @@
 //! what it draws into and its structures for rays keep their places. (Without it Windows chooses what goes, and brings it back late.)
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
-use std::sync::{Once, OnceLock};
+use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::{D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_CUSTOM, D3D12_MEMORY_POOL_L0};
@@ -209,6 +209,21 @@ pub(super) fn least_left(room: u64) -> u64 {
 /// `LARP_PC_SPACE_SPILL_UNDER_MB`: buffers go beside a small card with less than so many MiB left, whatever its memory does.
 pub(super) fn spill_under(value: Option<&str>) -> Option<u64> {
     value.and_then(|v| v.trim().parse::<u64>().ok()).and_then(|mb| mb.checked_mul(1 << 20))
+}
+
+/// When the engine last began to make all its pictures anew for another upscaler, with ANR before or after it.
+static REMAKES: Mutex<Option<Instant>> = Mutex::new(None);
+/// So long new buffers stay on a small card then while this much is left. The old pictures and what made them are still there, so the card looks full for a
+/// moment, and 320 MiB of buffers came to lie beside it for the rest of the run: 7 frames a second in place of 20 on an RTX 3070 Ti of 8 GB.
+const REMAKING: Duration = Duration::from_secs(10);
+pub(super) const REMAKING_LEAST: u64 = 64 << 20;
+
+pub(super) fn remakes() {
+    *REMAKES.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+}
+
+pub(super) fn remaking() -> bool {
+    REMAKES.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|since| since.elapsed() < REMAKING)
 }
 
 /// Once a frame: see [`copies_full`].
