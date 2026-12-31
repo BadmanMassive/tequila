@@ -2508,4 +2508,7 @@ export default {
   "VIPT Path Tracing": "Path tracing VIPT",
   "VIPT comparison": "Comparação do VIPT",
   "VIPT profile": "Perfil do VIPT",
+  "Reset VIPT Path Tracing": "Redefinir VIPT Path Tracing",
+  "Reset VIPT profile": "Redefinir perfil do VIPT",
+  "Reset VIPT comparison": "Redefinir comparação do VIPT",
 } as const

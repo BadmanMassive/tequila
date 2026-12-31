@@ -2079,4 +2079,7 @@ export default {
   "Light": "Nhẹ",
   "Max": "Tối đa",
   "Select Native to use VIPT.": "Chọn bản Native để dùng VIPT.",
+  "Reset VIPT Path Tracing": "Đặt lại VIPT Path Tracing",
+  "Reset VIPT profile": "Đặt lại cấu hình VIPT",
+  "Reset VIPT comparison": "Đặt lại so sánh VIPT",
 } as const
