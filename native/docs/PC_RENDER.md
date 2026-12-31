@@ -435,6 +435,9 @@ While there is room, heaps and copy destinations are made ahead though the card 
 `LARP_PC_SPACE_SPILL_UNDER_MB` is a fixed number in its place (from 1536 on: outside whenever the card is short; on a card of 6 GB no less than 512),
 `LARP_PC_SPACE_SPILL=0`: never. The log's line of the space says how much is outside, and how much is to be left.
 
+`LARP_PC_SPILL_FREE_MB` is how much of the limit new file textures leave free on the card before they go beside it (unset or 0: a tenth of the
+limit, 512 MiB at the least). A smaller reserve holds more textures on a full 8 GB card, and leaves less for what comes at once.
+
 ### Local residency and texture pressure
 
 Windows can move a local heap into system RAM while DXGI still charges it to the local budget. The DXGI figure beside the card also includes
