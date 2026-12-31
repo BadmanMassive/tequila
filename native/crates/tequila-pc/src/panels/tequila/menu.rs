@@ -292,6 +292,11 @@ fn on_page(page: usize) -> PageRows {
     PageRows { options: all, reset }
 }
 
+/// The row behind the options that gives the card's memory back at once.
+fn flush_row(page: usize, options: usize) -> Option<usize> {
+    (page == TEXTURES_LOD_PAGE).then_some(options)
+}
+
 fn index(pick: Pick) -> usize {
     pick.map_or(0, |i| i + 1)
 }
@@ -621,6 +626,9 @@ impl Menu {
         if self.page == INTERFACE_PAGE {
             rows.push("exit_game");
         }
+        if flush_row(self.page, list.len()).is_some() {
+            rows.push("free_vram");
+        }
         rows
     }
 
@@ -763,10 +771,15 @@ impl Menu {
         }
         let list = on_page(self.page);
         self.note = None;
-        let all = list.len() + usize::from(self.page == INTERFACE_PAGE);
+        let all = list.len() + usize::from(self.page == INTERFACE_PAGE || self.page == TEXTURES_LOD_PAGE);
         let at = self.cursor[self.page].min(all.saturating_sub(1));
         if self.edit.is_none() && self.moves(act, all) {
             self.exit_pending = false;
+            return;
+        }
+        if flush_row(self.page, list.len()) == Some(at) && act & CONFIRM != 0 {
+            render::flush::ask();
+            self.note = Some("Freeing VRAM: takes about ten seconds".into());
             return;
         }
         if self.page == INTERFACE_PAGE && at == list.len() {
@@ -928,6 +941,15 @@ impl Menu {
                     }
                     return;
                 }
+                if flush_row(self.page, on_page(self.page).len()) == Some(to) {
+                    self.leave();
+                    self.cursor[self.page] = to;
+                    if !right {
+                        self.act(CONFIRM);
+                    }
+                    self.show();
+                    return;
+                }
                 if self.page == MODS_PAGE {
                     self.click_on_mods(to, right);
                 } else if to != self.cursor[self.page] {
@@ -1008,7 +1030,7 @@ impl Menu {
 
     pub(super) fn panel(&mut self, raw_status: &str) -> Panel {
         let list = on_page(self.page);
-        let all = list.len() + usize::from(self.page == INTERFACE_PAGE);
+        let all = list.len() + usize::from(self.page == INTERFACE_PAGE || self.page == TEXTURES_LOD_PAGE);
         let at = self.cursor[self.page].min(all.saturating_sub(1));
         let exit = self.page == INTERFACE_PAGE && at == list.len();
         let paused = self.rr_paused || raw_status == render::raw::LOW_VRAM;
@@ -1037,6 +1059,11 @@ impl Menu {
             if self.page == INTERFACE_PAGE && top + slot == list.len() {
                 let value = larp_core::i18n::text(if self.exit_pending { "menu.f10.exit.confirm" } else { "menu.f10.exit.value" });
                 let spans = vec![span(LABEL_AT, larp_core::i18n::text("menu.f10.exit.label"), if selected { Tone::Heading } else { Tone::Text }), span(VALUE_AT, value, Tone::Later)];
+                rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
+                continue;
+            }
+            if flush_row(self.page, list.len()) == Some(top + slot) {
+                let spans = vec![span(LABEL_AT, "Free VRAM now", if selected { Tone::Heading } else { Tone::Text }), span(VALUE_AT, "Reload the scene", Tone::Later)];
                 rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
                 continue;
             }
@@ -1073,7 +1100,8 @@ impl Menu {
         rows.push(rule());
         let selected = list.get(at);
         let reset = list.reset == Some(at);
-        let about = if reset { "Restore RenoDX defaults and automatic peak brightness. HDR mode and locked settings stay unchanged." } else if exit { larp_core::i18n::text("menu.f10.exit.about") } else { selected.map_or("", |o| about_text(o.def)) };
+        let flush = flush_row(self.page, list.len()) == Some(at);
+        let about = if flush { "Gives back memory of the graphics card that builds up while playing. You stay where you are, with your car and weapons." } else if reset { "Restore RenoDX defaults and automatic peak brightness. HDR mode and locked settings stay unchanged." } else if exit { larp_core::i18n::text("menu.f10.exit.about") } else { selected.map_or("", |o| about_text(o.def)) };
         rows.extend(wrapped(about, ABOUT_ROWS, Tone::Text));
         let (effect, tone, state) = match selected {
             Some(o) if matches!(o.def.target, Target::PathTracing | Target::StandaloneRtao) => {
@@ -1107,6 +1135,7 @@ impl Menu {
                 }
                 (None, when) => (when_said(when), when_text(when).1, status(o)),
             },
+            None if flush => ("Press A or Enter. The picture is coarser for some seconds.".into(), Tone::Later, String::new()),
             None if reset => ("Press A or Enter to reset immediately.".into(), Tone::Later, String::new()),
             None if exit => {
                 let effect = larp_core::i18n::text(if self.exit_pending { "menu.f10.exit.effect_confirm" } else { "menu.f10.exit.effect_prompt" });

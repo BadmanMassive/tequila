@@ -54,6 +54,7 @@ pub(crate) mod neural;
 mod neural_direct;
 mod dlssg;
 mod eh_repairs;
+pub(crate) mod flush;
 mod guard;
 mod nvidia_files;
 mod device;
