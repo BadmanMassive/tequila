@@ -1908,6 +1908,7 @@ export default {
   "Windows ran out of virtual memory / pagefile (os error 1455): {0} Click below to set your pagefile to System Managed, then restart Windows.": "Windows hết bộ nhớ ảo / pagefile (os error 1455): {0} Bấm bên dưới để đặt pagefile thành System Managed, rồi khởi động lại Windows.",
   "Windows reports {0} cores and {1} logical processors. If you experience stuttering, check SMT and motherboard gaming presets such as X3D Turbo Mode in your BIOS.": "Windows báo cáo {0} nhân và {1} bộ xử lý logic. Nếu gặp hiện tượng khựng hình, hãy kiểm tra SMT và các cấu hình chơi game của bo mạch chủ như X3D Turbo Mode trong BIOS.",
   "With HDR on: leave out HDR10 metadata so Windows can process the picture as Dolby Vision. Auto: only when Windows sends Dolby Vision.": "Khi bật HDR: bỏ qua siêu dữ liệu HDR10 để Windows xử lý hình ảnh dưới dạng Dolby Vision. Tự động: chỉ khi Windows xuất tín hiệu Dolby Vision.",
+  "With Native on a GeForce card, 4× is the most.": "Với Native trên card GeForce, tối đa là 4×.",
   "Workers": "Luồng",
   "Works with JSON mod catalogs, GitHub repositories, WordPress sites, RSS and Atom feeds, and web pages that list mods.": "Dùng được với danh mục mod JSON, kho GitHub, trang WordPress, nguồn RSS và Atom, và trang web liệt kê mod.",
   "World": "Thế giới",

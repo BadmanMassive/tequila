@@ -35,6 +35,7 @@ const LOCAL_LAUNCH: &[&str] = &[
     "mfgUnlocker",
     "xemfgStandalone",
     "fgBeforeXemfg",
+    "fgWithOptiscaler",
     "dlssInt8FgEngine",
     "allowDevUpdates",
     "debugVars",

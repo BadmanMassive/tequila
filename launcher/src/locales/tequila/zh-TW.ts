@@ -1905,6 +1905,7 @@ export default {
   "Windows ran out of virtual memory / pagefile (os error 1455): {0} Click below to set your pagefile to System Managed, then restart Windows.": "Windows 虛擬記憶體／分頁檔不足 (os error 1455)：{0} 請點擊下方將分頁檔設為「由系統管理的大小」，然後重新啟動 Windows。",
   "Windows reports {0} cores and {1} logical processors. If you experience stuttering, check SMT and motherboard gaming presets such as X3D Turbo Mode in your BIOS.": "Windows 回報 {0} 個核心與 {1} 個邏輯處理器。若遇到卡頓，請在 BIOS 中檢查 SMT 及主機板遊戲預設（例如 X3D Turbo Mode）。",
   "With HDR on: leave out HDR10 metadata so Windows can process the picture as Dolby Vision. Auto: only when Windows sends Dolby Vision.": "開啟 HDR 時：省略 HDR10 中繼資料，讓 Windows 以 Dolby Vision 處理畫面。自動：僅在 Windows 傳送 Dolby Vision 時套用。",
+  "With Native on a GeForce card, 4× is the most.": "在 GeForce 顯示卡上使用 Native 時，最高為 4×。",
   "Workers": "執行緒",
   "Works with JSON mod catalogs, GitHub repositories, WordPress sites, RSS and Atom feeds, and web pages that list mods.": "支援 JSON 模組目錄、GitHub 儲存庫、WordPress 網站、RSS 和 Atom 訂閱源，以及列出模組的網頁。",
   "World": "世界",

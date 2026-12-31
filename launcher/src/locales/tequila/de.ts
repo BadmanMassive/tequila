@@ -1905,6 +1905,7 @@ export default {
   "Windows ran out of virtual memory / pagefile (os error 1455): {0} Click below to set your pagefile to System Managed, then restart Windows.": "Windows ist der virtuelle Arbeitsspeicher / die Auslagerungsdatei ausgegangen (os error 1455): {0} Klicke unten, um die Auslagerungsdatei auf „Vom System verwaltet“ zu setzen, und starte Windows danach neu.",
   "Windows reports {0} cores and {1} logical processors. If you experience stuttering, check SMT and motherboard gaming presets such as X3D Turbo Mode in your BIOS.": "Windows meldet {0} Kerne und {1} logische Prozessoren. Falls Ruckler auftreten, prüfe SMT sowie Mainboard-Gaming-Presets wie X3D Turbo Mode im BIOS.",
   "With HDR on: leave out HDR10 metadata so Windows can process the picture as Dolby Vision. Auto: only when Windows sends Dolby Vision.": "Bei aktiviertem HDR: HDR10-Metadaten weglassen, damit Windows das Bild als Dolby Vision verarbeiten kann. Auto: nur wenn Windows Dolby Vision sendet.",
+  "With Native on a GeForce card, 4× is the most.": "Mit Native auf einer GeForce-Karte sind 4× das Höchste.",
   "Workers": "Worker",
   "Works with JSON mod catalogs, GitHub repositories, WordPress sites, RSS and Atom feeds, and web pages that list mods.": "Funktioniert mit JSON-Mod-Katalogen, GitHub-Repositorys, WordPress-Seiten, RSS- und Atom-Feeds und Webseiten, die Mods auflisten.",
   "World": "Welt",

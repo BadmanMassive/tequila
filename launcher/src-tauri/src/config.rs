@@ -219,6 +219,8 @@ pub struct LaunchOptions {
     pub xemfg_standalone: bool,
     /// The `3x` or `4x` of Frame Generation that the launcher holds at 2x while XeMFG is on, for the time after it.
     pub fg_before_xemfg: String,
+    /// Frame Generation as it was when it and OptiScaler's multiplier were last alike (`optiscaler-multiplier.js`).
+    pub fg_with_optiscaler: String,
     /// OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS Multi-Frame Generation (2x–6x) for RTX 20/30 (`optiscaler_xefg.rs`).
     /// Mutually exclusive with MFG-Unlocker and XeMFG standalone. Off by default.
     pub optiscaler_xefg: bool,
@@ -397,6 +399,7 @@ impl Default for LaunchOptions {
             mfg_unlocker: PathBuf::new(),
             xemfg_standalone: false,
             fg_before_xemfg: String::new(),
+            fg_with_optiscaler: String::new(),
             optiscaler_xefg: false,
             optiscaler_xefg_multiplier: crate::optiscaler_xefg::DEFAULT_MULTIPLIER,
             fg_camera: FG_CAMERA_REAL.into(),

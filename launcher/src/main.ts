@@ -18,6 +18,7 @@ import { closeReleaseNotes, openReleaseNotes } from './release-notes-dialog'
 import { askBeforeReset } from './reset-dialog'
 import { allowsNative, parseResolution, recommendedPresetFor, upscalerModeChoices } from './preset'
 import { asyncComputeNote, withoutAsyncOn } from './async-compute'
+import { agreeMultiplier, GAME_MOST, optiscalerFollows } from './optiscaler-multiplier'
 import { settleMultiplier, xemfgActive } from './xemfg-multiplier'
 import { MAX_PERCENT, MIN_PERCENT, RENDER_SCALE_PRESETS, customScale, drawnSize, modeOfPercent, percentOfMode, scaleOfMode } from './render-scale'
 import { playSignatureSplash } from './splash'
@@ -476,6 +477,40 @@ function settleXemfgMultiplier(): void {
   values.frame_generation = pendingSettingWrites.frame_generation = next.value
   void flushSettingWrites()
   setNotice(next.change === 'held' ? xemfgCountText() : 'XeMFG is off: your Frame Generation choice from before is back.')
+}
+
+/** Keeps Frame Generation and OptiScaler's multiplier alike, whichever of them was changed. */
+function settleOptiscalerMultiplier(): void {
+  if (!config.paths.dataDir || process?.active) return
+  const { launch } = config
+  const chosen = settingValue('frame_generation')
+  const next = agreeMultiplier({
+    active: optiscalerFollows(launch, settingValue('frame_generator'), isNvidiaGpu()),
+    chosen,
+    multiplier: launch.optiscalerXefgMultiplier,
+    agreed: launch.fgWithOptiscaler,
+  })
+  if (next.multiplier !== launch.optiscalerXefgMultiplier || next.agreed !== launch.fgWithOptiscaler) {
+    launch.optiscalerXefgMultiplier = next.multiplier
+    launch.fgWithOptiscaler = next.agreed
+    void saveConfig().catch(() => undefined)
+  }
+  if (next.value === chosen) return
+  values.frame_generation = pendingSettingWrites.frame_generation = next.value
+  void flushSettingWrites()
+}
+
+function settleFrameCounts(): void {
+  settleXemfgMultiplier()
+  settleOptiscalerMultiplier()
+}
+
+/** OptiScaler's multipliers. Native asks DLSS for no more than the game's own setting has. */
+function optiscalerMultipliers(choices: readonly (readonly [string, string])[]): SegmentedOption[] {
+  const held = config.launch.engine === 'native' && isNvidiaGpu()
+  return choices.map(([value, label]) => ({
+    value, label, ...(held && Number(value) > GAME_MOST && { disabled: true, title: 'With Native on a GeForce card, 4× is the most.' }),
+  }))
 }
 
 function frameGenerationOptions(): SegmentedOption[] {
@@ -1154,7 +1189,7 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
     void flushSettingWrites(flashMsg)
   }
 
-  settleXemfgMultiplier()
+  settleFrameCounts()
 
   if (key === 'upscaler' || key === 'upscaler_mode' || key === 'texture_detail') {
     scheduleSetupRefresh()
@@ -2780,7 +2815,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
       'option',
       field.key,
       String(val),
-      field.choices.map(([v, l]) => ({ value: v, label: l })),
+      field.key === 'optiscalerXefgMultiplier' ? optiscalerMultipliers(field.choices) : field.choices.map(([v, l]) => ({ value: v, label: l })),
       dim.disabled,
     )
     if (field.key === 'console') controlHtml = `<div class="console-pair">${controlHtml}${renderPs5ProPills()}</div>`
@@ -5434,7 +5469,7 @@ async function refreshSettings(report = false): Promise<void> {
     else if (backup.status === 'rejected') setNotice(backup.reason, true)
     else setNotice('Reloaded settings.ini from disk.')
   }
-  if (snapshot.status === 'fulfilled') settleXemfgMultiplier()
+  if (snapshot.status === 'fulfilled') settleFrameCounts()
 }
 
 async function changePath(key: keyof Paths | 'mfgUnlocker', value: string): Promise<void> {
@@ -5577,7 +5612,7 @@ async function launchProcess(kind: ProcessKind, benchmark = false, flicker = fal
   setNotice()
 
   try {
-    settleXemfgMultiplier()
+    settleFrameCounts()
     await flushSettingWrites()
     await Promise.all([configQueue, settingsQueue])
     if (flicker) await invoke<void>('start_flicker_test', {
@@ -5865,7 +5900,7 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
               ? 'Default'
               : formatChoiceLabel(String(value))
   void saveConfig(`${label}: ${valStr}`).catch(() => undefined)
-  settleXemfgMultiplier()
+  settleFrameCounts()
   refreshSettingsViewPreservingFocus()
   if (key === 'engine') void refreshMfgStatus()
   if (key === 'allowDevUpdates') recheckUpdates()
@@ -5962,7 +5997,7 @@ async function replaceSettings(command: 'apply_ps5_pro_preset' | 'apply_ps5_pro_
     await saveConfig().catch(() => undefined)
   }
   presetBusy = false
-  if (done) settleXemfgMultiplier()
+  if (done) settleFrameCounts()
   updateChrome()
   refreshSettingsViewPreservingFocus()
   if (focusId && document.activeElement === document.body) {
@@ -6014,7 +6049,7 @@ async function undoReset(): Promise<void> {
   config.launch = before
   drawSettingsTabContent()
   await saveConfig('Previous settings restored').catch(() => undefined)
-  settleXemfgMultiplier()
+  settleFrameCounts()
 }
 
 type ImportedSettings = { config: Config; values: Values; launchCount: number; settingsCount: number; tequila: string }
@@ -6074,7 +6109,7 @@ async function importSettings(): Promise<void> {
     setNotice(`Imported ${result.settingsCount} graphics settings and ${result.launchCount} launch options. Your previous settings were backed up.`)
   })
   presetBusy = false
-  settleXemfgMultiplier()
+  settleFrameCounts()
   updateChrome()
   refreshSettingsViewPreservingFocus()
 }
@@ -6204,7 +6239,7 @@ async function resetActiveSettingsTab(): Promise<void> {
   drawSettingsTabContent()
   if (launchChanged) await saveConfig(`${tabLabel} reset`)
   await flushSettingWrites(`${tabLabel} reset`)
-  settleXemfgMultiplier()
+  settleFrameCounts()
 }
 
 /* ============================================================================
