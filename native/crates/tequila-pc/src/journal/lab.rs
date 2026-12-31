@@ -17,10 +17,8 @@ use crate::d3d::err;
 /// So many frames.
 const FRAMES: u32 = 3;
 /// So many frames behind a burst it begins, and so many behind its own last one the timestamps are read.
-const AFTER: u32 = 12;
+const AFTER: u32 = 6;
 const READ: u32 = 30;
-/// So many behind that its pictures are taken: until then what it timed is written down, and the SSD is busy enough with one of the two.
-const PICTURES: u32 = 150;
 /// Draws there is room for, of all its frames together.
 const DRAWS: u32 = 1 << 16;
 
@@ -44,7 +42,6 @@ static ON: AtomicBool = AtomicBool::new(false);
 static UNTIL: AtomicU32 = AtomicU32::new(0);
 static LASTS: AtomicU32 = AtomicU32::new(0);
 static WAITS: AtomicU32 = AtomicU32::new(0);
-static PICTURED: AtomicU32 = AtomicU32::new(0);
 static MARK: AtomicU64 = AtomicU64::new(0);
 /// Since when it is on.
 static BEGAN: Mutex<Option<Instant>> = Mutex::new(None);
@@ -100,15 +97,22 @@ pub(super) fn on() -> bool {
 }
 
 /// A burst is over: the lab comes next, if it is asked for.
-pub(super) fn follows(mark: u64) {
-    if LAB.get().is_some() && wants::<DrawAlone>() && WAITS.load(Relaxed) == 0 && PICTURED.load(Relaxed) == 0 && !on() {
+pub(super) fn follows(mark: u64) -> bool {
+    let comes = LAB.get().is_some() && wants::<DrawAlone>() && !busy();
+    if comes {
         MARK.store(mark, Relaxed);
         UNTIL.store(AFTER, Relaxed);
     }
+    comes
+}
+
+/// It is at work, or will be.
+pub(super) fn busy() -> bool {
+    [&UNTIL, &LASTS, &WAITS].iter().any(|n| n.load(Relaxed) != 0)
 }
 
 /// The card waits here until it is through with everything before it.
-fn alone(list: &ID3D12GraphicsCommandList7) {
+pub(super) fn alone(list: &ID3D12GraphicsCommandList7) {
     let all = D3D12_GLOBAL_BARRIER {
         SyncBefore: D3D12_BARRIER_SYNC_ALL,
         SyncAfter: D3D12_BARRIER_SYNC_ALL,
@@ -175,9 +179,6 @@ pub(super) fn frame() {
         note!(Lab { mark: MARK.load(Relaxed), frames: FRAMES.into(), lasted, draws: draws.into(), without: draws.saturating_sub(DRAWS).into() });
     } else if over(&WAITS) {
         read(lab);
-        PICTURED.store(PICTURES, Relaxed);
-    } else if over(&PICTURED) {
-        super::mark::sheets(MARK.load(Relaxed));
     }
 }
 

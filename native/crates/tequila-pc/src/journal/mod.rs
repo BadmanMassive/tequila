@@ -26,13 +26,16 @@ use inside::{Inside, Part};
 
 mod all_programs;
 mod always;
+mod births;
 mod buffers;
 mod burst;
+mod bytes;
 mod card;
 mod cars;
 mod drive;
 mod heat;
 mod inside;
+mod kept;
 mod lab;
 mod mark;
 mod names;
@@ -48,12 +51,15 @@ mod sharing;
 mod sight;
 mod ssd;
 mod stacks;
+mod stages;
+mod take;
 mod targets;
 mod textures;
 mod things;
 mod threads;
 mod trees;
 mod vram;
+mod watch;
 mod way;
 mod world;
 
@@ -133,6 +139,7 @@ pub(crate) fn begins(data: &Path, version: &str) {
         Ok(path) => {
             tracing::info!("journal: {}", path.display());
             mark::begins(&path);
+            kept::begins();
         }
         Err(why) => tracing::warn!("journal: there is none: {why}"),
     }
@@ -216,10 +223,16 @@ pub(crate) fn frame() {
         near::frame();
         burst::frame();
         lab::frame();
+        watch::frame();
+        take::frame();
+        stages::frame();
         tequila_journal::frame(render::frames::now(), began);
     } else if tequila_journal::was_on() {
         burst::nobody_asks();
         lab::nobody_asks();
+        kept::nobody_asks();
+        take::nobody_asks();
+        stages::nobody_asks();
         render::lives::nobody_asks();
     }
 }
@@ -239,7 +252,48 @@ pub(crate) unsafe fn listens(base: usize) {
         textures::install(base);
     }
     threads::install(base);
+    births::install(base);
     drive::install();
+}
+
+/// The same moment, while the engine's thread can still have the card do something for the journal.
+///
+/// # Safety
+/// As [`render::recorder::Recorder::begin`].
+#[inline]
+pub(crate) unsafe fn frame_records(rec: &mut render::recorder::Recorder) {
+    if tequila_journal::is_on() {
+        // SAFETY: the caller's.
+        unsafe {
+            if !render::lists::written_down() {
+                bytes::frame(rec);
+            }
+            render::lists::frame(rec);
+        }
+    }
+}
+
+/// The engine has made a buffer there, for what its bind bits say, or makes its object anew: then the one before is [`buffer_gone`].
+#[inline]
+pub(crate) fn buffer_made(object: usize, at: u64, bytes: u64, what: u64) {
+    if tequila_journal::is_on() {
+        births::made(object, at, bytes, what);
+    }
+}
+
+#[inline]
+pub(crate) fn buffer_gone(object: usize, bytes: u64) {
+    if tequila_journal::is_on() {
+        births::gone(object, bytes);
+    }
+}
+
+/// The engine has made an object for a texture the card writes.
+#[inline]
+pub(crate) fn texture_made(object: usize, address: u64) {
+    if tequila_journal::is_on() {
+        births::texture(object, address);
+    }
 }
 
 /// The engine gives the card work for a program: in so many pieces, or as many as are written at a title address.
@@ -275,7 +329,13 @@ pub(crate) use near::scanned as near_rays;
 /// Whether each draw is to have the card for itself now, and each dispatch ([`lab`]).
 #[inline]
 pub(crate) fn lab() -> bool {
-    lab::on()
+    lab::on() || watch::on()
+}
+
+/// Whether each draw is kept in memory for a mark that may come ([`kept`]).
+#[inline]
+pub(crate) fn keeps() -> bool {
+    kept::before()
 }
 
 /// Whether a frame that is written down keeps its pictures at full size.
@@ -283,15 +343,23 @@ pub(crate) fn keeps_whole() -> bool {
     tequila_journal::wants::<tequila_journal::kinds::DrawAlone>()
 }
 
-pub(crate) use lab::{before as lab_before, prepare as lab_prepare};
+pub(crate) use burst::Mix;
+pub(crate) use lab::prepare as lab_prepare;
+
+/// The next thing this thread records into `list` is a draw or a dispatch, while [`lab`].
+#[cold]
+pub(crate) fn lab_before(list: &windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList7) {
+    if watch::on() { watch::before(list) } else { lab::before(list) }
+}
 
 /// A draw or a dispatch of the [`lab`] is recorded. As [`given_to_card`].
 #[cold]
 pub(crate) fn lab_after(list: &windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList7, of: &Given, forms: impl FnOnce() -> String, into: Option<(u64, impl FnOnce() -> String)>) {
-    lab::after(list, || {
+    let what = || {
         let (program, into) = burst::numbers(of, || programs(of, forms()), into);
         lab::Drawn::new(of.list as u64, of.work, program, into)
-    });
+    };
+    if watch::on() { watch::after(list, what) } else { lab::after(list, what) }
 }
 
 /// Whether the card's times are wanted list by list.
@@ -303,10 +371,40 @@ pub(crate) fn wants_stretches() -> bool {
 pub(crate) use burst::Given;
 
 /// A draw or a dispatch, while [`bursts`]. `forms`: in which form its programs are, if not in the usual one; `into`: what tells its targets apart, and what they are.
+/// Its number, for [`had_bound`].
 #[cold]
-pub(crate) fn given_to_card(of: &Given, forms: impl FnOnce() -> String, into: Option<(u64, impl FnOnce() -> String)>) {
+pub(crate) fn given_to_card(of: &Given, forms: impl FnOnce() -> String, into: Option<(u64, impl FnOnce() -> String)>) -> u32 {
     let _inside = Inside::of(Part::Burst);
-    burst::given(of, || programs(of, forms()), into);
+    let numbers = burst::given(of, || programs(of, forms()), into);
+    kept::of_burst(of, numbers)
+}
+
+/// All that such a draw had bound: `each` puts it into the list.
+#[cold]
+pub(crate) fn had_bound(each: impl FnOnce(&mut Vec<tequila_journal::raw::Bound>)) {
+    thread_local! { static ALL: std::cell::RefCell<Vec<tequila_journal::raw::Bound>> = const { std::cell::RefCell::new(Vec::new()) } }
+    let _inside = Inside::of(Part::Burst);
+    ALL.with_borrow_mut(|all| {
+        all.clear();
+        each(all);
+        kept::bound(all);
+    });
+}
+
+/// A draw or a dispatch, while [`keeps`]. `mix`: of its programs and what tells its targets apart; the rest as in [`given_to_card`].
+#[inline]
+pub(crate) fn kept(of: &Given, mix: u64, forms: impl FnOnce() -> String, into: impl FnOnce() -> Option<(u64, String)>) {
+    /// One of so many is timed.
+    const TIMED: u32 = 64;
+    thread_local! { static TURN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) } }
+    let turn = TURN.get().wrapping_add(1);
+    TURN.set(turn);
+    let began = (turn % TIMED == 0).then(Instant::now);
+    let numbers = burst::quickly(mix, || burst::numbers(of, || programs(of, forms()), into().map(|(key, name)| (key, || name))));
+    kept::drawn(of, numbers);
+    if let Some(began) = began {
+        inside::one_of(Part::Before, TIMED.into(), began.elapsed());
+    }
 }
 
 /// Its programs, with their names and what is unusual about their form.
@@ -455,7 +553,12 @@ pub(crate) fn given_back(object: usize) {
 
 /// Tequila has made the texture `id` for that object, in that time. Whether it had given the one before back.
 pub(crate) fn made(object: usize, id: u32, bytes: u64, took: Duration) -> bool {
-    tequila_journal::is_on() && targets::made(object, id, bytes, took)
+    if !tequila_journal::is_on() {
+        return false;
+    }
+    let again = targets::made(object, id, bytes, took);
+    births::is(object, id, bytes, took, again);
+    again
 }
 
 /// The recorder leaves work out that the engine asked for, and writes this line of it.

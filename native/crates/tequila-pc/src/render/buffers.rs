@@ -1601,6 +1601,7 @@ impl Buffers {
             }
             return;
         }
+        tap::made(object, &s);
         // SAFETY: the caller's.
         let alone = unsafe { rings::alone(get(object + 8), get(object + 0xc), s.bind) };
         let piece = if self.pieces { piece_end(s.address) } else { None };
@@ -1863,6 +1864,7 @@ impl Buffers {
     /// Never wait for a readback or take Space's backing lock under a book lock.
     fn retire(&self, object: usize, old: Option<Record>) -> bool {
         rings::gone(object);
+        old.iter().for_each(|record| tap::gone(object, record));
         let Some(Record { address, len, shown, .. }) = old else { return false };
         self.invalidate(address, len);
         if shown {

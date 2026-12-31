@@ -5,6 +5,11 @@ use std::collections::HashSet;
 /// The most bytes of one sheet, in MiB, if nothing else is said (`TEQUILA_JOURNAL_WHOLE`). They are in the PC's memory until they are written.
 const MOST: u64 = 384;
 
+/// Whether a sheet is asked for and not yet begun.
+pub(in crate::render) fn asked() -> bool {
+    ANY.load(Relaxed)
+}
+
 /// Of those in use now the ones that are pictures of the scene, or half as wide: what a frame hands on from step to step. The small ones first: those
 /// are what it is made of, and the large ones what came out.
 pub(super) fn whole(textures: &[Arc<Tex>]) -> HashSet<u32> {

@@ -62,6 +62,7 @@ What it adds to nothing. All of it are totals, written once a second (or as ofte
 | Textures | Each texture coarser than wanted and what is missing for it; the way of each from its file to the screen, with the time of every step |
 | World | Cars and people that appear, vanish or change; which of them the ray-traced reflections leave out, and why |
 | VRAM | Each texture the engine draws into: its size, age and last use; buffers of 4 MiB and more; whether freeing an idle one would have gone wrong. A dry run: nothing is freed |
+| VRAM | Who in the game's program asked for each of these textures and each buffer of 64 KiB and more; whether the bytes of large buffers that seem unused change |
 | SSD | The same piece of a file read twice |
 
 **Answers:** what popped in, how far away, and is that the game's own rule or a fault? Why is that wall blurry?
@@ -71,7 +72,9 @@ What it adds to nothing. All of it are totals, written once a second (or as ofte
 | When | Recorded on top of level 3 |
 |---|---|
 | All the time | What each part of a frame costs the card |
-| About a second after Insert | **Every draw and dispatch** with its programs, targets and thread; when the card was at it; every read |
+| For about a second from Insert on | **Every draw and dispatch** with its programs, targets and thread; when the card was at it; every read |
+| Before the press | Each draw and dispatch of the last seconds (10, if nothing else is chosen), kept in memory until then |
+| In that second | **What each draw had bound**: every buffer by its address, every texture by its number |
 | At the press | Everything around the camera with its model and detail, in the picture, in the shadows and in the reflections |
 
 **Answers:** which effect costs the most? What is the thing in the middle of my screenshot, and in which detail is it drawn?
@@ -80,11 +83,13 @@ What it adds to nothing. All of it are totals, written once a second (or as ofte
 
 | When | Recorded on top of level 4 |
 |---|---|
-| Three frames after the burst | Each draw timed with the card to itself |
-| 150 frames after Insert | Two whole frames in a row, with their pictures |
+| Right after that second | Three frames, each draw timed with the card to itself |
+| Then | One buffer before and after each draw of a frame: who writes it |
+| Then | 30 whole frames as lists (2 to 60 in the launcher), the first two with their pictures |
+| Only if switched on | The largest unused buffer without its memory for some frames, and the picture then |
 
-**Answers:** in which step does the flicker begin? `pictures 1` holds the two frames against each other. Stand still for about 20 seconds after the press.
-A mark takes up to a gigabyte of the disk. Do not judge speed or memory by a recording of this level.
+**Answers:** in which step does the flicker begin? `pictures 1` holds the two frames against each other. Stand still after the press until the screen says "Mark 1: done".
+A mark takes up to 1.5 GB of the disk. Do not judge speed or memory by a recording of this level.
 
 ## What it costs
 

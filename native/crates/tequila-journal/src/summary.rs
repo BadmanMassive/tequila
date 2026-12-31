@@ -13,7 +13,7 @@ const LONG: f64 = 100e6;
 /// So many of the longest are told one by one.
 const TOLD: usize = 15;
 /// What facts begin with that only give a number its name: threads, stacks, files, parts of a frame, programs of draws, and what they draw into.
-pub(crate) const NAMES: [&str; 6] = ["thread ", "stack ", "file ", "pass ", "drawn by ", "drawn into "];
+pub(crate) const NAMES: [&str; 7] = ["thread ", "stack ", "file ", "pass ", "drawn by ", "drawn into ", "made by "];
 /// A frame that ends so soon after a mark may have been held up by its picture, in nanoseconds.
 const PICTURED: u64 = 1_000_000_000;
 const MIB: f64 = (1 << 20) as f64;
@@ -108,6 +108,7 @@ fn said(journal: &Journal) -> Summary<'_> {
     s.passes();
     s.bursts();
     s.lab();
+    s.watched();
     s.near();
     s.minutes();
     s.areas();
@@ -143,6 +144,7 @@ mod memory;
 mod near;
 mod passes;
 mod threads;
+mod watched;
 mod ways;
 mod world;
 
@@ -909,7 +911,7 @@ impl Summary<'_> {
         let mut text = String::new();
         for (at, kind) in self.j.kinds.iter().enumerate() {
             // (No long frame is good news, and nothing that is missing.)
-            if ["Itself", "LongFrame", "HeldUp", "LookedAt", "ThreadLook", "ProgramLook", "SlowRead", "ProgramWait", "DriveStop", "ProgramFiles", "HistoryLost", "Mark", "WithoutRays", "ThingChange", "NotReflected", "MirrorChange", "Burst", "Drawn", "CardStretch", "ReadDone", "DrawAlone", "Lab", "CarDetail", "Eye"].contains(&&*kind.name) {
+            if ["Itself", "LongFrame", "HeldUp", "LookedAt", "ThreadLook", "ProgramLook", "SlowRead", "ProgramWait", "DriveStop", "ProgramFiles", "HistoryLost", "Mark", "WithoutRays", "ThingChange", "NotReflected", "MirrorChange", "Burst", "Drawn", "CardStretch", "ReadDone", "DrawAlone", "Lab", "CarDetail", "Eye", "BufferMade", "BufferGone", "TextureMade", "TextureIs", "BytesChange", "ByNumber", "RawSaved", "Watched", "WroteThere", "TakenAway", "MarkDone"].contains(&&*kind.name) {
                 continue;
             }
             let told = self.told.iter().any(|told| *told == kind.name);

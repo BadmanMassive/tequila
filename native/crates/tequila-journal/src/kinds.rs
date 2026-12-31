@@ -327,6 +327,37 @@ kinds! {
     152 ReadDone Ssd 4 "In a burst: a read from the game's files is over, with its stages as in SlowRead" {
         urgency: Number, file: Number, stored: Bytes, unpacked: Bytes, waited: Time, disk: Time, rest: Time
     }
+    162 BufferMade Vram 3 "The engine made a buffer of 64 KiB or more: its address and object, what it is for and may be bound as, and who asked for it (the fact with that number has the way there through the game's program, the nearest place first)" {
+        buffer: Number, bytes: Bytes, what: Group, bound: Number, by: Number, object: Number
+    }
+    163 BufferGone Vram 3 "The engine gave such a buffer back, or made its object anew: how long it was there, and who had asked for it" {
+        buffer: Number, bytes: Bytes, lived: Time, by: Number, object: Number
+    }
+    164 TextureMade Vram 3 "The engine made an object for a texture the card writes: where its memory begins, who asked for it (as in BufferMade), and its shape" {
+        object: Number, address: Number, by: Number, width: Number, height: Number, depth: Number, mips: Number, format: Number
+    }
+    165 TextureIs Vram 3 "Tequila made the texture behind such an object, which it does at its first use: its number (as in Target), its bytes and how long that took. Again 1: it had given the one before back" {
+        target: Number, object: Number, bytes: Bytes, took: Time, again: Count
+    }
+    166 BytesChange Vram 3 "A buffer of 4 MiB or more of which nobody heard a use for a minute was read whole, and held against the time before: in parts of 64 KiB how many changed at any time and just now, how many are nothing but noughts, and the first and last that ever changed (their places)" {
+        buffer: Number, bytes: Bytes, looks: Count, parts: Count, ever: Count, now: Count, empty: Count, first: Number, last: Number, between: Time
+    }
+    167 RawSaved Always 4 "A raw file was written beside the journal for a mark (which 0: the draws of the seconds before it, 1: those of its burst, 2: all that these had bound): its rows and bytes, how much time it covers, and rows there was no room for" {
+        mark: Number, which: Number, rows: Count, bytes: Bytes, covers: Time, lost: Count
+    }
+    168 Watched Card 5 "Lab, this disturbs: a buffer was read in some places before and after each draw of a frame. The places, the draws, and how many of these changed something there" {
+        mark: Number, buffer: Number, bytes: Bytes, spots: Count, draws: Count, changed: Count, without: Count
+    }
+    169 WroteThere Card 5 "Lab: one of those draws or dispatches, behind which other bytes were in the watched buffer: its list, work, programs and targets as in Drawn, its place in the order they were recorded, how many places changed, and the first of them with its four bytes before and after" {
+        mark: Number, buffer: Number, list: Number, work: Work, program: Number, into: Number, order: Number, spots: Count, at: Number, was: Number, is: Number
+    }
+    170 TakenAway Vram 5 "Lab, only if it is asked for: the memory of a buffer was taken away for some frames (it reads as noughts, and what is written there is lost), and given back. Its pieces of 64 KiB, and those that came back" {
+        mark: Number, buffer: Number, bytes: Bytes, pieces: Count, frames: Count, back: Count
+    }
+    172 ByNumber Vram 3 "A large buffer and the views of it the engine keeps by number. A program can take such a number out of the game's data and read or write there without anybody hearing it. How many views only read, how many can write, and the number of one of them, of one that can write if there is any. A view may be left over from something that is gone. None at all means that no program gets there by a number" {
+        buffer: Number, bytes: Bytes, read: Count, write: Count, view: Number
+    }
+    171 MarkDone Always 4 "All that follows a mark is done and in its files: how long that took from the press on" { mark: Number, lasted: Time }
     80 Objects World 1 "Places for the world's objects in full detail, and for things by name: in use, and how many there are" {
         in_full: Count, places: Count, by_name: Count, places_by_name: Count
     }

@@ -3,7 +3,7 @@
 //! when that has come, or has gone. What is asked for its mesh ([`super::things`]) gives the first one there is.
 //!
 //! The function is the one `engine/vehicle_lod_distances.rs` tells of. What its fields mean was read from its code.
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
 
 use larp_game::hooks::Function;
 use tequila_journal::wants;
@@ -28,7 +28,6 @@ const PLACES: usize = 1 << 11;
 /// Whose place it is, and the two details it had, a byte each and a bit that says they are known.
 struct Place(AtomicUsize, AtomicU32);
 static TABLE: [Place; PLACES] = [const { Place(AtomicUsize::new(0), AtomicU32::new(0)) }; PLACES];
-static LOOKS: AtomicU64 = AtomicU64::new(0);
 
 /// Listens to it, if this level has something for it.
 ///
@@ -44,18 +43,12 @@ pub(super) unsafe fn install(base: usize) {
     }
 }
 
-/// How often the engine has done that so far.
-pub(super) fn looks() -> u64 {
-    LOOKS.load(Relaxed)
-}
-
 unsafe extern "system" fn updates(keeps: usize) -> usize {
     // SAFETY: the engine's call, handed on as it is; what it was about is still there, and these are its fields.
     unsafe {
         let original: Update = std::mem::transmute(ORIGINAL.load(Acquire));
         let back = original(keeps);
         let _inside = Inside::of(Part::Things);
-        LOOKS.fetch_add(1, Relaxed);
         let car = ((keeps + CAR) as *const usize).read() & !0xf;
         let [has, wanted] = [HAS, WANTED].map(|at| ((keeps + at) as *const i32).read());
         if let Some(had) = changed(&TABLE, keeps, [has, wanted])

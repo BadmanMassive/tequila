@@ -3226,6 +3226,7 @@ impl Hears for Views {
         if drawn {
             self.textures.make_room();
             self.textures.made_at(address, object);
+            crate::journal::texture_made(object, address);
         }
         if !files::is_handle(address) {
             self.files.memory_written(address);

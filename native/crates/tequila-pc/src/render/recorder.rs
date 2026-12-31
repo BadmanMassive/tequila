@@ -2270,7 +2270,7 @@ impl Recorder {
             let indexed = matches!(work, Work::Indices { .. } | Work::Indirect { kind: 1, .. });
             self.tracker.shaders(true, !mesh && self.vertex_count != 0, indexed, matches!(work, Work::Indirect { .. }), &made.plan);
             self.tally.draws += 1;
-            self.given_draw(&work);
+            self.given_draw(&work, made);
             if rr::on() {
                 self.tell_of_rays(Pipe::Graphics);
             }
@@ -2477,7 +2477,7 @@ impl Recorder {
                 self.write_down(pipe, "LEFT OUT (arguments)", None, None, None);
                 return;
             }
-            self.dispatched(pipe, hash, groups[0], indirect);
+            self.dispatched(pipe, made, hash, groups[0], indirect);
             self.writes_depth(pipe, groups, indirect.is_none());
             if sums_exposure(self.hashes()[0]) {
                 self.wait(Wait::SUMS);
@@ -2553,7 +2553,7 @@ impl Recorder {
             self.worked = true;
             self.tracker.shaders(false, false, false, indirect.is_some(), &made.plan);
             self.tally.dispatches += 1;
-            self.given_dispatch(&groups, indirect.is_some());
+            self.given_dispatch(pipe, made, &groups, indirect.is_some());
             if rr::on() {
                 self.tell_of_rays(pipe);
             }

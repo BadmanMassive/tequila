@@ -33,7 +33,7 @@ const RANGES: &[u8] = include_bytes!("../../shaders/sheet_range.dxil");
 const TILES: &[u8] = include_bytes!("../../shaders/sheet_tile.dxil");
 
 #[path = "../journal/taps/sheet.rs"]
-mod tap;
+pub(super) mod tap;
 
 static ASKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static ANY: AtomicBool = AtomicBool::new(false);

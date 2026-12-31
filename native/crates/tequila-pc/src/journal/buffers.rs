@@ -1,15 +1,16 @@
 //! The engine's buffers: geometry and everything else that is no picture. What they are for, how they grow, and when each was last used.
 //!
 //! The engine says of each what it may be bound as. Which bytes the card really uses is heard in the frames that are watched
-//! ([`crate::render::lives`], one a second at the most). Not heard: a program that takes an address out of the game's own data. The engine finds a good
-//! part of its geometry that way, so "unused" here is "nobody heard of a use", and no more.
+//! ([`crate::render::lives`], one a second at the most). Not heard: a program that takes the number of a view out of the game's own data. The engine finds
+//! a good part of its geometry that way, and skinning writes so, thus "unused" here is "nobody heard of a use", and no more. Whether there are such views of
+//! a large one at all is told beside it ([`by_number`]).
 //!
 //! Several buffers can show the same bytes. Here such are one *piece*, so that no byte counts twice.
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use tequila_journal::kinds::{BufferKind, BufferUse, LargeBuffer};
-use tequila_journal::{note, wants};
+use tequila_journal::kinds::{BufferKind, BufferUse, ByNumber, LargeBuffer};
+use tequila_journal::{UNKNOWN, note, wants};
 
 use crate::render::lives::{Bytes, For};
 use crate::render::recorder::Renderer;
@@ -32,7 +33,7 @@ const NOW_AND_THEN: Duration = Duration::from_secs(20);
 const WIDE: usize = 64;
 
 /// The group of what the engine says ([`Buffers::each`](crate::render::buffers::Buffers::each)).
-fn group(what: u64) -> usize {
+pub(super) fn group(what: u64) -> usize {
     [1, 2, 0x80, 4, 8].iter().position(|bit| what & bit != 0).unwrap_or(GROUPS.len() - 1)
 }
 
@@ -119,6 +120,39 @@ pub(super) fn look(renderer: &Renderer, before: &mut Before, now: Instant) {
     if before.told.is_none_or(|then| now - then >= NOW_AND_THEN) {
         before.told = Some(now);
         before.tell(now);
+        if wants::<ByNumber>() {
+            let large: Vec<_> = before.pieces.iter().filter(|p| p.bytes() >= LARGE).map(|p| p.buffer).collect();
+            by_number(&large, &renderer.space.addresses(), |each| renderer.views.of_bytes_by_number(each));
+        }
+    }
+}
+
+/// One of the card's addresses in the title's.
+fn title(addresses: &[(u64, u64, u64)], card: u64) -> Option<u64> {
+    let (va, len, at) = addresses[..addresses.partition_point(|a| a.0 <= card)].last()?;
+    (card - va < *len).then(|| at.wrapping_add(card - va))
+}
+
+/// How many views show each of these buffers (address, bytes; in order): those that only read, those that can write, and the number of one.
+fn views_of(all: &[(u64, u64)], addresses: &[(u64, u64, u64)], views: impl FnOnce(&mut dyn FnMut(u32, u64, u64, bool))) -> Vec<(u64, u64, u64)> {
+    let mut of = vec![(0, 0, UNKNOWN); all.len()];
+    views(&mut |number, card, len, write| {
+        let Some(from) = title(addresses, card) else { return };
+        let to = from.saturating_add(len);
+        for n in (0..all.partition_point(|b| b.0 < to)).rev().take_while(|&n| all[n].0 + all[n].1 > from) {
+            let (read, writes, one) = &mut of[n];
+            if (write && *writes == 0) || *one == UNKNOWN {
+                *one = number.into();
+            }
+            *if write { writes } else { read } += 1;
+        }
+    });
+    of
+}
+
+fn by_number(all: &[(u64, u64)], addresses: &[(u64, u64, u64)], views: impl FnOnce(&mut dyn FnMut(u32, u64, u64, bool))) {
+    for (&(buffer, bytes), (read, write, view)) in all.iter().zip(views_of(all, addresses, views)) {
+        note!(ByNumber { buffer, bytes, read, write, view });
     }
 }
 
@@ -178,13 +212,7 @@ impl Before {
 
     /// Marks what is used. For each use: how many stretches of bytes, the pieces they are in, their bytes, each once, and how many were too wide.
     fn used(&mut self, addresses: &[(u64, u64, u64)], bytes: &[Vec<Bytes>], now: Instant) -> [[u64; 4]; USES.len()] {
-        let title = |b: &Bytes| {
-            if !b.card {
-                return Some(b.at);
-            }
-            let (va, len, at) = addresses[..addresses.partition_point(|a| a.0 <= b.at)].last()?;
-            (b.at - va < *len).then(|| at.wrapping_add(b.at - va))
-        };
+        let title = |b: &Bytes| if b.card { title(addresses, b.at) } else { Some(b.at) };
         let mut all: Vec<(For, u64, u64, u64)> = bytes.iter().flatten().filter_map(|b| Some((b.what, title(b)?, b.len, b.program))).collect();
         all.sort_unstable();
         all.dedup();
@@ -230,8 +258,15 @@ impl Before {
         }
     }
 
+    /// The large ones nobody was heard to use for a while: whether their bytes change is looked at ([`super::bytes`]).
+    fn unheard(&self, now: Instant) -> Vec<super::bytes::Wanted> {
+        let idle = self.pieces.iter().filter(|p| p.bytes() >= LARGE && p.unused(now) >= UNUSED[1]);
+        idle.map(|p| super::bytes::Wanted { at: p.buffer.0, bytes: p.buffer.1, since: p.since }).collect()
+    }
+
     /// By size, and each of the large ones.
     fn tell(&self, now: Instant) {
+        super::bytes::wanted(self.unheard(now));
         let mut sums: HashMap<(usize, usize), [u64; 3]> = HashMap::new();
         for p in &self.pieces {
             let class = CLASSES.partition_point(|least| *least <= p.bytes()) - 1;
@@ -285,6 +320,17 @@ mod tests {
         b.pieces(vec![there(1000, 400, 8), there(9000, 60, 4)], |_| false, t + S);
         assert_eq!(b.pieces[0].since, t, "it is the same one");
         assert_eq!((b.flow[3], b.flow[1], b.flow[5]), ([1, 60, 0, 0], [0, 0, 1, 100], [0, 0, 1, 50]));
+    }
+
+    #[test]
+    fn views_by_number_are_counted_for_each_buffer_they_touch() {
+        let views = |each: &mut dyn FnMut(u32, u64, u64, bool)| {
+            let all = [(3, 7000, 10, false), (4, 7050, 100, false), (9, 7110, 10, true), (12, 7110, 10, true), (20, 9900, 10, true)];
+            all.into_iter().for_each(|(n, at, len, write)| each(n, at, len, write));
+        };
+        // (7000 of the card's is 2000 of the title's; 9900 nobody knows.)
+        let of = views_of(&[(2000, 100), (2100, 100), (5000, 100)], &[(7000, 500, 2000)], views);
+        assert_eq!(of, [(2, 0, 3), (1, 2, 9), (0, 0, UNKNOWN)]);
     }
 
     #[test]

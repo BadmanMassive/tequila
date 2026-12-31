@@ -1319,7 +1319,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.frame_cap != config::FRAME_CAP_OFF {
         child.env("LARP_FRAME_CAP", &launch.frame_cap);
     }
-    child.envs(launch.journal.variables());
+    launch.journal.sets(&mut child, &debug);
     if launch.display != DEFAULT {
         child.env("LARP_DISPLAY", &launch.display);
     }
@@ -4569,6 +4569,9 @@ mod tests {
             assert!(is_managed_larp_env(key), "{key} is set by prepare_command but not managed");
         }
     }
+
+    #[path = "journal_tests.rs"]
+    mod of_the_journal;
 
     #[test]
     fn a_profile_from_0_7_2_leaves_the_controllers_on() {

@@ -23,12 +23,15 @@ pub(super) fn bursts(journal: &Journal) -> Vec<Burst> {
     rows.iter().filter_map(|r| Some(Burst { from: r.time.saturating_sub(r.is[2]? as u64), to: r.time, mark: r.is[0]?, frames: r.is[1]?.max(1.0) })).collect()
 }
 
-/// When the journal itself was in the way on purpose: in a burst, and in the lab behind it (whose last frames the card ends a little later).
+/// When the journal itself was in the way on purpose: in a burst, and in the lab behind it (whose last frames the card ends a little later). And all that
+/// follows a mark until it is done, for on level 5 that is more than the two.
 pub(super) fn disturbed(journal: &Journal) -> Vec<(u64, u64)> {
     const LATER: u64 = 500_000_000;
     let lab = journal.rows("Lab", ["lasted"]);
     let lab = lab.iter().filter_map(|r| Some((r.time.saturating_sub(r.is[0]? as u64), r.time + LATER)));
-    bursts(journal).iter().map(|b| (b.from, b.to)).chain(lab).collect()
+    let done = journal.rows("MarkDone", ["lasted"]);
+    let done = done.iter().filter_map(|r| Some((r.time.saturating_sub(r.is[0]? as u64), r.time)));
+    bursts(journal).iter().map(|b| (b.from, b.to)).chain(lab).chain(done).collect()
 }
 
 /// The names behind numbers of a sort: `drawn by`, `drawn into` or `pass`.

@@ -127,6 +127,8 @@ pub mod pictures;
 mod present;
 mod listing;
 pub(crate) mod lives;
+#[path = "../journal/taps/lists.rs"]
+pub(crate) mod lists;
 mod looks;
 mod screen;
 pub(crate) mod sharpen;

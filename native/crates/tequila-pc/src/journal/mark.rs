@@ -5,8 +5,8 @@
 //! Taking the picture holds one frame up (`render::screen` waits until the card is through, to copy it): the summary puts that frame down to the mark.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{LazyLock, OnceLock};
-use std::time::Instant;
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use tequila_journal::{kinds, note, wants};
 
@@ -58,18 +58,66 @@ pub(crate) fn pressed() {
     let mark = MARKS.fetch_add(1, Relaxed) + 1;
     // (The record first: should the picture go wrong, the file has the moment.)
     note!(Mark { mark, pictured: 1 });
-    super::burst::asked(mark);
+    super::kept::pressed(mark, journal);
     pictures::keep(&picture(journal, mark), frames::so_far() + 1, false);
-    crate::panels::brief(&format!("Marked ({mark})"));
+    // (What follows a mark takes the card for itself: a second one meanwhile has its picture and the seconds before it, and no more.)
+    if super::stages::busy() {
+        crate::panels::brief(&format!("Marked ({mark}), but the one before is not done"));
+    } else {
+        super::burst::asked(mark);
+        crate::panels::brief(&format!("Marked ({mark})"));
+    }
 }
 
-/// In the lab two frames behind a mark are written down whole, with all pictures they are made of ([`crate::render::contact_sheet`]): what differs between
-/// the two, while the camera stands still, flickers.
+/// The journal's file, if there is one.
+pub(super) fn journal() -> Option<&'static Path> {
+    JOURNAL.get().map(|(journal, _)| &**journal)
+}
+
+/// So many whole frames are written down after a mark, if nothing is said, and the most.
+const FRAMES: usize = 30;
+const MOST: usize = 300;
+
+/// How many, by what `TEQUILA_JOURNAL_FRAMES` says: no fewer than the two with their pictures.
+fn whole(said: Option<&str>) -> usize {
+    said.and_then(|said| said.trim().parse().ok()).unwrap_or(FRAMES).clamp(2, MOST)
+}
+
+/// In the lab frames behind a mark are written down whole: two with all pictures they are made of ([`crate::render::contact_sheet`]), for what differs between
+/// the two, while the camera stands still, flickers; and then one after the other as lists alone.
 pub(super) fn sheets(mark: u64) {
-    let Some((journal, _)) = JOURNAL.get() else { return };
+    let Some(journal) = journal() else { return };
     for which in ["a", "b"] {
-        crate::render::contact_sheet(&journal.with_extension(format!("mark-{mark}{which}")));
+        sheet(journal.with_extension(format!("mark-{mark}{which}")));
     }
+    for n in 3..=whole(std::env::var("TEQUILA_JOURNAL_FRAMES").ok().as_deref()) {
+        crate::render::lists::ask(&journal.with_extension(format!("mark-{mark}f{n:03}")));
+    }
+}
+
+/// The sheets that are asked for: the last file each is to have, and since when. (One that fails never has it: after a minute nobody waits any more.)
+static SHEETS: Mutex<Vec<(PathBuf, Instant)>> = Mutex::new(Vec::new());
+const LONGEST: Duration = Duration::from_secs(60);
+
+fn sheet(path: PathBuf) {
+    crate::render::contact_sheet(&path);
+    let mut last = path.file_name().unwrap_or_default().to_owned();
+    last.push("-targets.txt");
+    SHEETS.lock().unwrap_or_else(PoisonError::into_inner).push((path.with_file_name(last), Instant::now()));
+}
+
+/// Whether sheets or lists are still on their way to their files.
+pub(super) fn sheets_open() -> bool {
+    let mut sheets = SHEETS.lock().unwrap_or_else(PoisonError::into_inner);
+    sheets.retain(|(last, since)| since.elapsed() < LONGEST && !last.exists());
+    !sheets.is_empty() || crate::render::lists::open() != 0
+}
+
+/// The same for a frame without the memory of a buffer ([`super::take`]), and a picture of the window.
+pub(super) fn without(mark: u64) {
+    let Some(journal) = journal() else { return };
+    sheet(journal.with_extension(format!("mark-{mark}c")));
+    pictures::keep(&journal.with_extension(format!("mark-{mark}c.png")), frames::so_far() + 1, false);
 }
 
 fn picture(journal: &Path, mark: u64) -> PathBuf {
@@ -84,6 +132,11 @@ mod tests {
     fn the_key_is_insert_or_one_of_the_row_above() {
         assert_eq!([None, Some(" "), Some("Insert"), Some("f2"), Some("F12")].map(key), [Some(0x2D), Some(0x2D), Some(0x2D), Some(0x71), Some(0x7B)]);
         assert_eq!([Some("none"), Some("f13"), Some("f0"), Some("x")].map(key), [None; 4]);
+    }
+
+    #[test]
+    fn two_frames_are_written_down_at_least() {
+        assert_eq!([None, Some("60"), Some("0"), Some("100000"), Some("many")].map(whole), [30, 60, 2, 300, 30]);
     }
 
     #[test]

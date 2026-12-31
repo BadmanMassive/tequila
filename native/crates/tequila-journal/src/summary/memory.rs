@@ -90,7 +90,7 @@ fn shape(r: &Row<10>) -> Option<String> {
     Some(name)
 }
 
-fn time(ns: f64) -> String {
+pub(super) fn time(ns: f64) -> String {
     if ns < 90e9 { format!("{:.0} s", ns / 1e9) } else { format!("{:.1} min", ns / 60e9) }
 }
 
@@ -262,7 +262,7 @@ impl Summary<'_> {
             }
         }
         self.grew(since, end, &all, &last);
-        self.missing.push("memory: uses of a texture that a program takes by a number out of the game's data, uses of a buffer by an address out of that data, and when a structure for rays or a file's texture was last used".into());
+        self.missing.push("memory: uses of a texture that a program takes by a number out of the game's data, uses of a buffer by the number of a view out of that data (each large one says whether there are such views), and when a structure for rays or a file's texture was last used".into());
     }
 
     /// What is there at the end and was not a minute after the world came, shape by shape: a texture that only took another's place is no growth.
@@ -328,7 +328,7 @@ impl Summary<'_> {
             return;
         }
         self.title("Geometry and other buffers (no byte counted twice)");
-        says!(self, "Unused is what nobody heard a use of, in one watched frame a second. A program that takes an address out of the game's data is not heard.");
+        says!(self, "Unused is what nobody heard a use of, in one watched frame a second. A program that takes the number of a view out of the game's data is not heard.");
         for what in 0..64 {
             let own: Vec<_> = kinds.iter().filter(|r| within(r.time) && r.is[0] == Some(f64::from(what))).copied().collect();
             let (Some(first), Some(last)) = (own.iter().find(|r| r.time >= since + MINUTE).or(own.first()), own.last()) else { continue };
@@ -391,6 +391,7 @@ impl Summary<'_> {
         // (One look at all of them is over within a second: who is not in the last one is gone.)
         let mut large: Vec<_> = large.into_values().filter(|r| r.time + 1_000_000_000 >= newest).collect();
         large.sort_by(|a, b| b.is[1].partial_cmp(&a.is[1]).unwrap_or(std::cmp::Ordering::Equal).then(a.is[0].partial_cmp(&b.is[0]).unwrap_or(std::cmp::Ordering::Equal)));
+        let (makers, changes, numbered) = (self.askers(), self.rewritten(), self.numbered());
         if !large.is_empty() {
             says!(self, "Each of 4 MiB and more at the end: MiB, what it is for, how much of it was ever used and for what, its age, for how long unused:");
         }
@@ -402,6 +403,11 @@ impl Summary<'_> {
             let program = if program == 0 { String::new() } else { format!("; program {program:016x}") };
             let alone = if is[4] > 0.0 { ", the card's alone" } else { "" };
             says!(self, "  {:5.0}  {}{alone} (bits {:#x}): {:.0} % used: {uses}; there {}, unused {}{program}", is[1] / MIB, self.name("group", is[2]), is[3] as u64, is[8], time(is[6]), time(is[7]));
+            let at = is[0] as u64;
+            let numbered = numbered.get(&at).filter(|_| is[5] == 0.0);
+            for line in [makers.get(&at), changes.get(&at), numbered].into_iter().flatten() {
+                says!(self, "           {line}");
+            }
         }
         if rays.iter().any(|r| within(r.time)) {
             let of = |at: usize| usual(&rays, at, since) / MIB;

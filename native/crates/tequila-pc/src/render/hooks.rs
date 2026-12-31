@@ -1109,12 +1109,13 @@ extern "system" fn frame_ends() -> u64 {
         // SAFETY: the engine's thread at the end of its frame, with the context it goes on to use itself.
         with(ctx, false, "the frame's end", |r| unsafe {
             r.rows_in_place();
-            if super::listing::on() {
+            if super::listing::on() && !super::lists::ours() {
                 super::listing::lay("-buffers.txt".into(), s.r.buffers.all().into_bytes());
                 if labels::on() {
                     super::listing::lay("-labels.txt".into(), labels::text(s.base).into_bytes());
                 }
             }
+            crate::journal::frame_records(r);
             s.sheets.lock().unwrap_or_else(|e| e.into_inner()).frame(r);
         });
         s.r.frame();

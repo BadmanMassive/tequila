@@ -3,13 +3,16 @@
 //! `tequila-journal <file.tqj> compare <other.tqj>` sets the numbers of two side by side.
 //! `tequila-journal <file.tqj> mark <number> [<seconds>]` tells of the 30 or so many seconds before a moment that was marked with the key, in words and as a timeline.
 //! `tequila-journal <file.tqj> pictures <number>` makes PNG files of the frames the lab wrote down whole behind a mark, and says what differs between the two.
+//! `tequila-journal <file.tqj> who <mark> [<address>]` says which programs had a buffer bound in the burst of a mark: that one, or each of the largest.
+//! `tequila-journal <file.tqj> before <mark>` tells of the seconds before a mark, draw by draw as they were kept, and `tequila-journal <file.raw> table` makes a
+//! table for a spreadsheet of any raw file.
 //! A `programs.txt` beside the file names the programs of journals that have only their numbers: a line each, the number first and the name last.
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::ExitCode;
 
 use tequila_journal::file::Journal;
-use tequila_journal::{compare, csv, pictures, summary, trace};
+use tequila_journal::{compare, csv, pictures, raw, summary, trace};
 
 fn main() -> ExitCode {
     let all: Vec<String> = std::env::args().skip(1).collect();
@@ -22,9 +25,13 @@ fn main() -> ExitCode {
         [file, "mark", n, seconds] => read(file).and_then(|journal| mark(Path::new(file), &journal, n, seconds)),
         [first, "compare", second] => both(first, second),
         [file, "pictures", n] => frames(Path::new(file), n),
+        [file, "who", n] => who(file, n, None),
+        [file, "who", n, at] => who(file, n, Some(at)),
+        [file, "before", n] => number(n).and_then(|n| said(Path::new(file), &format!("mark-{n}.before.txt"), raw::before(&read(file)?, Path::new(file), n)?)),
+        [file, "table"] => table(Path::new(file)),
         [file, "at", n] => point(file, n, "50", "50"),
         [file, "at", n, x, y] => point(file, n, x, y),
-        _ => Err("tequila-journal <file.tqj> [csv | trace [<from> <to>] | compare <other.tqj> | mark <number> [<seconds before>] | pictures <number> | at <number of a mark> [<% from the left> <% from the top>]]".into()),
+        _ => Err("tequila-journal <file.tqj> [csv | trace [<from> <to>] | compare <other.tqj> | mark <number> [<seconds before>] | pictures <number> | who <mark> [<address>] | before <mark> | at <number of a mark> [<% from the left> <% from the top>]]".into()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -56,6 +63,33 @@ fn mark(file: &Path, journal: &Journal, said: &str, before: &str) -> Result<(), 
     Ok(())
 }
 
+fn number(said: &str) -> Result<u64, String> {
+    said.parse().map_err(|_| format!("{said}: no number of a mark"))
+}
+
+/// A text goes to the screen and beside the journal, as the summary is written.
+fn said(file: &Path, end: &str, text: String) -> Result<(), String> {
+    print!("{text}");
+    let to = file.with_extension(end);
+    std::fs::write(&to, format!("\u{feff}{}", text.replace('\n', "\r\n"))).map_err(|e| format!("{}: {e}", to.display()))
+}
+
+fn who(file: &str, n: &str, at: Option<&str>) -> Result<(), String> {
+    let address = |said: &str| u64::from_str_radix(said.trim_start_matches("0x"), 16).map_err(|_| format!("{said}: no address (0x and hexadecimal digits)"));
+    let (n, at) = (number(n)?, at.map(address).transpose()?);
+    let end = at.map_or_else(|| format!("mark-{n}.who.txt"), |at| format!("mark-{n}.who-{at:x}.txt"));
+    said(Path::new(file), &end, raw::who(&read(file)?, Path::new(file), n, at)?)
+}
+
+fn table(file: &Path) -> Result<(), String> {
+    let to = file.with_extension("csv");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&to).map_err(|e| format!("{}: {e}", to.display()))?);
+    let rows = raw::table(file, &mut out)?;
+    std::io::Write::flush(&mut out).map_err(|e| e.to_string())?;
+    println!("{} ({rows} rows)", to.display());
+    Ok(())
+}
+
 /// What stands at a point of a mark's picture; in its middle, if nobody says where.
 fn point(file: &str, n: &str, x: &str, y: &str) -> Result<(), String> {
     let number = |said: &str| said.parse::<f64>().ok().filter(|n| (0.0..=100.0).contains(n)).ok_or_else(|| format!("{said}: no number from 0 to 100"));
@@ -66,14 +100,20 @@ fn point(file: &str, n: &str, x: &str, y: &str) -> Result<(), String> {
 
 fn frames(file: &Path, n: &str) -> Result<(), String> {
     let sheet = |which: &str| file.with_extension(format!("mark-{n}{which}"));
-    let (first, second) = (sheet("a"), sheet("b"));
-    let there = second.with_file_name(format!("{}-targets.txt", second.file_name().unwrap_or_default().to_string_lossy())).exists();
+    let (first, second, without) = (sheet("a"), sheet("b"), sheet("c"));
+    let there = |of: &Path| of.with_file_name(format!("{}-targets.txt", of.file_name().unwrap_or_default().to_string_lossy())).exists();
     // (The journal knows what the game calls its programs, if a burst or the lab met them.)
     let names: HashMap<String, String> = read(&file.to_string_lossy()).map(|journal| {
         let own = journal.later.iter().filter(|(_, what, _)| what.starts_with("drawn by "));
         own.map(|(_, _, said)| (pictures::programs(said.split(' ')), summary::short(said))).collect()
     })?;
-    let text = pictures::tell(&first, there.then_some(&*second), &|programs| names.get(programs).cloned())?;
+    let name = |programs: &str| names.get(programs).cloned();
+    let mut text = pictures::tell(&first, there(&second).then_some(&*second), &name)?;
+    // (Frames a and b say how much differs anyway: what differs far more between b and c is what the buffer was for.)
+    if there(&second) && there(&without) {
+        text.push_str("\nThe same frame against one in which a buffer had no memory (the journal says which: \"taken away\").\n");
+        text.push_str(&pictures::tell(&second, Some(&without), &name)?);
+    }
     print!("{text}");
     let to = file.with_extension(format!("mark-{n}.pictures.txt"));
     std::fs::write(&to, format!("\u{feff}{}", text.replace('\n', "\r\n"))).map_err(|e| format!("{}: {e}", to.display()))

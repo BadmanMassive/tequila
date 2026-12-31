@@ -16,6 +16,17 @@ impl Views {
         all
     }
 
+    /// All views of bytes the engine keeps by number, for the journal: the number, the card's address, how many bytes, and whether it can write.
+    pub(crate) fn of_bytes_by_number(&self, mut each: impl FnMut(u32, u64, u64, bool)) {
+        for slot in 0..TITLE {
+            if self.texture_in(slot) == 0
+                && let (va, len @ 1.., write) = self.bytes_in(slot)
+            {
+                each(slot, va, len, write);
+            }
+        }
+    }
+
     /// For the journal, in a frame that is watched ([`super::lives`]): a program of this list sees what the slot shows.
     #[cold]
     fn seen(&self, slot: u32, unordered: bool) {

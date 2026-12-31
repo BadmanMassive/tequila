@@ -14,8 +14,15 @@ pub const EVERY: [&str; 4] = ["frame", "10", "1s", "5s"];
 /// What it can be about. (What every journal has is not asked for.)
 pub const AREAS: [&str; 8] = ["picture", "vram", "card", "processor", "ram", "ssd", "shaders", "world"];
 
+/// The seconds of draws kept in RAM, which a press of Insert saves too (0: none).
+pub const BEFORE: [u32; 4] = [0, 5, 10, 20];
+/// The whole frames written down after a press of Insert in the Lab.
+pub const FRAMES: [u32; 4] = [2, 10, 30, 60];
+
 /// What the variables are called: the launcher sets them itself, and not at all while there is to be no journal.
 pub const VARIABLES: [&str; 3] = ["TEQUILA_JOURNAL", "TEQUILA_JOURNAL_EVERY", "TEQUILA_JOURNAL_AREAS"];
+/// Those for a press of Insert, set only at the levels that have it. They yield to the Debug tab, where any number can be given.
+pub const AT_A_PRESS: [&str; 3] = ["TEQUILA_JOURNAL_BEFORE", "TEQUILA_JOURNAL_FRAMES", "TEQUILA_JOURNAL_TAKE"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -24,11 +31,15 @@ pub struct Journal {
     pub every: String,
     /// The areas switched off, so that a new one is on.
     pub without: Vec<String>,
+    pub before: u32,
+    pub frames: u32,
+    /// Whether the largest buffer nobody was seen to use loses its memory for a moment after a press.
+    pub take: bool,
 }
 
 impl Default for Journal {
     fn default() -> Self {
-        Journal { level: 0, every: "1s".into(), without: Vec::new() }
+        Journal { level: 0, every: "1s".into(), without: Vec::new(), before: 10, frames: 30, take: false }
     }
 }
 
@@ -40,6 +51,12 @@ impl Journal {
         }
         if !EVERY.contains(&self.every.as_str()) {
             self.every = Journal::default().every;
+        }
+        if !BEFORE.contains(&self.before) {
+            self.before = Journal::default().before;
+        }
+        if !FRAMES.contains(&self.frames) {
+            self.frames = Journal::default().frames;
         }
         self.without.retain(|area| AREAS.contains(&area.as_str()));
         self.without.sort_unstable();
@@ -57,6 +74,24 @@ impl Journal {
         // (With none of them there still is what every journal has.)
         let areas = if areas.is_empty() { "always".into() } else { areas.join(",") };
         VARIABLES.into_iter().zip([known.level.to_string(), known.every, areas]).collect()
+    }
+
+    /// Gives the game its variables. (Those for a press of Insert only where the Debug tab says nothing else.)
+    pub fn sets(&self, child: &mut std::process::Command, debug: &[(String, String)]) {
+        child.envs(self.variables());
+        child.envs(self.at_a_press().into_iter().filter(|(name, _)| crate::debug_vars::given(debug, name).is_none()));
+    }
+
+    /// The game's variables for a press of Insert.
+    fn at_a_press(&self) -> Vec<(&'static str, String)> {
+        let mut known = self.clone();
+        known.tidy();
+        let values = [
+            (known.level >= 4).then(|| known.before.to_string()),
+            (known.level == 5).then(|| known.frames.to_string()),
+            (known.level == 5 && known.take).then(|| "1".into()),
+        ];
+        AT_A_PRESS.into_iter().zip(values).filter_map(|(name, value)| Some((name, value?))).collect()
     }
 }
 
@@ -138,10 +173,27 @@ mod tests {
     }
 
     #[test]
+    fn a_press_has_its_variables_only_at_the_levels_that_use_them() {
+        // (As a file from before there were these choices.)
+        let mut journal: Journal = serde_json::from_str(r#"{"level":3,"every":"5s","without":["ssd"]}"#).unwrap();
+        assert_eq!((journal.before, journal.frames, journal.take), (10, 30, false));
+        journal.take = true;
+        assert_eq!(journal.at_a_press(), []);
+        journal.level = 4;
+        assert_eq!(journal.at_a_press(), [("TEQUILA_JOURNAL_BEFORE", "10".into())]);
+        journal.level = 5;
+        journal.before = 0;
+        assert_eq!(journal.at_a_press(), [("TEQUILA_JOURNAL_BEFORE", "0".into()), ("TEQUILA_JOURNAL_FRAMES", "30".into()), ("TEQUILA_JOURNAL_TAKE", "1".into())]);
+        journal.take = false;
+        assert_eq!(journal.at_a_press().len(), 2);
+        assert_eq!(serde_json::from_value::<Journal>(serde_json::to_value(&journal).unwrap()).unwrap(), journal);
+    }
+
+    #[test]
     fn what_another_version_wrote_is_brought_to_what_there_is() {
-        let mut journal = Journal { level: 200, every: "hour".into(), without: ["vram", "sound", "vram"].map(String::from).to_vec() };
+        let mut journal = Journal { level: 200, every: "hour".into(), without: ["vram", "sound", "vram"].map(String::from).to_vec(), before: 7, frames: 1000, take: true };
         journal.tidy();
-        assert_eq!(journal, Journal { level: *LEVELS.last().unwrap(), every: "1s".into(), without: vec!["vram".into()] });
+        assert_eq!(journal, Journal { level: *LEVELS.last().unwrap(), every: "1s".into(), without: vec!["vram".into()], before: 10, frames: 30, take: true });
     }
 
     /// The engine's own list, and what the page shows.
@@ -158,5 +210,6 @@ mod tests {
         for level in LEVELS {
             assert!(page.contains(&format!("[{level}, ")), "{level}");
         }
+        assert!(page.contains(&format!("const BEFORE = {BEFORE:?}")) && page.contains(&format!("const FRAMES = {FRAMES:?}")));
     }
 }

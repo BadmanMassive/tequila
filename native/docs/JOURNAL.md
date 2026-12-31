@@ -62,6 +62,10 @@ TEQUILA_JOURNAL=3                   level
 TEQUILA_JOURNAL_EVERY=1s            frame, 10 (frames), 1s, 5s: how often numbers such as "memory in use" are written
 TEQUILA_JOURNAL_AREAS=vram,picture  picture, vram, card, processor, ram, ssd, shaders, world, or all
 TEQUILA_JOURNAL_KEY=insert          the key that marks a moment: insert, f1 to f12, or none (this one the Debug tab takes)
+TEQUILA_JOURNAL_BEFORE=10           levels 4 and 5: so many seconds of draws are kept in memory for a mark that may come (0: none, 60 at the most)
+TEQUILA_JOURNAL_FRAMES=30           level 5: so many whole frames are written down after a mark (2 to 300), the first two with pictures
+TEQUILA_JOURNAL_BUFFER=0x2e9220000  level 5: this buffer is watched draw by draw, not the one the journal would choose
+TEQUILA_JOURNAL_TAKE=1              level 5: the largest unused buffer loses its memory for some frames. Can break the picture or the game
 ```
 
 Things that *happen* (made, gone, long frame, pop) are written whatever "how often" says.
@@ -87,6 +91,9 @@ cargo run --locked -p tequila-journal -- <file.tqj> trace 18:31:40 18:31:50    o
 cargo run --locked -p tequila-journal -- <a.tqj> compare <b.tqj>    the numbers of two side by side: <a>.compare.txt
 cargo run --locked -p tequila-journal -- <file.tqj> at 1       what stood in the middle of the picture of mark 1, or `at 1 20 60` for another point
 cargo run --locked -p tequila-journal -- <file.tqj> pictures 1 level 5: what changed between the two whole frames of mark 1
+cargo run --locked -p tequila-journal -- <file.tqj> who 1      which programs had each of the largest buffers bound in the burst of mark 1; `who 1 0x2e9220000` for one
+cargo run --locked -p tequila-journal -- <file.tqj> before 1   the seconds before mark 1, from the draws kept in memory
+cargo run --locked -p tequila-journal -- <file.raw> table      any raw file as a table: <file>.csv
 cargo run --locked -p tequila-journal -- <file.tqj> mark 1     what led up to mark 1: 30 s before it and 2 after, or `mark 1 60` for 60 s before
 ```
 
@@ -101,6 +108,10 @@ Which of them is on the wall in the picture nobody can say yet; which thing stan
 dearest programs by name). `mark 1 5` puts each draw into the timeline, on the thread that recorded it, and above it when the card was at which part. Writing it all down slows the game, so
 the reader leaves that second out of the frame rate and puts its long frames down to it.
 
+**Raw files** lie beside the journal for each mark at level 4: `.mark-1.before.raw` (each draw of the seconds before the key), `.mark-1.burst.raw` (each draw of the burst) and `.mark-1.bound.raw`
+(all that each of these had bound: buffers by their address, textures by their number). They describe themselves: `TQRAW1`, a line with the columns and their bytes, then the rows. Nothing is
+summed up in them, so a question nobody thought of can still be put to them. `who`, `before` and `table` read them.
+
 **Everything around the camera** is written down with a burst: each thing the engine chose a mesh for, in the picture and in each shadow map, also if it never changes (`Near`), and what the
 scene of the rays did with it (`NearRays`). Trees and plants have a list of their own (`NearTree`): in which detail in the picture, in which in the sun's shadow. A tree stands there with its foot: point at that, not at its crown.
 The summary names what is large in the picture and in no shadow map or not in the reflections. Grass is not in it.
@@ -108,12 +119,17 @@ The summary names what is large in the picture and in no shadow map or not in th
 **"What is that there?"** `at 1` says what stood in the middle of the picture of mark 1, `at 1 20 60` what stood 20 % from its left and 60 % from its top: the smallest thing first, with its
 model, its mesh and how often it changed. So point the camera at the thing and press the key. Each thing is taken for a ball as large as its box, so a few that stand near are named too.
 
-**Level 5, the lab,** disturbs the game: never use it for speed or memory. After each mark it does three things more:
+**Level 5, the lab,** disturbs the game: never use it for speed or memory. After each mark it does these things more, one after the other, and then the screen says "Mark 1: done":
 
 - Three frames in which the card is timed at every single draw (`Lab`, `DrawAlone`). Draws that overlapped on the card before wait for each other then: go by the order and the shares, not by the sum.
+- One buffer is copied in eight places before and after each draw of a frame (`Watched`, `WroteThere`): who writes it, also if the program finds it by a number out of the game's data. A change seen in two lists the card worked at together is one change, and the summary says so. It is the largest nobody
+  was heard to use whose bytes change, else the largest nobody was heard to use, else none.
 - Two frames in a row are written whole, as files beside the journal (`<file>.mark-1a*`, `1b*`): the list of what was done, and the pictures it drew into, the smallest first, up to 384 MiB a frame
-  (`TEQUILA_JOURNAL_WHOLE`, in MiB). **A mark takes up to a gigabyte of the disk.** They are taken 150 frames after the key, about 15 seconds at 20 frames a second.
-- `pictures 1` holds those two frames against each other: how much of each picture changed, and which step wrote it last. Stand still for it, for about 20 seconds after the key. What changes then flickers, and the first
+  (`TEQUILA_JOURNAL_WHOLE`, in MiB). **A mark takes up to 1.5 gigabytes of the disk.**
+- The frames after these are written as lists alone (`<file>.mark-1f003-list.txt` and so on, about 7 MB each).
+- With `TEQUILA_JOURNAL_TAKE=1` the largest buffer nobody was heard to use, and whose bytes did not change, loses its memory for some frames (`TakenAway`): one of them is written whole as `1c`, and
+  `pictures 1` holds it against `1b`. If nothing differs more there than between `1a` and `1b`, the picture did not need it at that place and moment.
+- `pictures 1` holds those two frames against each other: how much of each picture changed, and which step wrote it last. Stand still for it, until the screen says "done". What changes then flickers, and the first
   picture in the order of the frame that does is where it begins.
 
 **The game's own names:** every program for the card has one in its container (part `PSV0`, plain text): `CS_BatchCullMeshlets_445ed429` is the function and a sum of the file it came from.
@@ -152,6 +168,10 @@ and whether that gets saved is not known.)
 | When does something come into the reflections or leave them? | `MirrorChange` | Level 3. One row each, with the reason and the size on the screen |
 | What is in the picture and has no shadow, or no reflection? | `Near`, `NearRays`, `NearTree`, `Eye` | Level 4, after a mark. `Eye` is the camera, so each thing's place in the picture can be worked out |
 | Which draw costs the most? | `DrawAlone`, `Lab` | Level 5, after a mark |
+| Who asked for this buffer or texture? | `BufferMade`, `BufferGone`, `TextureMade`, `TextureIs` | Level 3. `by` is the number of a fact `made by <n>`: the way there through the game's program, the nearest place first. Join textures to `Target` by `TextureIs` |
+| Does anybody write a buffer that counts as unused? | `BytesChange` | Level 3. Buffers of 4 MiB and more nobody was heard to use for a minute are read whole every few seconds. Who only reads one leaves no trace |
+| Can a program get at a buffer without being heard? | `ByNumber` | Level 3, each buffer of 4 MiB and more: the engine's views of it by number. None: no program gets there that way |
+| Who uses this buffer? | `who 1 0x<address>` (raw files), `Watched`, `WroteThere` | Level 4 for what is bound, level 5 for who writes it |
 | How long did it take to load after a teleport? | `Place`, `Textures`, `Reads`, `LongFrame` | The summary has a line for each leap: what was missing there, when nine tenths of it had come, what was read |
 | What do the reflections lack? | `InReflections`, `NotReflected`, `ReflectionTest`, `ReflectedFrom` | Level 3, only with ray tracing. If all are "never asked about", the journal does not recognise the things there: believe nothing. `ReflectedFrom` has the same by distance, with the engine's own marks of the things as bits: one that all in them have and none of the others is likely what decides |
 | Why is there no person (or no car) in the file? | `ThingAsked` | Level 3. How often each type of thing was asked for its mesh, by part of the picture. Rows with `followed` 0 only: they are drawn in a part the journal does not count as the picture. None of type 3: they come another way. `no_mesh`: so often the answer was not to draw it |
@@ -276,7 +296,7 @@ First step: record whether the first write covers all of it.
 what a frame uses, E what it leaves alone for over a minute. It is a ceiling, most of it depends on G's larger plan, and a full gigabyte is the top end, not the usual case.
 
 **I. Six large buffers nobody was heard to use:** 64, 24, 24, 4.5, 4.3 and 4 MiB, 125 together, there since loading. [measured, one drive]
-Perhaps work space the console needs and Tequila does itself. [guess] First step: who makes them? A use by an address out of the game's own data is not heard.
+Perhaps work space the console needs and Tequila does itself. [guess] First step: who makes them? A use by the number of a view out of the game's own data is not heard; `ByNumber` says whether there are such views.
 
 **J. Not a leak: geometry.** The buffers add up to about 1,800 MiB, and nothing grew for good: vertices about 700 MiB, written by programs 806, read by programs 265. [measured] Do not search here first.
 
@@ -332,8 +352,9 @@ sources each belongs to. **What the draws with colours are made of is not told b
 
 ## 4. Traps somebody has already fallen into
 
-- **"Unused" means "nobody heard of a use".** Not heard: a texture that a program takes by a number out of the game's data, and a buffer by an address out of that data. Views that stay are only
-  heard in watched frames, one a second.
+- **"Unused" means "nobody heard of a use".** Not heard: a texture that a program takes by a number out of the game's data, and a buffer by the number of a view out of that data (skinning writes one of its outputs so). `ByNumber` says of each large buffer whether there are such views at all. Views that stay are only
+  heard in watched frames, one a second. **Files made before 31 Dec 2026, evening, call more buffers unused than are:** what a program got through a view that stays, in a table made for one draw, was not heard then.
+  A buffer of 24 MiB that counted as never used was named 322 times in one frame's list. [measured]
 - **One frame a second is watched closely.** What happens in between can be missed, so counts of mistakes are the least there were.
 - **A drive is not a benchmark.** Frame rates of two drives cannot be compared. The one that was over the memory limit the longest was also one of the fastest.
 - **Nearly every line about a long frame has the word "unexplained".** Read the number behind it.
@@ -364,7 +385,7 @@ If a question cannot be answered, extend the journal rather than guess. The part
 1. An entry in `kinds.rs`: a number never used before, name, area, level, what it is in plain words, and up to 12 fields with units.
 
    ```rust
-   162 DoorOpened World 3 "A door that was opened, and how long that took" { door: Number, took: Time }
+   173 DoorOpened World 3 "A door that was opened, and how long that took" { door: Number, took: Time }
    ```
 
 2. One line where it happens. If nobody asked for that kind, nothing in it is worked out.
@@ -373,7 +394,7 @@ If a question cannot be answered, extend the journal rather than guess. The part
    note!(DoorOpened { door, took });
    ```
 
-File, reader and CSV know it by themselves. (`DoorOpened` is an example, it does not exist. 162 is the next free number at the time of writing.) For something that is asked for now and then rather than when it happens, put it into `sample()`
+File, reader and CSV know it by themselves. (`DoorOpened` is an example, it does not exist. 173 is the next free number at the time of writing.) For something that is asked for now and then rather than when it happens, put it into `sample()`
 of the area's probe, which runs on the journal's own thread. A paragraph in the summary goes into `summary.rs` or `summary/`, with a test on made-up records.
 
 **Rules that keep it trustworthy**
@@ -394,7 +415,7 @@ of the area's probe, which runs on the journal's own thread. A paragraph in the 
 | Does something regular cause them? | Time since the last one, and what ran just before: saves, cache files being written, other programs | Watches |
 | Is the first write a whole one? (G) | Size of the target against the area drawn, cleared or computed | Watches; programs that compute are the hard part |
 | Is a texture read by a number out of the game's data? (E, G) | Fill a texture that "could go" with a loud colour in place of freeing it: a mistake is then seen on the screen | **Disturbs: level 5** |
-| Is a buffer used by address? (I) | Follow addresses in the data programs are given, or fill the buffer with a pattern and look for damage | The first watches, the second **disturbs** and can crash the game: level 5 |
+| Is a buffer read by address? (I) | Built (level 5): its memory taken away, and the pictures compared. No program in the pack reads by a raw address: `larp-pack` refuses those (`render.pack.missing.txt` says which) | **Disturbs** |
 | What is a program for that has no purpose in the list of parts? | The summary has its name. Add a word of it to `WORDS` in `summary/passes.rs` | Reader only: old files gain by it too |
 | Is a card of AMD's or Intel's too hot or short of power? | The same as `CardState`, from their libraries | Watches |
 | Is a pop real or hidden? | What the card's own visibility test said | Watches; needs research |

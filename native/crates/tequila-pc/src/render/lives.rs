@@ -334,6 +334,7 @@ pub(super) fn closed(list: u64) {
 /// List `list` goes to queue `queue` of the card, behind all that were said before it.
 #[inline]
 pub(super) fn ran(list: u64, queue: usize) {
+    super::lists::ran(list, queue);
     if watching() || WAITING.load(Relaxed) {
         let All { now, wait } = &mut *all();
         now.iter_mut().chain(wait.iter_mut().map(|w| &mut w.1)).for_each(|heard| heard.ran.push((list, queue)));
@@ -442,6 +443,10 @@ fn sum(heard: &Heard) -> Frame {
     Frame { number: heard.number, whole: heard.whole, lists: own.len() as u32, textures, bytes: Vec::new() }
 }
 
+/// Only one test at a time may watch.
+#[cfg(test)]
+pub(super) static WATCHER: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,6 +480,7 @@ mod tests {
 
     #[test]
     fn one_frame_is_watched_and_then_nobody_listens() {
+        let _alone = WATCHER.lock().unwrap_or_else(PoisonError::into_inner);
         assert!(!watching() && take().is_empty());
         back(40);
         assert!(!watching(), "nobody wants to know of those");

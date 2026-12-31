@@ -6,8 +6,8 @@ use std::time::Instant;
 use tequila_journal::{kinds::OwnWork, note, wants};
 
 /// For the file, in the order of [`Part`].
-pub(super) const PARTS: [&str; 7] =
-    ["objects' detail", "cars and people", "shadows", "trees", "textures the engine queues", "textures on their way", "draws and dispatches of a burst"];
+pub(super) const PARTS: [&str; 9] =
+    ["objects' detail", "cars and people", "shadows", "trees", "textures the engine queues", "textures on their way", "draws and dispatches of a burst", "draws kept for a mark that may come", "who asks for memory"];
 
 #[derive(Clone, Copy)]
 pub(super) enum Part {
@@ -18,6 +18,8 @@ pub(super) enum Part {
     Queue,
     Ways,
     Burst,
+    Before,
+    Births,
 }
 
 /// Time, how often, and the longest.
@@ -30,6 +32,24 @@ impl Inside {
     pub(super) fn of(part: Part) -> Inside {
         Inside(part, Instant::now())
     }
+}
+
+/// For what is done so often that looking at the clock each time would be most of it: one of so many calls is timed, and counts for all of them. What goes
+/// beyond [`RARE`] counts once: that is Windows giving the processor to another thread or a name being worked out, which the others did not have. (On 31 Dec
+/// one such call of 17 ms counted as a second of work.)
+pub(super) fn one_of(part: Part, times: u64, took: std::time::Duration) {
+    let took = took.as_nanos() as u64;
+    let [time, all, longest] = &SPENT[part as usize];
+    time.fetch_add(of_all(took, times), Relaxed);
+    all.fetch_add(times, Relaxed);
+    longest.fetch_max(took, Relaxed);
+}
+
+const RARE: u64 = 20_000;
+
+fn of_all(took: u64, times: u64) -> u64 {
+    let usual = took.min(RARE);
+    usual * times + (took - usual)
 }
 
 impl Drop for Inside {
@@ -59,6 +79,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_rare_long_call_does_not_count_for_all() {
+        assert_eq!((of_all(300, 64), of_all(17_000_000, 64)), (19_200, 17_000_000 + 63 * RARE));
+    }
+
+    #[test]
     fn work_is_counted_when_it_is_over() {
         let of = || SPENT[Part::Burst as usize].each_ref().map(|n| n.load(Relaxed));
         let before = of();
@@ -67,6 +92,6 @@ mod tests {
         assert_eq!(of()[1], before[1]);
         drop(inside);
         assert!(of()[0] >= before[0] + 2_000_000 && of()[1] > before[1] && of()[2] >= 2_000_000);
-        assert_eq!(Part::Burst as usize, PARTS.len() - 1);
+        assert_eq!(Part::Births as usize, PARTS.len() - 1);
     }
 }

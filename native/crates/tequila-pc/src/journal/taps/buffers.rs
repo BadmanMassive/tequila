@@ -11,6 +11,18 @@ impl Buffers {
     }
 }
 
+/// The engine made that buffer. (On its own thread, behind the function that asked for it.)
+#[inline]
+pub(super) fn made(object: usize, s: &Seen) {
+    crate::journal::buffer_made(object, s.address, s.len, s.what().into());
+}
+
+/// What the books had for an object is over.
+#[inline]
+pub(super) fn gone(object: usize, record: &Record) {
+    crate::journal::buffer_gone(object, record.len);
+}
+
 impl Seen {
     /// Its bind bits, from bit 16 on its flags.
     pub(super) fn what(&self) -> u32 {

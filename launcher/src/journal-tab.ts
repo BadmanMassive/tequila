@@ -1,6 +1,6 @@
 // Settings › Debug: the journal of a session, which the native engine writes (`native/crates/tequila-journal`).
 //
-// What is chosen here goes to the game as `TEQUILA_JOURNAL`, `_EVERY` and `_AREAS` (`src-tauri/src/journal.rs`, which has the same lists).
+// What is chosen here goes to the game as `TEQUILA_JOURNAL`, `_EVERY`, `_AREAS`, `_BEFORE`, `_FRAMES` and `_TAKE` (`src-tauri/src/journal.rs`, which has the same lists).
 
 import { invoke } from '@tauri-apps/api/core'
 import { icons, type LaunchOptions } from './controls'
@@ -27,7 +27,7 @@ const LEVELS: [number, string, string[]][] = [
   [5, 'Lab', [
     'Only for experiments: it slows the game down on purpose. As before, and after each press of Insert some frames in which every single draw has the graphics card for itself, to see what it costs.',
     'Good for flicker, noisy shadows, wrong reflections, and finding out which draw costs the most. For pop-in and stutter, choose Everything.',
-    'Stand still with the fault on the screen, press Insert and do not move for about 20 seconds: two whole frames are saved with their pictures. Each press takes up to 1 GB on the disk, and the game freezes for some seconds.',
+    'Stand still with the fault on the screen, press Insert and do not move until the screen says it is done: whole frames are saved, two of them with their pictures. Each press takes up to 1.5 GB on the disk, and the game freezes for some seconds.',
   ]],
 ]
 
@@ -48,6 +48,10 @@ const AREAS: [string, string][] = [
   ['shaders', 'Shaders'],
   ['world', 'World'],
 ]
+
+// What a press of Insert saves: the seconds before it (from Everything on), and the whole frames after it (Lab).
+const BEFORE = [0, 5, 10, 20]
+const FRAMES = [2, 10, 30, 60]
 
 export function createJournalTab(host: Host) {
   const button = (cls: string, what: string, value: string | number, on: boolean, label: string, off = false) =>
@@ -74,7 +78,7 @@ export function createJournalTab(host: Host) {
   }
 
   function rows(): string {
-    const { level, every, without } = host.launch().journal
+    const { level, every, without, before, frames, take } = host.launch().journal
     const native = host.native()
     const off = !native || level === 0
     const chosen = native ? (LEVELS.find(l => l[0] === level)?.[2] ?? []) : ['Only with the native engine.']
@@ -87,6 +91,23 @@ export function createJournalTab(host: Host) {
         `<div class="segmented" role="group" aria-label="Level">${LEVELS.map(([n, label]) => button('seg-btn', 'level', n, n === level, label, !native)).join('')}</div>`,
         !native,
       ),
+      native && level >= 4 ? row(
+        'before',
+        'Before the press',
+        ['Keeps the last seconds of every draw in RAM and saves them with a press of Insert. 10 seconds take roughly 90 to 180 MB of RAM.'],
+        `<div class="segmented" role="group" aria-label="Before the press">${BEFORE.map(n => button('seg-btn', 'before', n, n === before, n ? `${n} seconds` : 'Off')).join('')}</div>`,
+      ) : '',
+      native && level === 5 ? row(
+        'frames',
+        'Frames per press',
+        ['Each frame is a list of about 7 MB. Pictures are saved for two of them only.'],
+        `<div class="segmented" role="group" aria-label="Frames per press">${FRAMES.map(n => button('seg-btn', 'frames', n, n === frames, `${n}`)).join('')}</div>`,
+      ) + row(
+        'take',
+        'Take unused memory away',
+        ['After each press of Insert the largest buffer nobody was seen to use loses its memory for a moment, and the picture is compared. The picture can break or the game can crash: only for a test copy.'],
+        `<div class="segmented" role="group" aria-label="Take unused memory away">${[false, true].map(on => button('seg-btn', 'take', `${on}`, on === take, on ? 'On' : 'Off')).join('')}</div>`,
+      ) : '',
       row(
         'every',
         'How Often',
@@ -126,6 +147,8 @@ export function createJournalTab(host: Host) {
     const { journal } = host.launch()
     if (what === 'level') journal.level = Number(value)
     else if (what === 'every') journal.every = value
+    else if (what === 'before' || what === 'frames') journal[what] = Number(value)
+    else if (what === 'take') journal.take = value === 'true'
     else if (what === 'area') journal.without = journal.without.includes(value) ? journal.without.filter(area => area !== value) : [...journal.without, value]
     else return
     host.save('Session journal')

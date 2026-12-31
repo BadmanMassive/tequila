@@ -17,8 +17,8 @@ pub(super) const WORKS: [&str; 7] =
 /// So long, and no fewer frames than that.
 const LASTS: Duration = Duration::from_secs(1);
 const FRAMES: u64 = 5;
-/// So many frames after the mark it begins: the picture of the mark holds the first ones up.
-const AFTER: u32 = 4;
+/// So many frames after the mark it begins. (The picture of the mark holds the first ones up. What was before it is kept anyway, [`super::kept`].)
+const AFTER: u32 = 2;
 /// So many frames behind its last one the card may still be at its lists.
 const BEHIND: u32 = 5;
 
@@ -33,6 +33,7 @@ static NOW: Mutex<Option<(u64, Instant, u64)>> = Mutex::new(None);
 
 pub(super) fn asked(mark: u64) {
     if wants::<Drawn>() {
+        super::stages::begins(mark);
         UNTIL.store(AFTER, Relaxed);
         ASKED.store(mark, Relaxed);
     }
@@ -59,7 +60,8 @@ pub(super) fn frame() {
             note!(Burst { mark: *mark, frames: *frames, lasted: since.elapsed().as_nanos() as u64 });
             ON.store(false, Relaxed);
             CARD.store(BEHIND, Relaxed);
-            super::lab::follows(*mark);
+            super::kept::burst_over();
+            super::stages::burst_over(*mark);
             *now = None;
         }
         return;
@@ -68,7 +70,9 @@ pub(super) fn frame() {
         CARD.fetch_sub(1, Relaxed);
     }
     if ASKED.load(Relaxed) != 0 && UNTIL.fetch_sub(1, Relaxed) <= 1 {
-        *NOW.lock().unwrap_or_else(PoisonError::into_inner) = Some((ASKED.swap(0, Relaxed), Instant::now(), 0));
+        let mark = ASKED.swap(0, Relaxed);
+        super::kept::burst_begins(mark);
+        *NOW.lock().unwrap_or_else(PoisonError::into_inner) = Some((mark, Instant::now(), 0));
         CARD.store(u32::MAX, Relaxed);
         ON.store(true, Relaxed);
         super::near::begins();
@@ -80,13 +84,14 @@ pub(super) fn nobody_asks() {
     if card() {
         ON.store(false, Relaxed);
         CARD.store(0, Relaxed);
+        super::kept::burst_over();
     }
 }
 
 type Numbers = HashMap<(&'static str, u64), u64>;
 
 /// The number of something that has a name in the file; the name is worked out the first time. (Each thread remembers those it has asked for.)
-fn number(what: &'static str, key: u64, name: impl FnOnce() -> String) -> u64 {
+pub(super) fn number(what: &'static str, key: u64, name: impl FnOnce() -> String) -> u64 {
     static ALL: Mutex<Option<Numbers>> = Mutex::new(None);
     thread_local! { static OWN: RefCell<Numbers> = RefCell::default() }
     if let Some(number) = OWN.with_borrow(|own| own.get(&(what, key)).copied()) {
@@ -109,6 +114,49 @@ pub(super) fn key(of: impl Hash) -> u64 {
     key.finish()
 }
 
+/// A key for a table of a thread's own, made in a few steps: each draw of a session asks for one.
+#[derive(Default)]
+pub(crate) struct Mix(u64);
+
+impl Hasher for Mix {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for eight in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..eight.len()].copy_from_slice(eight);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(n.into());
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        let mixed = u128::from(self.0 ^ n ^ 0x9e37_79b9_7f4a_7c15) * 0x9fb2_1c65_1e98_df25_u128;
+        self.0 = (mixed as u64) ^ (mixed >> 64) as u64;
+    }
+}
+
+/// [`numbers`], which a thread mostly remembers by a [`Mix`] of the programs and the targets.
+pub(super) fn quickly(mix: u64, slow: impl FnOnce() -> (u64, u64)) -> (u64, u64) {
+    const PLACES: usize = 1 << 12;
+    thread_local! { static KNOWN: RefCell<Vec<(u64, (u64, u64))>> = const { RefCell::new(Vec::new()) } }
+    KNOWN.with_borrow_mut(|known| {
+        if known.is_empty() {
+            known.resize(PLACES, (0, (0, 0)));
+        }
+        let place = &mut known[mix as usize % PLACES];
+        if place.0 != mix || mix == 0 {
+            *place = (mix, slow());
+        }
+        place.1
+    })
+}
+
 /// Something given to the card.
 pub(crate) struct Given {
     /// The list's place, which it has until the card is through with it.
@@ -126,8 +174,8 @@ pub(super) fn numbers(of: &Given, program: impl FnOnce() -> String, into: Option
     (number("drawn by", key(of.programs), program), into.map_or(UNKNOWN, |(key, name)| number("drawn into", key, name)))
 }
 
-/// `into`: what tells its targets apart, and what they are.
-pub(super) fn given(of: &Given, program: impl FnOnce() -> String, into: Option<(u64, impl FnOnce() -> String)>) {
+/// `into`: what tells its targets apart, and what they are. Its numbers.
+pub(super) fn given(of: &Given, program: impl FnOnce() -> String, into: Option<(u64, impl FnOnce() -> String)>) -> (u64, u64) {
     let (program, into) = numbers(of, program, into);
     note!(Drawn {
         list: of.list as u64,
@@ -139,6 +187,7 @@ pub(super) fn given(of: &Given, program: impl FnOnce() -> String, into: Option<(
         // SAFETY: a plain question.
         thread: u64::from(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }),
     });
+    (program, into)
 }
 
 #[cfg(test)]
@@ -150,6 +199,13 @@ mod tests {
         let first = number("a test", 1, || "one".into());
         assert_eq!(number("a test", 1, || panic!("it is known")), first);
         assert_ne!(number("a test", 2, || "two".into()), first);
+        assert_eq!((quickly(77, || (1, 2)), quickly(77, || panic!("it is known")), quickly(78, || (3, 4))), ((1, 2), (1, 2), (3, 4)));
+        let mix = |of: &[u64]| {
+            let mut mix = Mix::default();
+            of.hash(&mut mix);
+            mix.finish()
+        };
+        assert!(mix(&[1, 2]) != mix(&[2, 1]) && mix(&[0]) != mix(&[0, 0]));
         assert_eq!(std::thread::spawn(|| number("a test", 1, || panic!("also to other threads"))).join().unwrap(), first);
     }
 }

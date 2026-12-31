@@ -20,6 +20,7 @@ pub mod options;
 pub mod pictures;
 pub mod point;
 pub mod pops;
+pub mod raw;
 pub mod store;
 pub mod summary;
 pub mod trace;

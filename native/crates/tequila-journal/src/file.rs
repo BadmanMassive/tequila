@@ -336,7 +336,7 @@ impl Journal {
     /// The same journal with only what happened from `from` to `to`. What stays from before: what gives a number its name, what says that something is
     /// there, and the last sums of the parts of a frame, from which on they count.
     pub fn stretch(&self, from: u64, to: u64) -> Journal {
-        const THERE: [&str; 5] = ["Target", "TargetGone", "LargeBuffer", "PassTime", "PassFrames"];
+        const THERE: [&str; 8] = ["Target", "TargetGone", "LargeBuffer", "PassTime", "PassFrames", "BufferMade", "TextureMade", "TextureIs"];
         let there: Vec<bool> = self.kinds.iter().map(|k| THERE.contains(&&*k.name)).collect();
         let records = self.records.iter().filter(|r| r.time <= to && (r.time >= from || there[r.kind])).cloned().collect();
         let name = |what: &str| crate::summary::NAMES.iter().any(|of| what.starts_with(of));
