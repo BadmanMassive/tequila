@@ -6,10 +6,20 @@
 - **Frame counts with OptiScaler (Launcher):** The launcher had two multipliers in OptiScaler mode, Frame Generation and OptiScaler's own, and choosing 3× in one left the other at 2×. Native follows the first and Classic the second, so the choice could be without effect. On GeForce cards the two now move together, also for settings from before. The number is written to `OptiScaler.ini` with OptiScaler's Dynamic MFG on too, and when a runtime is missing at the start. `1` there means 2×, `2` means 3×. With Native on GeForce the most is 4×, and 5× and 6× are greyed out there.
 - **Native starts under Linux again (`Ememas07#129`):** a check at the start freed the memory of a command list before closing it, which ended the program with vkd3d-proton. Affected were v1.0.1-rc1, v1.0.1-rc2 and v1.1.0-rc1. By **BadmanMassive**.
 - **HUD scale keeps the vehicle card and the large minimap whole (Native, `Ememas07#128`):** with a HUD scale other than 100 %, the card with a vehicle's name, the sign for the next turn and the game's large minimap were cut in two. Each is scaled in one piece now, also where `hud_placement` moves the radar alone. By **kole07139**, after reports by fvzm and ScottyDontNZ.
+- **Test scenes and the benchmark no longer end the game when their camera goes (Native, `recompdev#552`):** a frame's work could still read the camera that was just taken away (crash at `+0x510c644`). It stays for 8 more ticks now. By **napfkuchen1**.
+- **The menu's benchmark measures from cameras that stand still (Native, `recompdev#532`):** it measured whatever the game's own camera showed, which turns by itself, so the results of one place could differ with no setting changed. By **ranyery**.
 
 ### Performance
 - **Less waiting between threads for texture views (Native, `Ememas07#110`):** the lists of what each view shows are spread so that threads do not slow each other down, with quicker lookups. `LARP_PC_VIEWS_SHARD_OPT=0` goes back. By **Sebastiannnnnnnnnnnnnnnn**.
 - **Quicker check for changed textures on processors with AVX-512 and VAES (Native, `Ememas07#111`):** others keep the check they had. `LARP_PC_FILES_SUM_VAES=0` goes back. By **Sebastiannnnnnnnnnnnnnnn**.
+
+### Experiments (Native, off by default)
+- **Hair in ray-traced lamp shadows (`recompdev#562`):** `LARP_PC_LAMP_HAIR=1` gives hair a shadow under lamps too. What it costs is not measured. By **Ayu889900**.
+- **More unused textures kept on cards with room (`recompdev#547`):** with `LARP_PC_KEPT_ROOMY=1` a card that gives 10 GiB or more keeps up to 2,560 MiB of them, so that fewer are read from disk again. By **jackgragas**.
+- **How much memory textures leave free on the card (`recompdev#541`):** `LARP_PC_SPILL_FREE_MB` sets it, in MiB. Unset, it stays a tenth of the limit, 512 MiB at the least. By **BadmanMassive**.
+
+### Diagnostics
+- **A more exact update profile (Native, `recompdev#572`):** `LARP_UPDATE_PROFILE` shows the sync's workers, the jobs' own functions and the sound mixer apart. By **MagdalenaBaie**.
 
 ## v1.1.0-rc1 (2026-12-31)
 
