@@ -454,6 +454,8 @@ Whole textures nobody shows any more are kept by their name in the files and the
 to everybody else), the oldest go first. When the engine wants one again nothing is read. On a card that gives more than 12 GiB, as many are kept as
 leave 2,560 MiB of it free, 320 MiB at the least and 1,536 at the most, and what is kept is not counted against itself (`LARP_PC_KEPT_BY_ROOM=0`: a fixed
 768 MiB under 18 GiB, and 320 MiB at once where less than 2,560 MiB are free).
+An experiment for cards with memory to spare: `LARP_PC_KEPT_ROOMY=1` lets a card that gives 10 GiB or more keep up to 2,560 MiB of them (a card of
+12 GB keeps 320 MiB otherwise), bounded as before by what is left to everybody else, and not while the card is tight or short.
 
 Memory comes in nominal heaps of 32 MiB, dealt out in steps of 64 KiB; textures eligible for the small alignment come from heaps of 4 MiB in steps of 4 KiB. A texture larger than its nominal heap gets a heap of its own size. The
 first heap with room is taken, so that the last ones run empty and go. When the card is short of memory, and when many heaps have holes, the textures that are
@@ -546,6 +548,9 @@ of the last two lasts there is no room at all. A card of 6 GB always keeps 512 M
 While there is room, heaps and copy destinations are made ahead though the card is short, so that the recording threads need not make them.
 `LARP_PC_SPACE_SPILL_UNDER_MB` is a fixed number in its place (from 1536 on: outside whenever the card is short; on a card of 6 GB no less than 512),
 `LARP_PC_SPACE_SPILL=0`: never. The log's line of the space says how much is outside, and how much is to be left.
+
+`LARP_PC_SPILL_FREE_MB` is how much of the limit new file textures leave free on the card before they go beside it (unset or 0: a tenth of the
+limit, 512 MiB at the least). A smaller reserve holds more textures on a full 8 GB card, and leaves less for what comes at once.
 
 ### Local residency and texture pressure
 
@@ -1321,6 +1326,7 @@ size the engine does not have gets into its list of sizes (`engine/shapes.rs`).
 ### HDR
 
 `render/hdr.rs` checks the display at startup if `hdr` or `LARP_HDR` requests HDR. The default is off. Edits take effect next start.
+The title asks before it makes its window, so the display checked is the one the window will come on: `LARP_DISPLAY`'s, or else the primary one.
 `hdr` is `off`, `on` (or `hdr10`) or `renodx`. The last has the same HDR10 window, and `screen.hlsl` rolls the highlights off toward the
 screen's peak before the interface is laid over the picture.
 With Windows HDR enabled the title gets the screen's luminance range and the window requests HDR10 (ten bits a colour, PQ, BT.2020).
@@ -1363,6 +1369,8 @@ ordinary chain through DirectComposition with tearing disabled. The log records 
 What the player wants of the finished picture stands in `laid.rs`, and the same draw does it. `exposure` multiplies the light of the engine's picture, on a
 screen in HDR in nits, on another one with a gamma of 2.2; the interface and the panels stay as they are. `hud_scale` and `hud_placement` are for the radar: the
 lower left corner of the interface's picture (a fifth of its width, a quarter of its height) is laid down larger, smaller or further left than the rest.
+The card with a vehicle's name stands on the radar and is higher than that corner, and the game's large radar is wider. If something lies across its upper or its
+right edge, `laid_corner` in `screen.hlsl` puts that edge beyond it, in the first gap as wide as 1.5 % of the height, so that it is not cut in two.
 On a picture wider than 16:9 the interface is as wide as the picture (`engine/wide.rs`), and what the game made for 16:9 keeps its place and its shape in it (`engine/wide_interface.rs` and `crates/larp-wide`, which the classic version has too). There `hud_placement` says, from the next start on, where the HUD and the menus are: in the 16:9 middle or at the screen's edges. At the edges the game's slider for its Safe Zone (Settings > Display) goes on past its own 93 % until the interface is as wide as 16:9, 2560 of 5120 pixels; the world keeps the whole width (`engine/hud_width.rs`). In such a zone that corner begins at the edge of the zone, and is only as wide as the radar needs.
 A menu may have something in that corner, so this is done only while the engine draws into the texture its radar has for itself. On a picture wider than
 the interface, that lies in the middle in its own shape, and `hud_placement` moves the radar alone, at once. (On one of 16:9 or a narrower one it does nothing, and
