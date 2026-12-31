@@ -1,6 +1,7 @@
 //! The journal of a session, which the native engine writes if it is asked to (`native/crates/tequila-journal`): what is chosen for it in the Debug tab.
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,60 @@ pub fn folder(data_dir: &Path) -> Result<PathBuf> {
     let folder = data_dir.join("7952987A").join("journal");
     fs::create_dir_all(&folder).context("Creating the journals' folder")?;
     Ok(folder)
+}
+
+/// What the journals take on the disk, with their summaries and pictures.
+pub fn size(data_dir: &Path) -> u64 {
+    let ours = |entry: &fs::DirEntry| entry.file_name().to_string_lossy().starts_with("journal-");
+    let Ok(all) = fs::read_dir(data_dir.join("7952987A").join("journal")) else { return 0 };
+    all.flatten().filter(ours).filter_map(|entry| entry.metadata().ok()).filter(fs::Metadata::is_file).map(|m| m.len()).sum()
+}
+
+/// A larger one is not read for a report: only the summary the engine wrote goes with it.
+const MOST_READ: u64 = 64 << 20;
+
+/// What a report takes of a journal.
+#[derive(Default)]
+pub struct ForReport {
+    pub level: Option<u8>,
+    pub size: u64,
+    /// The summary in plain words.
+    pub summary: Option<String>,
+    pub whole: Option<Vec<u8>>,
+    /// Why the journal itself is not there.
+    pub left_out: Option<&'static str>,
+}
+
+/// The journal in `folder` that was last written while `holds`, for a report: its summary, made now if the game ended before it could, and the journal itself
+/// if it is no larger than `room` and nothing in it `names` the player. (Its pictures never go into a report.)
+pub fn for_report(folder: &Path, holds: impl Fn(u64) -> bool, room: u64, names: impl Fn(&str) -> bool) -> Option<ForReport> {
+    let written = |path: &Path| Some(path.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs());
+    let journals = fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|e| e == "tqj"));
+    let (_, path) = journals.filter_map(|path| Some((written(&path)?, path))).filter(|(time, _)| holds(*time)).max()?;
+    let mut taken = ForReport { size: path.metadata().ok()?.len(), ..ForReport::default() };
+    taken.summary = fs::read_to_string(path.with_extension("txt")).ok().map(|text| text.trim_start_matches('\u{feff}').to_owned());
+    if taken.size > MOST_READ {
+        taken.left_out = Some("too large");
+        return Some(taken);
+    }
+    let bytes = fs::read(&path).ok()?;
+    let Ok(read) = tequila_journal::file::Journal::read(&bytes[..]) else {
+        taken.left_out = Some("cannot be read");
+        return Some(taken);
+    };
+    taken.level = Some(read.head.level);
+    if taken.summary.is_none() {
+        taken.summary = Some(tequila_journal::summary::of(&read));
+    }
+    let mut said = read.head.facts.iter().map(|(_, said)| said).chain(read.later.iter().map(|(_, _, said)| said));
+    if said.any(|said| names(said)) {
+        taken.left_out = Some("names the player");
+    } else if taken.size > room {
+        taken.left_out = Some("too large");
+    } else {
+        taken.whole = Some(bytes);
+    }
+    Some(taken)
 }
 
 #[cfg(test)]

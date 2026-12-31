@@ -30,4 +30,6 @@ export default {
   "Good for flicker, noisy shadows, wrong reflections, and finding out which draw costs the most. For pop-in and stutter, choose Everything.": "Titreme, gürültülü gölgeler, hatalı yansımalar ve en maliyetli çizimi bulmak için uygundur. Aniden beliren nesneler ve takılmalar için “Her şey” seçeneğini kullanın.",
   "Stand still with the fault on the screen, press Insert and do not move for about 20 seconds: two whole frames are saved with their pictures. Each press takes up to 1 GB on the disk, and the game freezes for some seconds.": "Hata ekrandayken hareketsiz durun, Insert tuşuna basın ve yaklaşık 20 saniye kıpırdamayın: iki tam kare, görüntüleriyle birlikte kaydedilir. Her basış diskte 1 GB’a kadar yer kaplar ve oyun birkaç saniye donar.",
   "While you play, Insert marks a moment and takes a picture, so that it is easy to find afterwards.": "Oynarken Insert bir anı işaretler ve görüntü alır, böylece sonradan kolayca bulunur.",
+  "“Report a problem” puts the journals of your last sessions into its zip, without the pictures.": "“Sorun bildir”, son oturumlarınızın günlüklerini zip dosyasına ekler; resimler eklenmez.",
+  "On the disk now: {0}. The journals stay until you delete them.": "Şu anda diskte: {0}. Günlükler siz silene kadar kalır.",
 }

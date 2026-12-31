@@ -30,4 +30,6 @@ export default {
   "Good for flicker, noisy shadows, wrong reflections, and finding out which draw costs the most. For pop-in and stutter, choose Everything.": "깜박임, 노이즈가 많은 그림자, 잘못된 반사를 조사하거나 가장 부담이 큰 그리기 작업을 찾을 때 좋습니다. 사물이 갑자기 나타나거나 끊길 때는 '전체'를 선택하세요.",
   "Stand still with the fault on the screen, press Insert and do not move for about 20 seconds: two whole frames are saved with their pictures. Each press takes up to 1 GB on the disk, and the game freezes for some seconds.": "문제가 화면에 보이는 상태로 가만히 서서 Insert를 누르고 약 20초 동안 움직이지 마세요. 두 프레임 전체가 중간 이미지와 함께 저장됩니다. 한 번 누를 때마다 디스크를 최대 1GB 사용하며 게임이 몇 초간 멈춥니다.",
   "While you play, Insert marks a moment and takes a picture, so that it is easy to find afterwards.": "플레이 중 Insert 키를 누르면 그 순간을 표시하고 이미지를 저장해 나중에 쉽게 찾을 수 있습니다.",
+  "“Report a problem” puts the journals of your last sessions into its zip, without the pictures.": "‘문제 신고’는 최근 세션의 기록을 zip에 함께 넣습니다(사진 제외).",
+  "On the disk now: {0}. The journals stay until you delete them.": "현재 디스크 사용량: {0}. 기록은 직접 삭제할 때까지 남아 있습니다.",
 }

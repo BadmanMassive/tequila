@@ -146,6 +146,12 @@ impl Anonymizer {
             .join("\n")
     }
 
+    /// Whether `text` has one of the names in it, or one of the folders.
+    pub(crate) fn finds_in(&self, text: &str) -> bool {
+        let names = |out: String, (name, with): &(Vec<char>, &'static str)| replace_matches(&out, name, with, |after| !after.is_some_and(is_word));
+        self.names.iter().fold(self.clean_folders(text), names) != text
+    }
+
     fn clean_line(&self, line: &str) -> String {
         let mut out = self.clean_folders(&without_cut_path(line));
         for (name, with) in &self.names {

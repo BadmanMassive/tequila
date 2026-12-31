@@ -30,4 +30,6 @@ export default {
   "Good for flicker, noisy shadows, wrong reflections, and finding out which draw costs the most. For pop-in and stutter, choose Everything.": "Dobre przy migotaniu, zaszumionych cieniach i błędnych odbiciach oraz do sprawdzenia, która operacja rysowania kosztuje najwięcej. Przy nagle pojawiających się obiektach i przycięciach wybierz „Wszystko”.",
   "Stand still with the fault on the screen, press Insert and do not move for about 20 seconds: two whole frames are saved with their pictures. Each press takes up to 1 GB on the disk, and the game freezes for some seconds.": "Stój w miejscu, gdy błąd widać na ekranie, naciśnij Insert i nie ruszaj się przez około 20 sekund: zapisywane są dwie całe klatki z ich obrazami. Każde naciśnięcie zajmuje do 1 GB na dysku, a gra zamiera na kilka sekund.",
   "While you play, Insert marks a moment and takes a picture, so that it is easy to find afterwards.": "Podczas gry Insert zaznacza chwilę i robi zdjęcie, aby łatwo było ją potem znaleźć.",
+  "“Report a problem” puts the journals of your last sessions into its zip, without the pictures.": "„Zgłoś problem” dodaje do pliku zip dzienniki ostatnich sesji, bez obrazów.",
+  "On the disk now: {0}. The journals stay until you delete them.": "Teraz na dysku: {0}. Dzienniki pozostają, dopóki ich nie usuniesz.",
 }

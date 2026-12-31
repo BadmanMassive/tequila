@@ -4393,6 +4393,7 @@ const journalTab = createJournalTab({
   save: label => void saveConfig(label).catch(() => undefined),
   native: () => config.launch.engine === 'native',
   dataDir: () => config.paths.dataDir,
+  size: formatBytes,
 })
 
 const debugTab = createDebugTab({

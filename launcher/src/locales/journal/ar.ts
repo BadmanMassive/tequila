@@ -30,4 +30,6 @@ export default {
   "Good for flicker, noisy shadows, wrong reflections, and finding out which draw costs the most. For pop-in and stutter, choose Everything.": "مناسب للوميض والظلال المشوّشة والانعكاسات الخاطئة ومعرفة أكثر عمليات الرسم كلفة. لظهور الأشياء فجأة والتقطّع اختر «كل شيء».",
   "Stand still with the fault on the screen, press Insert and do not move for about 20 seconds: two whole frames are saved with their pictures. Each press takes up to 1 GB on the disk, and the game freezes for some seconds.": "قف ثابتًا والخلل ظاهر على الشاشة، واضغط Insert ولا تتحرك نحو 20 ثانية: يُحفظ إطاران كاملان مع صورهما. كل ضغطة تشغل حتى 1 غيغابايت على القرص، وتتجمّد اللعبة بضع ثوانٍ.",
   "While you play, Insert marks a moment and takes a picture, so that it is easy to find afterwards.": "أثناء اللعب، يضع مفتاح Insert علامة على اللحظة ويلتقط صورة، ليسهل العثور عليها لاحقًا.",
+  "“Report a problem” puts the journals of your last sessions into its zip, without the pictures.": "يضيف زر «الإبلاغ عن مشكلة» سجلات جلساتك الأخيرة إلى ملفه المضغوط، دون الصور.",
+  "On the disk now: {0}. The journals stay until you delete them.": "على القرص الآن: {0}. تبقى السجلات حتى تحذفها.",
 }

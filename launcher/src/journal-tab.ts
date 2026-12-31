@@ -11,6 +11,7 @@ interface Host {
   save(label: string): void
   native(): boolean
   dataDir(): string
+  size(bytes: number): string
 }
 
 // The number, the name, and what is said of it below: what it writes down, what it is good for, how to use it.
@@ -61,6 +62,17 @@ export function createJournalTab(host: Host) {
       <div class="setting-control-cell">${control}</div>
     </div>`
 
+  // (Asked for each time the section is drawn, and shown when the answer is there.)
+  let onDisk = ''
+  async function look(): Promise<void> {
+    const bytes = await invoke<number>('journals_size', { dataDir: host.dataDir() })
+    const said = `On the disk now: ${host.size(bytes)}. The journals stay until you delete them.`
+    if (said === onDisk) return
+    onDisk = said
+    const box = document.getElementById('journal-folder')?.querySelector('.setting-desc:last-child')
+    if (box) box.textContent = said
+  }
+
   function rows(): string {
     const { level, every, without } = host.launch().journal
     const native = host.native()
@@ -92,13 +104,14 @@ export function createJournalTab(host: Host) {
       row(
         'folder',
         'Journals',
-        ['The .txt is for reading, the .tqj has everything. Neither has your name or your folders in it.'],
+        ['The .txt is for reading, the .tqj has everything. Neither has your name or your folders in it.', '“Report a problem” puts the journals of your last sessions into its zip, without the pictures.', onDisk],
         `<button type="button" class="btn sm" data-action="journal" data-journal="folder">${icons.folder}<span>Open Folder</span></button>`,
       ),
     ].join('')
   }
 
   function render(): string {
+    void look().catch(() => undefined)
     return `
       <div class="adv-section">
         <h3 class="adv-section-title">Session Journal</h3>

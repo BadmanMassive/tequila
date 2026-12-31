@@ -30,4 +30,6 @@ export default {
   "Good for flicker, noisy shadows, wrong reflections, and finding out which draw costs the most. For pop-in and stutter, choose Everything.": "ちらつき、ノイズの多い影、おかしな反射の調査や、最も負荷の高い描画を探すのに向いています。物が突然現れる現象やカクつきには「すべて」を選んでください。",
   "Stand still with the fault on the screen, press Insert and do not move for about 20 seconds: two whole frames are saved with their pictures. Each press takes up to 1 GB on the disk, and the game freezes for some seconds.": "問題が画面に見えている状態で立ち止まり、Insert を押して約 20 秒間動かないでください。2 フレーム分が途中の画像ごと保存されます。1 回押すごとにディスクを最大 1 GB 使い、ゲームが数秒間止まります。",
   "While you play, Insert marks a moment and takes a picture, so that it is easy to find afterwards.": "プレイ中に Insert を押すと、その瞬間に印を付けて画像を撮るので、後で簡単に見つけられます。",
+  "“Report a problem” puts the journals of your last sessions into its zip, without the pictures.": "「問題を報告」は、最近のセッションの記録を ZIP に入れます (画像は含みません)。",
+  "On the disk now: {0}. The journals stay until you delete them.": "現在のディスク使用量: {0}。記録は削除するまで残ります。",
 }

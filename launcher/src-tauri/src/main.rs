@@ -1106,6 +1106,12 @@ fn open_logs(state: State<'_, Launcher>) -> Reply<()> {
     })())
 }
 
+/// What the native engine's journals take on the disk, in bytes.
+#[tauri::command]
+async fn journals_size(data_dir: PathBuf) -> u64 {
+    async_runtime::spawn_blocking(move || journal::size(&data_dir)).await.unwrap_or(0)
+}
+
 /// The folder of the native engine's journals ([`journal`]).
 #[tauri::command]
 fn open_journals(data_dir: PathBuf) -> Reply<()> {
@@ -1453,6 +1459,7 @@ fn main() {
             install_release,
             open_logs,
             open_journals,
+            journals_size,
             support_bundle,
             make_report,
             copy_report,

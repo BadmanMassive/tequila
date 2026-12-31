@@ -30,4 +30,6 @@ export default {
   "Good for flicker, noisy shadows, wrong reflections, and finding out which draw costs the most. For pop-in and stutter, choose Everything.": "適合排查閃爍、陰影雜訊和錯誤的反射，以及找出開銷最大的繪製。物體突然出現和卡頓請選擇「全部」。",
   "Stand still with the fault on the screen, press Insert and do not move for about 20 seconds: two whole frames are saved with their pictures. Each press takes up to 1 GB on the disk, and the game freezes for some seconds.": "讓問題留在畫面中並站住不動，按下 Insert 後約 20 秒內不要移動：會儲存兩格完整畫面及其中間圖片。每次按下最多占用 1 GB 磁碟空間，遊戲會停頓幾秒。",
   "While you play, Insert marks a moment and takes a picture, so that it is easy to find afterwards.": "遊玩時按 Insert 可標記當下時刻並擷取圖片，方便之後尋找。",
+  "“Report a problem” puts the journals of your last sessions into its zip, without the pictures.": "「回報問題」會把最近幾次工作階段的日誌放入 zip，不含圖片。",
+  "On the disk now: {0}. The journals stay until you delete them.": "目前占用磁碟：{0}。日誌會一直保留，直到你將其刪除。",
 }

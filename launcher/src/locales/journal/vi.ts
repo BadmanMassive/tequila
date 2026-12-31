@@ -30,4 +30,6 @@ export default {
   "Good for flicker, noisy shadows, wrong reflections, and finding out which draw costs the most. For pop-in and stutter, choose Everything.": "Phù hợp khi hình nhấp nháy, bóng bị nhiễu, phản chiếu sai và để tìm lệnh vẽ tốn nhất. Với vật thể đột ngột hiện ra và giật hình, hãy chọn “Tất cả”.",
   "Stand still with the fault on the screen, press Insert and do not move for about 20 seconds: two whole frames are saved with their pictures. Each press takes up to 1 GB on the disk, and the game freezes for some seconds.": "Đứng yên khi lỗi đang hiện trên màn hình, nhấn Insert và không di chuyển trong khoảng 20 giây: hai khung hình trọn vẹn được lưu cùng các hình ảnh của chúng. Mỗi lần nhấn chiếm tối đa 1 GB trên ổ đĩa và trò chơi đứng hình vài giây.",
   "While you play, Insert marks a moment and takes a picture, so that it is easy to find afterwards.": "Khi chơi, phím Insert đánh dấu một khoảnh khắc và chụp ảnh để sau này dễ tìm lại.",
+  "“Report a problem” puts the journals of your last sessions into its zip, without the pictures.": "“Báo lỗi” đưa nhật ký của các phiên chơi gần nhất vào tệp zip, không kèm ảnh.",
+  "On the disk now: {0}. The journals stay until you delete them.": "Hiện trên ổ đĩa: {0}. Nhật ký được giữ lại cho đến khi bạn xóa.",
 }
