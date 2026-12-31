@@ -378,7 +378,14 @@ pub(super) fn left([used, room]: [u64; 2]) -> i64 {
 }
 
 fn spill_at(room: u64) -> u64 {
-    room.saturating_sub((room / 10).max(FREE))
+    static MIB: OnceLock<u64> = OnceLock::new();
+    let mib = *MIB.get_or_init(|| std::env::var("LARP_PC_SPILL_FREE_MB").ok().and_then(|v| v.trim().parse().ok()).filter(|v| *v <= 4096).unwrap_or(0));
+    room.saturating_sub(spill_free(room, mib))
+}
+
+/// What of a limit of `room` stays free of the files' textures: `mib` (`LARP_PC_SPILL_FREE_MB`), or by itself (0) a tenth, and [`FREE`] at the least.
+fn spill_free(room: u64, mib: u64) -> u64 {
+    if mib > 0 { mib << 20 } else { (room / 10).max(FREE) }
 }
 
 /// Show a separate target only when a cap or the texture placement policy sets one.
@@ -658,5 +665,7 @@ mod tests {
         assert_eq!(left([4 * GIB, 10 * GIB]), 5 * GIB as i64);
         assert_eq!(left([4 * GIB, 4 * GIB]), -(FREE as i64));
         assert_eq!(left([GIB, 0]), -(GIB as i64));
+        assert_eq!(spill_free(10 * GIB, 0), GIB);
+        assert_eq!(spill_free(10 * GIB, 350), 350 << 20);
     }
 }

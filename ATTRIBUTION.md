@@ -289,6 +289,9 @@ In addition to Tequila's own development (**recompdev**, **Xmarc**), Tequila bui
   - **BadmanMassive** (`Ememas07/tequila` #129): the start check for a list's own depth bias closes its list first (`render/list_bias.rs`).
   - **kole07139** (`Ememas07/tequila` #128): the radar's corner grows with what lies across its edge (`native/crates/tequila-pc/shaders/screen.hlsl`, `render/screen.rs`).
   - **Sebastiannnnnnnnnnnnnnnn** (`Ememas07/tequila` #110, #111): padded shards for `keeps` and `shows` (`render/views.rs`) and the AVX-512 and VAES sum of a texture's bytes (`render/files.rs`).
+  - **napfkuchen1** (#552): a scene's camera is destroyed only once no frame reads it (`scene/camera.rs`). **ranyery** (#532): the benchmark's cameras (`scene/bench.rs`).
+  - **MagdalenaBaie** (#572): the update profile's sync, job bodies and mixer (`engine/update_profile.rs`). **Ayu889900** (#562): hair in the lamps' ray tracing scene (`engine/hair.rs`).
+  - **jackgragas** (#547): more unused textures kept on cards with room (`render/files.rs`). **BadmanMassive** (#541): the limit's free part for file textures (`render/limit.rs`).
 - **Tequila v1.1.0** community and upstream contributions (all GPL-3.0-or-later):
   - **albiiced** (`Ememas07/tequila` #95, #96, #97, #100): Mod Manager Replace & install, shared runtime deduplication, orphan adopt/replace, expanded VISE asset mirroring, dual-loader fallback (`mods/`), preserved `SizeOfImage` (`0x0B06D000`) for plugin compatibility (`mods/title_size.rs`), `view_angle` `E8` call-hook chaining (`callhook.rs`), and F9 frosted-glass feature micro-pills (`overlay/minibar.rs`, `tequila_perf.rs`).
   - **WaterFB** (`Ememas07/tequila` #72): the third-person FOV slider, in Tequila since v1.0.1-rc1 (`first_person_fov.rs`, `engine/view_angle.rs`).
