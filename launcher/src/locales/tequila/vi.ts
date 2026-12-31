@@ -1768,6 +1768,7 @@ export default {
   "The selection: programs and scripts were skipped ({0}). Tequila only installs mod files.": "Mục đã chọn: đã bỏ qua chương trình và script ({0}). Tequila chỉ cài tệp mod.",
   "The shader cache is already empty.": "Cache shader đang trống.",
   "The shader-replace folder has no TEQUILA shader files. Re-extract shader-replace from tequila-win64.zip.": "Thư mục shader-replace không có tệp shader nào của TEQUILA. Hãy giải nén lại shader-replace từ tequila-win64.zip.",
+  "The shaders may not be prepared for this version yet. If you play now, the start will be very slow and can look frozen. Prepare Shaders is much faster.": "Shader có thể chưa được chuẩn bị cho phiên bản này. Nếu chơi ngay, lần khởi động sẽ rất chậm và có thể trông như bị treo. Chuẩn bị shader nhanh hơn nhiều.",
   "The shape of the picture at a Resolution of 2560x1440, with as many lines: 21:9 is 3440x1440.": "Tỷ lệ khung hình ở Độ phân giải 2560x1440 với cùng số dòng: 21:9 là 3440x1440.",
   "The site asked for fewer requests. Try again in a few minutes": "Trang web yêu cầu gửi ít truy cập hơn. Hãy thử lại sau vài phút",
   "The site asks for a check that only a browser can pass": "Trang web yêu cầu một bước xác minh mà chỉ trình duyệt mới vượt qua được",

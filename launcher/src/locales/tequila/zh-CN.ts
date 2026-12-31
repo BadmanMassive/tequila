@@ -1767,6 +1767,7 @@ export default {
   "The selection: programs and scripts were skipped ({0}). Tequila only installs mod files.": "所选内容：已跳过程序和脚本（{0} 个）。Tequila 仅安装模组文件。",
   "The shader cache is already empty.": "着色器缓存已经是空的。",
   "The shader-replace folder has no TEQUILA shader files. Re-extract shader-replace from tequila-win64.zip.": "shader-replace 文件夹中没有 TEQUILA 着色器文件。请从 tequila-win64.zip 重新解压 shader-replace。",
+  "The shaders may not be prepared for this version yet. If you play now, the start will be very slow and can look frozen. Prepare Shaders is much faster.": "着色器可能尚未为此版本准备好。如果现在开始游戏，启动会非常慢，看起来可能像卡住了。使用“准备着色器”会快得多。",
   "The shape of the picture at a Resolution of 2560x1440, with as many lines: 21:9 is 3440x1440.": "在 2560x1440 分辨率、保持相同纵行数的画面比例：21:9 为 3440x1440。",
   "The site asked for fewer requests. Try again in a few minutes": "该网站要求减少请求。请过几分钟再试",
   "The site asks for a check that only a browser can pass": "该网站要求进行只有浏览器才能通过的验证",

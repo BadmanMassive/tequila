@@ -1765,6 +1765,7 @@ export default {
   "The selection: programs and scripts were skipped ({0}). Tequila only installs mod files.": "Die Auswahl: Programme und Skripte wurden übersprungen ({0}). Tequila installiert nur Mod-Dateien.",
   "The shader cache is already empty.": "Der Shader-Cache ist bereits leer.",
   "The shader-replace folder has no TEQUILA shader files. Re-extract shader-replace from tequila-win64.zip.": "Der Ordner shader-replace enthält keine TEQUILA-Shader-Dateien. Entpacke shader-replace erneut aus tequila-win64.zip.",
+  "The shaders may not be prepared for this version yet. If you play now, the start will be very slow and can look frozen. Prepare Shaders is much faster.": "Die Shader sind für diese Version vielleicht noch nicht vorbereitet. Wenn du jetzt spielst, dauert der Start sehr lange und kann eingefroren wirken. „Shader vorbereiten“ ist viel schneller.",
   "The shape of the picture at a Resolution of 2560x1440, with as many lines: 21:9 is 3440x1440.": "Das Bildformat bei einer Auflösung von 2560x1440 mit ebenso vielen Zeilen: 21:9 entspricht 3440x1440.",
   "The site asked for fewer requests. Try again in a few minutes": "Die Seite bittet um weniger Anfragen. Versuche es in ein paar Minuten erneut",
   "The site asks for a check that only a browser can pass": "Die Seite verlangt eine Prüfung, die nur ein Browser bestehen kann",
