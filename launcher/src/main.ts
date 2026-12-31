@@ -1568,6 +1568,7 @@ const SLIDER_KEYS = new Set([
   'gamma',
   'audio_volume',
   'color_temperature',
+  'darkening_strength',
   'yellow_filter',
   'first_person_fov',
   'third_person_fov',
@@ -1613,6 +1614,13 @@ function formatSliderReadout(
       max: 200,
       pct: ((clamped + 100) / 200) * 100,
     }
+  }
+  if (key === 'darkening_strength') {
+    // One stop left of 0% is Auto (custom). The file may also hold a fraction or -1, typed by hand.
+    const parsed = val.endsWith('%') ? Number.parseFloat(val) : Number.parseFloat(val) * 100
+    if (!(parsed >= 0)) return { text: 'Auto (Custom)', isDefault: true, index: -1, min: -1, max: 100, pct: 0 }
+    const percent = Math.min(100, Math.round(parsed))
+    return { text: `${percent}%`, isDefault: false, index: percent, min: -1, max: 100, pct: ((percent + 1) / 101) * 100 }
   }
   if (key === 'first_person_fov' || key === 'third_person_fov') {
     // Where the mark stands while the game's own angle is kept; behind the player that is about 84.
@@ -7976,6 +7984,9 @@ function wireEvents(): void {
       } else if (key === 'color_temperature') {
         const pct = idx - 100
         saveTitleSetting(key, pct === 0 ? 'default' : pct > 0 ? `+${pct}%` : `${pct}%`, undefined, 180)
+        syncSliderInPlace(key)
+      } else if (key === 'darkening_strength') {
+        saveTitleSetting(key, idx < 0 ? 'default' : `${idx}%`, undefined, 180)
         syncSliderInPlace(key)
       } else if (key === 'first_person_fov' || key === 'third_person_fov') {
         saveTitleSetting(key, String(idx), undefined, 180)
