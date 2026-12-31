@@ -5,6 +5,7 @@ export const ANR_GET = 'Get ANR in Runtimes first.'
 export const ANR_NATIVE_ONLY = 'Only with the native engine.'
 export const ANR_ONE_MODEL = 'ANR has one model of its own.'
 export const ANR_ONLY_ABOVE_4X = '5× and 6× are only for the ANR frame generator.'
+export const ANR_NOT_INT8 = 'The ANR upscaler does not use it. You can still turn it off here.'
 
 /** A second paragraph under the settings that offer or change with ANR. */
 export const anrNotes = {
@@ -13,6 +14,7 @@ export const anrNotes = {
   frame_generation: ANR_ONLY_ABOVE_4X,
   ray_reconstruction: 'With the ANR upscaler, ANR does Ray Reconstruction itself and does not need nvngx_dlssd.dll.',
   beer_rr: "With the ANR upscaler it works on any vendor's card.",
+  fineHair: 'No effect with ANR either.',
 }
 
 /** Why ANR cannot be chosen, or ''. `status` is the package's, or undefined while the runtimes are not read yet. */
@@ -26,6 +28,17 @@ const generates = value => !['', 'off', 'default'].includes(value ?? '')
 /** Whether the next start wants the library. */
 export function anrWanted(engine, upscaler, generator, frameGeneration) {
   return engine === 'native' && (upscaler === 'anr' || (generator === 'anr' && generates(frameGeneration)))
+}
+
+/**
+ * Why a start leaves OptiScaler out because of ANR, or '': the same question as `anr_without_optiscaler` in
+ * src-tauri/src/process.rs. On a GeForce card OptiScaler takes DLSS's generated frames, on others the upscaler's
+ * input, and ANR gives it neither.
+ */
+export function anrWithoutOptiscaler({ engine, nvidia, upscaler, generator, frameGeneration }) {
+  if (engine !== 'native') return ''
+  if (generator === 'anr' && generates(frameGeneration)) return 'Not used with ANR Frame Generation.'
+  return !nvidia && upscaler === 'anr' ? 'Not used with the ANR upscaler on this card. Choose FSR or XeSS.' : ''
 }
 
 /** `value` as `generator` can take it: 5x and 6x are ANR's, and some stop at 2x on this card. */

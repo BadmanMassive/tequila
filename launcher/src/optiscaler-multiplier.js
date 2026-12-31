@@ -10,7 +10,7 @@ const timesOf = value => (/^[2-6]x$/.test(value ?? '') ? Number.parseInt(value, 
 
 /** Whether a start has OptiScaler's frames in the place of DLSS's. (Radeon and Arc have no use for Frame Generation then.) */
 export function optiscalerFollows(launch, generator, nvidia) {
-  return nvidia && launch.optiscalerXefg && launch.dlssInt8 === 'off' && !['fsr', 'xess'].includes(generator ?? '')
+  return nvidia && launch.optiscalerXefg && launch.dlssInt8 === 'off' && !['fsr', 'xess', 'anr'].includes(generator ?? '')
 }
 
 /**

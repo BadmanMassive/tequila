@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { anrBlock, anrWanted, clampMultiplier, runtimeNotes, settingCoupling } from '../src/anr.js'
+import { anrBlock, anrWanted, anrWithoutOptiscaler, clampMultiplier, runtimeNotes, settingCoupling } from '../src/anr.js'
+import { agreeMultiplier, optiscalerFollows } from '../src/optiscaler-multiplier.js'
 import { isUpscalerActive } from '../src/preset.js'
 import { maxRtLoss } from '../src/max-rt.js'
 import { settleMultiplier, xemfgActive } from '../src/xemfg-multiplier.js'
@@ -80,6 +81,27 @@ test('the other rules know ANR', () => {
   assert.equal(isUpscalerActive('anr', 'quality'), true)
   // The engine's limit for cards with little memory holds for ANR too.
   assert.equal(maxRtLoss({ engine: 'native', maxRt: 'on', rayReconstruction: 'on', upscaler: 'anr', frameGeneration: 'off', budgetBytes: 2 ** 32 }), 'off')
+})
+
+test('5x and 6x stay with ANR while OptiScaler is on, and its own multiplier too', () => {
+  const active = optiscalerFollows({ optiscalerXefg: true, dlssInt8: 'off' }, 'anr', true)
+  for (const chosen of ['5x', '6x']) {
+    assert.deepEqual(agreeMultiplier({ active, chosen, multiplier: 2, agreed: '2x' }), { value: chosen, multiplier: 2, agreed: '2x' })
+  }
+})
+
+test('OptiScaler is left out where ANR gives it nothing', () => {
+  const why = change => anrWithoutOptiscaler({
+    engine: 'native', nvidia: true, upscaler: 'dlss', generator: 'dlss', frameGeneration: '2x', ...change,
+  })
+  for (const nvidia of [true, false]) assert.match(why({ nvidia, generator: 'anr', frameGeneration: '6x' }), /ANR Frame Generation/)
+  for (const frameGeneration of ['off', 'default']) assert.equal(why({ generator: 'anr', frameGeneration }), '')
+  // On a GeForce card it takes DLSS's frames, whoever upscales. On others it takes the upscaler's input.
+  assert.equal(why({ upscaler: 'anr' }), '')
+  assert.match(why({ upscaler: 'anr', nvidia: false, frameGeneration: 'off' }), /FSR or XeSS/)
+  for (const upscaler of ['fsr', 'xess', 'default']) assert.equal(why({ upscaler, nvidia: false }), '')
+  // Classic has no ANR, whatever is saved.
+  assert.equal(why({ engine: 'classic', upscaler: 'anr', generator: 'anr', nvidia: false }), '')
 })
 
 test('a long list of files does not fill the row', () => {

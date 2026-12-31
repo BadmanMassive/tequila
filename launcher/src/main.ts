@@ -21,8 +21,8 @@ import { asyncComputeNote, withoutAsyncOn } from './async-compute'
 import { agreeMultiplier, GAME_MOST, optiscalerFollows } from './optiscaler-multiplier'
 import { settleMultiplier, xemfgActive } from './xemfg-multiplier'
 import {
-  ANR_GET, ANR_NATIVE_ONLY, ANR_ONE_MODEL, ANR_ONLY_ABOVE_4X,
-  anrBlock, anrNotes, anrWanted, runtimeNotes, settingCoupling,
+  ANR_GET, ANR_NATIVE_ONLY, ANR_NOT_INT8, ANR_ONE_MODEL, ANR_ONLY_ABOVE_4X,
+  anrBlock, anrNotes, anrWanted, anrWithoutOptiscaler, runtimeNotes, settingCoupling,
 } from './anr'
 import { MAX_PERCENT, MIN_PERCENT, RENDER_SCALE_PRESETS, customScale, drawnSize, modeOfPercent, percentOfMode, scaleOfMode } from './render-scale'
 import { playSignatureSplash } from './splash'
@@ -545,6 +545,17 @@ function anrBlocked(): string {
   return anrBlock(config.launch.engine, runtimesChecked ? packages.find(pkg => pkg.id === 'anr')?.status : undefined)
 }
 
+/** Why the next start leaves OptiScaler out because of ANR, or ''. */
+function optiscalerLeftOut(): string {
+  return anrWithoutOptiscaler({
+    engine: config.launch.engine,
+    nvidia: isNvidiaGpu(),
+    upscaler: settingValue('upscaler'),
+    generator: settingValue('frame_generator'),
+    frameGeneration: settingValue('frame_generation'),
+  })
+}
+
 /** The choices of Upscaler and Frame generator, with ANR as it can be taken now. */
 function anrChoices(options: SegmentedOption[]): SegmentedOption[] {
   const block = anrBlocked()
@@ -662,7 +673,8 @@ function getFieldDimState(key: string): DimState {
 
   if (anr) {
     if (['dlssPreset', 'dlss_preset', 'rrPreset', 'rr_preset'].includes(key)) return { disabled: true, offHint: ANR_ONE_MODEL }
-    if (key === 'dlssInt8') return { disabled: true, offHint: 'Only with DLSS.' }
+    // (One that is on can still be switched off: OptiScaler and XeMFG wait for that.)
+    if (key === 'dlssInt8' && config.launch.dlssInt8 === 'off') return { disabled: true, offHint: 'Only with DLSS.' }
     if (key === 'path_tracing') return { disabled: true, offHint: 'Path Tracing works with DLSS only for now.' }
   }
   if (key === 'upscaler_mode' || key === 'upscaler_sharpening') {
@@ -744,12 +756,17 @@ function getFieldDimState(key: string): DimState {
     if (fgOff || gen === 'fsr' || gen === 'xess' || gen === 'anr') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
   if (key === 'optiscalerXefg') {
-    if (config.launch.dlssInt8 !== 'off' && !['off', 'fsr', 'xess'].includes(up)) return { disabled: true, offHint: 'Disabled while DLSS INT8 Acceleration is active.' }
+    // (As with INT8: one that is on can still be switched off.)
+    const leftOut = optiscalerLeftOut()
+    if (leftOut && !config.launch.optiscalerXefg) return { disabled: true, offHint: leftOut }
+    if (config.launch.dlssInt8 !== 'off' && !anr && !['off', 'fsr', 'xess'].includes(up)) return { disabled: true, offHint: 'Disabled while DLSS INT8 Acceleration is active.' }
     if (optiscalerXefgVendor() === 'unknown') return { disabled: true, offHint: 'Requires an NVIDIA, AMD, or Intel GPU with compatible Streamline runtimes.' }
   }
   if (key === 'optiscalerXefgMultiplier') {
     const opti = getFieldDimState('optiscalerXefg')
     if (opti.disabled) return opti
+    const leftOut = optiscalerLeftOut()
+    if (leftOut) return { disabled: true, offHint: leftOut }
     if (!config.launch.optiscalerXefg) return { disabled: true, offHint: 'Turn on OptiScaler + dlssg-to-xefg MFG above to choose the multiplier.' }
   }
   if (key === 'xemfgStandalone') {
@@ -2232,16 +2249,19 @@ function renderMfgBannerOnPlay(): string {
   if (config.launch.optiscalerXefg) {
     const opti = optiscalerXefgStackState()
     if (!opti.checked) return ''
+    const leftOut = optiscalerLeftOut()
     const ready = opti.optiscalerReady && opti.pluginReady && opti.xessReady && opti.streamlineReady
     const mult = config.launch.optiscalerXefgMultiplier || 2
     return `
-      <div class="mfg-inline-bar${ready ? '' : ' is-missing'}">
+      <div class="mfg-inline-bar${ready || leftOut ? '' : ' is-missing'}">
         <div class="mfg-inline-info">
-          <span class="dot ${ready ? 'ok' : 'warn'}"></span>
+          <span class="dot ${leftOut ? 'hollow' : ready ? 'ok' : 'warn'}"></span>
           <span>
             <strong>OptiScaler + dlssg-to-xefg (${mult}×)</strong>
             <span class="mfg-inline-sub">${
-              ready
+              leftOut
+                ? leftOut
+                : ready
                 ? 'Active · MFG-Unlocker disabled to avoid conflicts'
                 : 'Install OptiScaler, dlssg-to-xefg, Intel XeSS, and the complete Streamline runtime for AMD/Intel.'
             }</span>
@@ -2249,7 +2269,7 @@ function renderMfgBannerOnPlay(): string {
         </div>
         <div class="mfg-inline-actions">
           ${
-            ready
+            ready || leftOut
               ? ''
               : `<button type="button" class="btn sm primary" data-action="install-optiscaler-xefg">${icons.download}<span>Install OptiScaler XeFG</span></button>`
           }
@@ -2835,7 +2855,11 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
     }
   }
 
-  if (field.key === 'optiscalerXefg' && !dim.disabled) {
+  if (field.key === 'dlssInt8' && !dim.disabled && config.launch.engine === 'native' && settingValue('upscaler') === 'anr') desc = ANR_NOT_INT8
+
+  if (field.key === 'optiscalerXefg' && !dim.disabled && optiscalerLeftOut()) {
+    desc = optiscalerLeftOut()
+  } else if (field.key === 'optiscalerXefg' && !dim.disabled) {
     const opti = optiscalerXefgStackState()
     if (opti.checked) {
       if (opti.optiscalerReady && opti.pluginReady && opti.xessReady && opti.streamlineReady) {
@@ -2950,6 +2974,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>
+        ${anrNotes[field.key] && !dim.disabled ? `<p class="setting-desc">${esc(anrNotes[field.key])}</p>` : ''}
         ${field.notes?.map(note => `<p class="setting-desc engine-note">${esc(note)}</p>`).join('') ?? ''}
         ${field.key === 'cpuProfile' ? cpuProfileNotes() : ''}
         ${field.key === 'useMfgUnlocker' ? nativeMfgNote() : ''}
@@ -3079,7 +3104,7 @@ function renderUpscalingCallout(): string {
       </div>`
   }
 
-  if (config.launch.optiscalerXefg) {
+  if (config.launch.optiscalerXefg && !optiscalerLeftOut()) {
     const opti = optiscalerXefgStackState()
     const needsInstall = opti.checked && opti.missingIds.length > 0
     return `
@@ -3147,10 +3172,11 @@ function renderUpscalingCallout(): string {
 function renderDlssRuntimeCallouts(): string {
   if (!runtimesChecked) return ''
   const dlssAvailable = !getFieldDimState('dlssInt8').disabled
+  const anrUpscales = config.launch.engine === 'native' && settingValue('upscaler') === 'anr'
   const fg = settingValue('frame_generation')
   const fgActive = fg !== 'default' && fg !== 'off'
   const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
-  const optiActive = config.launch.optiscalerXefg && !getFieldDimState('optiscalerXefg').disabled
+  const optiActive = config.launch.optiscalerXefg && !getFieldDimState('optiscalerXefg').disabled && !optiscalerLeftOut()
   const xemfg = !optiActive && config.launch.xemfgStandalone && !getFieldDimState('xemfgStandalone').disabled
   const xessEngine = config.launch.dlssInt8FgEngine === 'xess' && !getFieldDimState('dlssInt8FgEngine').disabled
   const nr = isNeuralRenderingOn(settingValue('neural_rendering'))
@@ -3163,8 +3189,8 @@ function renderDlssRuntimeCallouts(): string {
     { enabled: optiActive, id: 'dlssg-to-xefg', label: 'dlssg-to-xefg' },
     { enabled: wantsXess || xemfg || optiActive, id: 'xess', label: 'Intel XeSS 3.0.2' },
     { enabled: xemfg, id: 'mfg', label: 'MFG-Unlocker 1.8.2' },
-    // (With ANR upscaling, dlssAvailable is false: its own Ray Reconstruction needs no DLSS file.)
-    { enabled: dlssAvailable && isRayReconstructionOn(settingValue('ray_reconstruction')), id: 'dlss-rr', label: 'DLSS Ray Reconstruction' },
+    // (ANR's own Ray Reconstruction needs no DLSS file.)
+    { enabled: dlssAvailable && !anrUpscales && isRayReconstructionOn(settingValue('ray_reconstruction')), id: 'dlss-rr', label: 'DLSS Ray Reconstruction' },
     { enabled: dlssAvailable && config.launch.dlssInt8 !== 'off', id: 'dlss-int8', label: 'DLSS INT8 Accelerator', extras: xessEngine },
   ]
   const unavailable = !config.paths.larpExe

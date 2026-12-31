@@ -447,10 +447,31 @@ pub fn renew_xemfg_pair(root: &Path, config: &Config) {
     }
 }
 
+/// ANR's own frame generation (Native only) makes the frames of a start.
+fn anr_generates(config: &Config, settings: &Values) -> bool {
+    native::chosen(config)
+        && settings.get("frame_generator").map(String::as_str) == Some("anr")
+        && matches!(settings.get("frame_generation").map(String::as_str), Some("2x" | "3x" | "4x" | "5x" | "6x"))
+}
+
+/// Whether a start leaves OptiScaler out because of ANR: the same question as `anrWithoutOptiscaler` in launcher/src/anr.js.
+/// On a GeForce card OptiScaler takes DLSS's generated frames, on others the upscaler's input, and ANR gives it neither.
+fn anr_without_optiscaler(config: &Config, settings: &Values, vendor_id: Option<u32>) -> bool {
+    let upscales = native::chosen(config) && settings.get("upscaler").map(String::as_str) == Some("anr");
+    anr_generates(config, settings)
+        || upscales && optiscaler_xefg::route_for_vendor(vendor_id) == Some(optiscaler_xefg::Route::CrossVendor)
+}
+
+/// The same with what is saved now.
+fn optiscaler_left_out(config: &Config, vendor_id: Option<u32>) -> bool {
+    let dir = &config.paths.data_dir;
+    dir.is_absolute() && anr_without_optiscaler(config, &crate::settings::load(dir).unwrap_or_default(), vendor_id)
+}
+
 /// Synchronizes OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS files and `OptiScaler.ini` for the current engine.
 /// When enabled, installs/updates the active engine directory (Classic `root` or Native `native/`), cleans the
 /// inactive directory, and cleans any Tequila-marked MFG-Unlocker XeMFG files. When disabled, removes all
-/// Tequila-marked OptiScaler files from both directories. Returns a human-readable warning on failure.
+/// Tequila-marked OptiScaler files from both directories, and so while ANR leaves it nothing to do. Returns a human-readable warning on failure.
 pub fn sync_optiscaler_xefg(root: &Path, config: &Config, vendor_id: Option<u32>) -> Option<String> {
     let native_dir = native::folder(&config.paths.larp_exe).filter(|dir| dir.is_dir());
     let (active_dir, inactive_dir) = if native::chosen(config) {
@@ -458,7 +479,7 @@ pub fn sync_optiscaler_xefg(root: &Path, config: &Config, vendor_id: Option<u32>
     } else {
         (root, native_dir.as_deref())
     };
-    if !config.launch.optiscaler_xefg {
+    if !config.launch.optiscaler_xefg || optiscaler_left_out(config, vendor_id) {
         let mut warnings = Vec::new();
         for dir in [Some(root), native_dir.as_deref()].into_iter().flatten() {
             if let Err(error) = optiscaler_xefg::cleanup(dir) {
@@ -1169,9 +1190,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         None
     };
     // ANR's own frame generation (Native only): no unlocker and no XeMFG beside it, as with XeSS's.
-    let anr_fg = native::chosen(config)
-        && saved_settings.get("frame_generator").map(String::as_str) == Some("anr")
-        && matches!(saved_settings.get("frame_generation").map(String::as_str), Some("2x" | "3x" | "4x" | "5x" | "6x"));
+    let anr_fg = anr_generates(config, &saved_settings);
     // (Native looks for itself, also among what its mods brought: `render/unlock.rs`.)
     let own_int8 = !native::chosen(config) && own_int8(&[root.to_owned(), root.join("mods")]).is_some();
     let dirs_for_mfg = || {
@@ -1183,7 +1202,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         let unlocker = find_mfg_unlocker(root, &paths.game_dir, launch).ok().flatten();
         xemfg::cleanup(&dirs_for_mfg(), unlocker.as_deref());
     };
-    if launch.optiscaler_xefg {
+    if launch.optiscaler_xefg && !anr_without_optiscaler(config, &saved_settings, crate::hardware::detect().vendor_id) {
         // Strict mutual exclusion: OptiScaler + dlssg-to-xefg completely suppresses MFG-Unlocker and XeMFG standalone.
         if kind == Kind::Play {
             let optiscaler_ready = if dry_run {
@@ -2016,8 +2035,10 @@ impl Runner {
             }
         }
         let no_xemfg = kind == Kind::Play && !config.launch.optiscaler_xefg && config.launch.xemfg_standalone && !first.get_envs().any(|(key, value)| key == "LARP_XEMFG" && value.is_some());
+        let optiscaler_out = kind == Kind::Play && config.launch.optiscaler_xefg && optiscaler_left_out(&config, crate::hardware::detect().vendor_id);
         let optiscaler_missing = kind == Kind::Play
             && config.launch.optiscaler_xefg
+            && !optiscaler_out
             && optiscaler_xefg::route_for_vendor(crate::hardware::detect().vendor_id)
                 .is_none_or(|route| optiscaler_xefg::find_sources(&root, &config.paths.game_dir, route).is_none());
         let own_int8 = (kind == Kind::Play)
@@ -2107,6 +2128,9 @@ impl Runner {
             }
             if no_xemfg {
                 output.note("XeMFG is on but not used in this start. It needs Built-in MFG-Unlocker turned on, the MFG-Unlocker and Intel XeSS runtimes, DLSS INT8 off, and FSR, XeSS or ANR Frame Generation off.");
+            }
+            if optiscaler_out {
+                output.note("OptiScaler + dlssg-to-xefg MFG is on but not used in this start: it has no part in ANR's Frame Generation, and on AMD and Intel cards none in ANR's upscaling.");
             }
             if optiscaler_missing {
                 output.note("OptiScaler + dlssg-to-xefg MFG is enabled, but OptiScaler, dlssg-to-xefg, or Intel XeSS runtime files are missing. Install them in Settings -> Upscaling or Runtimes. MFG-Unlocker stays disabled while this mode is on.");
@@ -3571,6 +3595,64 @@ mod tests {
             assert_eq!(env("LARP_XESS_FG"), None);
         }
         assert!(is_managed_larp_env("LARP_ANR_PATH"));
+    }
+
+    /// With ANR's frames, or with its upscaling on another card than NVIDIA's, OptiScaler's files go, and are back afterwards.
+    #[test]
+    fn anr_leaves_optiscaler_out_and_it_comes_back() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        for (folder, name) in [
+            ("xess", "libxess_fg.dll"),
+            ("xess", "libxell.dll"),
+            (optiscaler_xefg::OPTI_RUNTIME_FOLDER, optiscaler_xefg::OPTI_DLL_NAME),
+            ("dlssg-to-xefg", optiscaler_xefg::PLUGIN_DLL_NAME),
+        ] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+            fs::write(root.join(folder).join(name), name).unwrap();
+        }
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.launch.engine = config::ENGINE_NATIVE.into();
+        config.launch.optiscaler_xefg = true;
+        let choose = |upscaler: &str, generator: &str, times: &str| {
+            let values = Values::from([
+                ("upscaler".into(), upscaler.into()),
+                ("frame_generator".into(), generator.into()),
+                ("frame_generation".into(), times.into()),
+            ]);
+            crate::settings::save(&config.paths.data_dir, &values).unwrap();
+        };
+        let proxy = root.join(optiscaler_xefg::PROXY_DLL);
+        let (nvidia, amd) = (Some(0x10de), Some(0x1002));
+
+        choose("anr", "dlss", "3x");
+        assert!(sync_optiscaler_xefg(&root, &config, nvidia).is_none() && proxy.is_file(), "DLSS's frames are its to take");
+        assert!(!optiscaler_left_out(&config, nvidia) && optiscaler_left_out(&config, amd));
+
+        choose("dlss", "anr", "6x");
+        assert!(sync_optiscaler_xefg(&root, &config, nvidia).is_none() && !proxy.exists());
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        for name in ["LARP_OPTISCALER_XEFG", "LARP_NATIVE_STREAMLINE"] {
+            assert!(!child.get_envs().any(|(key, value)| key == name && value.is_some()), "{name}");
+        }
+        assert!(!proxy.exists());
+
+        choose("dlss", "anr", "off");
+        assert!(sync_optiscaler_xefg(&root, &config, nvidia).is_none() && proxy.is_file(), "no frames are ANR's");
+        config.launch.engine = config::ENGINE_CLASSIC.into();
+        assert!(!optiscaler_left_out(&config, amd), "Classic has no ANR");
     }
 
     #[test]

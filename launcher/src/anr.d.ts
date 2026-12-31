@@ -2,10 +2,18 @@ export const ANR_GET: string
 export const ANR_NATIVE_ONLY: string
 export const ANR_ONE_MODEL: string
 export const ANR_ONLY_ABOVE_4X: string
+export const ANR_NOT_INT8: string
 export const anrNotes: Record<string, string>
 
 export function anrBlock(engine: string, status: string | undefined): string
 export function anrWanted(engine: string, upscaler: string, generator: string, frameGeneration: string): boolean
+export function anrWithoutOptiscaler(now: {
+  engine: string
+  nvidia: boolean
+  upscaler: string
+  generator: string
+  frameGeneration: string
+}): string
 export function clampMultiplier(value: string, generator: string, intel: boolean): string
 export function settingCoupling(
   key: string,
