@@ -141,8 +141,27 @@ fn calm(outside: u64, now: u64, until: &AtomicU64) -> bool {
     now >= until.load(Relaxed)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The tier a test wants instead of the one of the card in this PC.
+    static AS: std::cell::Cell<Option<Tier>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` as on a calm card of 6 GB.
+#[cfg(test)]
+pub(super) fn as_six<T>(f: impl FnOnce() -> T) -> T {
+    let before = AS.replace(Some(Tier::Six));
+    let done = f();
+    AS.set(before);
+    done
+}
+
 /// Whether the renderer's card is a calm 4 GB or 6 GB card with its own budget tier. (Under Wine nobody says what was put away.)
 fn tier() -> Tier {
+    #[cfg(test)]
+    if let Some(tier) = AS.get() {
+        return tier;
+    }
     static BEGAN: OnceLock<Instant> = OnceLock::new();
     static WINE: OnceLock<bool> = OnceLock::new();
     static UNTIL: AtomicU64 = AtomicU64::new(0);
