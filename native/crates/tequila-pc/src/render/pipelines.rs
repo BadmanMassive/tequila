@@ -3779,14 +3779,33 @@ pub(crate) mod tests {
         assert!(pipelines.keep(&of(3), false).unwrap());
         assert!(!pipelines.keep(&of(3), false).unwrap());
         assert!(pipelines.finish_writes());
-        let expected = [1, 2].map(|mask| {
+        // All three are on disk while none of the two in the channel is released, and the third one went at once.
+        let kept = [1, 2, 3].map(|mask| {
             let recipe = pipelines.shared.recipe(&of(mask), false).unwrap().1;
             let name = recipe.name_with(&job.pair.first, None);
             pipelines.shared.compiled.as_ref().unwrap().get(name).unwrap()
         });
         resume.send(()).unwrap();
+        let handed: Vec<_> = (0..2).map(|_| observed.recv_timeout(Duration::from_secs(20)).unwrap()).collect();
+        assert_eq!(complaints(&device), Vec::<String>::new());
+        // Whose a blob is says Direct3D, which takes it for its own description alone. Its bytes do not: NVIDIA's driver leaves four
+        // of them as the memory was, with a checksum over them, so that two blobs of one state can differ.
+        let takes = |blob: &[u8]| {
+            [1, 2, 3].map(|mask| {
+                let recipe = pipelines.shared.recipe(&of(mask), false).unwrap().1;
+                recipe.make_of(pipelines.device(), &job.pair.first, None, Some(blob)).is_ok()
+            })
+        };
+        for (i, blob) in kept.iter().enumerate() {
+            assert_eq!(takes(blob), [0, 1, 2].map(|mask| mask == i), "kept, {i}");
+        }
+        for (i, blob) in handed.iter().enumerate() {
+            assert_eq!(takes(blob), [0, 1, 2].map(|mask| mask == i), "handed off, {i}");
+        }
+        // (The refused ones are complaints of the debug layer's, where that is on. What was said before them is checked above.)
+        let _ = complaints(&device);
         drop(pipelines);
-        assert_eq!(observed.try_iter().collect::<Vec<_>>(), expected);
+        assert_eq!(observed.try_iter().count(), 0, "nothing else was handed off");
         assert_eq!(complaints(&device), Vec::<String>::new());
         std::fs::remove_dir_all(dir).unwrap();
     }

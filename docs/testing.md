@@ -78,7 +78,7 @@ The test programs of `larp-gpu` and `tequila-pc` sometimes end with `0xc0000005`
 
 | Test | Seen |
 | --- | --- |
-| `cold_keep_hands_off_only_temporary_states_after_copying_their_blobs` | Two blobs of the driver differ. Failed in 4 of 6 whole runs and once with one thread, passed alone |
+| `cold_keep_hands_off_only_temporary_states_after_copying_their_blobs` | Fixed: it compared the bytes of two blobs of one state, of which NVIDIA's driver leaves four as the memory was, with a checksum over them. It now asks Direct3D whose a blob is. Before, on v1.1.0: 7 of 10 alone |
 | `many_rows_at_once_lie_where_they_should_and_go_again` | A worker thread had not come far enough yet. 3 of 6 |
 | `fast_startup_auto_claim_binds_free_pad_once_without_a_press` (`tequila-input`) | 2 of 6 |
 | `the_longest_wait_for_the_card_counts` | Reads a value that is one for the whole process. 1 of 6 |
