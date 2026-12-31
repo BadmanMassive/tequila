@@ -706,6 +706,7 @@ Unless marked otherwise these are process-start or first-use inputs, not live en
 | `LARP_XBOX_LED` | L/process.rs:621 | H/modules/gameinput/xbox_led.rs:70 | I/xbox_led.rs:70 | same — auto, dynamic, off or five colors, applied at startup |
 | `LARP_XESS_ALLOW_TEARING` | CHANGELOG.md:124 | G/host.rs:20937 | P/render/screen.rs:866 | same — explicit opt-in under XeSS subject to screen and VSync restrictions |
 | `LARP_XESS_FG` | L/process.rs:480 | G/xefg.rs:182 | P/settings/mod.rs:355, P/render/generate.rs:59,70,100,210 | same — startup multiplier 2–4 with optional x. Other nonempty values disable XeSS. A subsequent live choice supersedes the launch value |
+| `LARP_ANR_PATH` | L/process.rs | none | P/render/anr.rs | native only — ANR library search root, experimental |
 | `LARP_XESS_PATH` | L/process.rs:455 | G/xefg.rs:462 | P/render/xess.rs:90 | same — XeSS library search root |
 | `TEQUILA_BUILD_ID` | README.md:103 | A/main.rs:231 | A/native.rs:295 | same — build identifier compiled into both paths |
 | `TEQUILA_BUNDLE_SAMPLE` | L/support.rs:732 | L/support.rs:734 | L/support.rs:734 | does not apply natively — launcher test fixture, no player setting |

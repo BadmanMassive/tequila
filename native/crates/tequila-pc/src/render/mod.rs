@@ -21,6 +21,9 @@
 //!   [`listing`]: what was drawn, [`figures`]: what the player's panel shows of it, [`crash`]: what the card was at when it stopped, [`driver`]: what the driver does about pipelines,
 //!   [`broken`]: those its compiler crashes on.
 mod ab;
+mod anr;
+mod anrfg;
+mod anr_light;
 mod ahead;
 mod asked;
 pub mod bindings;

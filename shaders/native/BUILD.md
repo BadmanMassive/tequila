@@ -321,6 +321,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `fog_even.dxil` | `native/crates/tequila-pc/shaders/fog_even.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo fog_even.dxil native/crates/tequila-pc/shaders/fog_even.hlsl` |
 | `guides.dxil` | `native/crates/tequila-pc/shaders/guides.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo guides.dxil native/crates/tequila-pc/shaders/guides.hlsl` |
 | `neural.dxil` | `native/crates/tequila-pc/shaders/neural.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -Fo neural.dxil native/crates/tequila-pc/shaders/neural.hlsl` |
+| `light.dxil` | `native/crates/tequila-pc/shaders/light.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo light.dxil native/crates/tequila-pc/shaders/light.hlsl` |
 | `plain.dxil` | `native/crates/tequila-pc/shaders/plain.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo plain.dxil native/crates/tequila-pc/shaders/plain.hlsl` |
 | `programs/0e90505eff274aa4.dxil` | `native/crates/tequila-pc/shaders/programs/0e90505eff274aa4.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Fo 0e90505eff274aa4.dxil native/crates/tequila-pc/shaders/programs/0e90505eff274aa4.compute.hlsl` |
 | `programs/117143a278e9a631.dxil` | `shaders/replace/117143a278e9a631.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Fo 117143a278e9a631.dxil shaders/replace/117143a278e9a631.compute.hlsl` |

@@ -22,15 +22,22 @@ fn the_launchers_xess_multiplier_overrides_only_the_initial_request() {
 #[test]
 fn xess_owns_only_enabled_frames_and_can_change_count_on_the_same_chain() {
     use Generator::*;
-    let requests = [(1, Dlss), (1, Xess), (3, Xess), (0, Xess), (2, Xess), (1, Fsr)];
-    assert_eq!(requests.map(|r| intel_chain(r, || true)), [false, true, true, false, true, false]);
+    let requests = [(1, Dlss), (1, Xess), (3, Xess), (0, Xess), (2, Xess), (1, Fsr), (5, Anr)];
+    assert_eq!(requests.map(|r| intel_chain(r, || true)), [false, true, true, false, true, false, false]);
     assert!(!intel_chain((2, Xess), || false));
     assert!(!intel_chain((0, Xess), || panic!("an idle generator should not load the library")));
 }
 
 #[test]
+fn the_menu_says_who_makes_fewer_than_were_chosen() {
+    assert_eq!(fewer_by(5, 1, Generator::Xess).as_deref(), Some("XeSS: 2x"));
+    // As many as were chosen, none (a cutscene), or it is off.
+    assert_eq!([(5, 5, Generator::Anr), (5, 0, Generator::Xess), (0, 0, Generator::Dlss)].map(|(count, made, who)| fewer_by(count, made, who)), [None, None, None]);
+}
+
+#[test]
 fn a_frame_s_pictures_come_at_even_steps_and_its_own_last() {
-    for each in 1..=3 {
+    for each in 1..=5 {
         let (mut pace, now) = steady(24);
         pace.plan(now, each, 7);
         assert!(!pace.begins(6, now + ms(1)), "the first is not made yet");
@@ -48,7 +55,7 @@ fn a_frame_s_pictures_come_at_even_steps_and_its_own_last() {
 
 #[test]
 fn a_card_that_is_late_does_not_put_the_engine_s_own_behind_the_next_frame() {
-    for each in 1..=3 {
+    for each in 1..=5 {
         let (mut pace, now) = steady(30);
         pace.plan(now, each, 7);
         assert!(pace.begins(0, now + ms(29)));

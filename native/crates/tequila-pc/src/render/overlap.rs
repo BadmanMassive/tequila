@@ -108,9 +108,9 @@ pub(super) fn says() -> bool {
 }
 
 /// Whether the player's settings are such that it is worth it: Ray Reconstruction, and beside the next frame no more than pictures DLSS generates. (They
-/// are made on a queue of their own, behind the end.)
+/// are made on a queue of their own, behind the end. ANR has its own way with queues: what it makes stays on the engine's.)
 pub(super) fn wanted() -> bool {
-    super::rr::on() && configured() && !super::sides::before("overlap")
+    super::upscaler::may_be_dlss() && super::rr::on() && configured() && !super::sides::before("overlap")
 }
 
 /// The settings alone. The screen needs this to choose its queue, so it must not depend on that queue already being ready.

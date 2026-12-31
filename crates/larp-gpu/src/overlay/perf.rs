@@ -1286,11 +1286,12 @@ mod sampler {
                     Some(crate::xess::version().map_or_else(|| "XeSS".to_owned(), |v| format!("XeSS {v}"))),
                     None,
                 ),
+                crate::dlss::ANR => (Some("ANR".to_owned()), None),
                 _ => (None, None),
             };
             let adv_sample = super::super::advisor::latest_sample();
             let ray_reconstruction = adv_sample.is_some_and(|s| s.ray_reconstruction)
-                || (upscaler_id == crate::dlss::DLSS && crate::rr::ready());
+                || (matches!(upscaler_id, crate::dlss::DLSS | crate::dlss::ANR) && crate::rr::ready());
             let neural_rendering = adv_sample.is_some_and(|s| s.neural_rendering)
                 || crate::dlss::nr::epoch() != 0;
             let account = crate::hostmem::now();

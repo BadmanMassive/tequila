@@ -167,7 +167,7 @@ impl Placement {
         if pressure == Pressure::Normal || !self.spill {
             return false;
         }
-        self.beside(pressure, capacity(), b.local, super::rr::enabled() && super::dlss::has_dlss())
+        self.beside(pressure, capacity(), b.local, super::rr::enabled() && super::dlss::may_reconstruct())
     }
 
     fn guard(self, pressure: Pressure) -> bool {

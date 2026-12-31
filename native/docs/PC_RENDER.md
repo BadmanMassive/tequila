@@ -1344,7 +1344,7 @@ frame heaps and the thread that draws to the one that feeds the card. The settin
 how often and how long the driver slept, and how many presents had a tick's number. While DLSS generates frames the driver gets On
 even if the saved choice is Off. That choice takes effect again when generation stops.
 
-`tickhold.rs`: with no generated pictures or one a frame (up to three on an RTX 40 with its gate opened, unless the INT8 proxy makes them, and as many as an RTX 50 makes by itself), and presents the screen does not hold, we hold the tick ourselves instead (`LARP_SL_REFLEX_SLEEP`:
+`tickhold.rs`: with no generated pictures or one a frame (up to three on an RTX 40 with its gate opened, unless the INT8 proxy makes them, as many as an RTX 50 makes by itself, and up to five by ANR), and presents the screen does not hold, we hold the tick ourselves instead (`LARP_SL_REFLEX_SLEEP`:
 `1` leaves it to the driver; `LARP_PC_REFLEX_MFG_HOLD=0` leaves it what an RTX 50 makes above 2x). It follows on a fence when the card is done with each submission, and lets a tick begin just so early that its lists come as the card runs out of work.
 Where a limit of the frame rate holds the pictures, a tick begins as much later as they wait for its clock, in DLSS's 3x and 4x (not XeMFG's) over some frames
 (`LARP_TICK_HOLD_CAP=0`: not, and the driver may take the ticks there but with XeMFG, as with `LARP_PC_TICKHOLD_TRANSITIONS=0`). `LARP_TICK_HOLD_...` are Tequila's switches for trying. Where presents stand however late the ticks begin, the hold gives up for half a minute, twice as
@@ -1750,9 +1750,11 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `ray_reconstruction = force on`, `LARP_RR_FORCE=1` | Ray Reconstruction stays on a card with less than 9.5 GiB for us while pictures are generated or memory is short (`rr.rs`) |
 | `LARP_AMD_GLASS_PREPASS=1`, `0` | on AMD's cards: the program for the depth of panes of glass is made on all, or on none; by default on RDNA 3 alone (`guard.rs`) |
 | `LARP_FSR_AUTO_EXPOSURE=0`, `LARP_FSR_PRE_EXPOSURE=<number>` | FSR has the engine's exposure alone; and this for what the picture was multiplied with (`fsr.rs`) |
+| `LARP_ANR_PRE_EXPOSURE=<number>` | ANR's Ray Reconstruction is always told that the picture was multiplied with this (1: what the engine says), instead of a number that fits how bright the picture is (`anr_light.rs`) |
 | `LARP_SWAP_BUFFERS=<2 to 4>` | buffers of the window (3) |
 | `LARP_XESS_ALLOW_TEARING=1` | pictures shown by Intel's library do not wait for the screen's refresh either |
 | `LARP_DRIVER_THREADS=0`, `1` | By default the driver's `D3D Background` threads stay on all slower cores (E-cores) of an Intel that has two kinds of cores and at least four slower ones; elsewhere Windows schedules them. `0` leaves them to Windows everywhere. Set `1` to restore pinning to the two highest-numbered logical processors available to the process when at least twelve are allowed (`driver.rs`). |
+| `LARP_FRAME_GENERATOR=anr` (the option `frame_generator`) | Apex Neural Rendering makes the pictures between the engine's (`anrfg.rs`, experimental), one to five to a frame on any card, from the folder `LARP_ANR_PATH` names or `anr` beside the program. Shown and paced as FSR's are. With two or more to a frame the engine's next present waits until the card has made the last one's pictures, so that none come too late to be shown. While it gets ready the frames are shown as they are |
 | `LARP_FRAME_GENERATOR=xess` (the option `frame_generator`) | Intel makes the pictures between the engine's (`xefg.rs`): `libxess_fg.dll` and `libxell.dll` from `LARP_XESS_PATH` or the folder `xess` beside the program. The window's buffers are Intel's then, which shows the pictures at even steps itself; Reflex and Frame Warp rest, Intel's latency library is at work in their place. One picture to a frame, up to three on Intel's cards. Switched while the game runs |
 | `LARP_PRESENT_UNLOCKED=0` | the thread that shows generated pictures keeps the window's lock during a present ("Long frames") |
 | `LARP_PC_SUBMIT_WARM=0` | calls that hand lists over are not looked at: no line for one of 5 ms or more, and copies that go ahead of a frame's end are in no sum ("Calls that take long"). Nothing is warmed either way |
@@ -1868,7 +1870,7 @@ list of ours where they stand.
 
 | Setting | Environment | What it does |
 |---|---|---|
-| `upscaler` | `LARP_UPSCALER` | `dlss`, `fsr`, `xess` (`xess.rs`; Intel's `libxess.dll` from `LARP_XESS_PATH` or the folder `xess`, loaded only for this choice), or `off` for the engine's own (then `LARP_PC_SCALE` says how large it draws). Not set: DLSS where the card has it, else FSR where its library is there, else the engine's own. `LARP_UPSCALER=off` loads nothing of NVIDIA's or AMD's at all |
+| `upscaler` | `LARP_UPSCALER` | `dlss`, `fsr`, `xess` (`xess.rs`; Intel's `libxess.dll` from `LARP_XESS_PATH` or the folder `xess`, loaded only for this choice), `anr` (`anr.rs`, experimental; `anr.dll` and its files from `LARP_ANR_PATH` or the folder `anr`; until it is ready the best of the others does it), or `off` for the engine's own (then `LARP_PC_SCALE` says how large it draws). Not set: DLSS where the card has it, else FSR where its library is there, else the engine's own. `LARP_UPSCALER=off` loads nothing of NVIDIA's or AMD's at all |
 | `upscaler_mode` | `LARP_UPSCALER_SCALE` | how much of the output's width and height is drawn: `quality` (two thirds) if not set |
 | `ray_reconstruction` | `LARP_RR` | DLSS takes the noise out of traced light too (`rr.rs`): `off` if not set |
 | `rr_preset` | `LARP_RR_PRESET` | the model for that, a letter: D if not set; E stands in for F where the driver is older than 580.00 |

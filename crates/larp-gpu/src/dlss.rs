@@ -76,6 +76,8 @@ pub const OWN: u32 = 0;
 pub const DLSS: u32 = 1;
 pub const FSR: u32 = 2;
 pub const XESS: u32 = 3;
+/// Only the native version has it (Apex Neural Rendering); its panels are drawn by the same code.
+pub const ANR: u32 = 4;
 /// Asked for: the default ([`ask_upscaler`]).
 const DEFAULT: u32 = u32::MAX;
 

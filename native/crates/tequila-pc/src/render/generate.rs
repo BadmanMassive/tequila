@@ -4,7 +4,7 @@
 //! the screen and may write again before that is shown, so they are copied there ([`copied`]); its camera, read at the same place ([`camera`]); and
 //! the picture itself, at the present (`screen_generated.rs`). The engine records the next frame while this one is still to be shown: what was
 //! gathered waits until the list it belongs to goes to the card ([`ran`]), which the thread that shows frames does. From Darner's `dlssfg.rs`
-//! (GPL-3.0-or-later). NVIDIA's ([`super::dlssg`]) and AMD's ([`super::fsrfg`]) make them for our window; Intel's shows them by itself
+//! (GPL-3.0-or-later). NVIDIA's ([`super::dlssg`]) and AMD's ([`super::fsrfg`]) and ANR's ([`super::anrfg`]) make them for our window; Intel's shows them by itself
 //! ([`super::xefg`]), as NVIDIA's does where its Streamline is there ([`super::streamline`]).
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
@@ -19,8 +19,10 @@ use windows::core::Interface;
 use super::textures::Tex;
 use crate::d3d::err;
 
-/// The most there are to each of the engine's frames.
+/// The most there are to each of the engine's frames, by anybody but ANR.
 pub(super) const MOST: u32 = 3;
+/// ANR's most.
+const MOST_BY_ANR: u32 = tequila_anr::MOST_BETWEEN;
 
 fn held<T>(lock: &'static Mutex<T>) -> MutexGuard<'static, T> {
     lock.lock().unwrap_or_else(|e| e.into_inner())
@@ -36,6 +38,8 @@ pub(super) enum Generator {
     Fsr,
     /// Intel's, in the window's own buffers ([`super::xefg`]).
     Xess,
+    /// Apex Neural Rendering's, on any card, experimental ([`super::anrfg`]).
+    Anr,
 }
 
 impl Generator {
@@ -44,12 +48,13 @@ impl Generator {
             Generator::Dlss => "DLSS",
             Generator::Fsr => "FSR",
             Generator::Xess => "XeSS",
+            Generator::Anr => "ANR",
         }
     }
 }
 
 static ASKED: AtomicU32 = AtomicU32::new(0);
-/// As the settings have it: 1 DLSS, 2 FSR, 3 XeSS; 0: DLSS where the card has it, else FSR.
+/// As the settings have it: 1 DLSS, 2 FSR, 3 XeSS, 4 ANR; 0: DLSS where the card has it, else FSR.
 static WHO: AtomicU32 = AtomicU32::new(0);
 /// The launcher's XeSS count applies until the first live generator or count change.
 static XESS_START: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -85,6 +90,7 @@ struct Stands {
 
 static DLSS: Stands = Stands { offered: OnceLock::new(), gave_up: OnceLock::new() };
 static FSR: Stands = Stands { offered: OnceLock::new(), gave_up: OnceLock::new() };
+static ANR: Stands = Stands { offered: OnceLock::new(), gave_up: OnceLock::new() };
 
 impl Stands {
     fn offers(&self) -> Result<u32, String> {
@@ -98,7 +104,7 @@ impl Stands {
 
 /// So many pictures to each of the engine's frames from its next present on (0: none).
 pub fn ask(count: u32) {
-    ASKED.store(count.min(MOST), Relaxed);
+    ASKED.store(count.min(MOST_BY_ANR), Relaxed);
     XESS_START.store(u32::MAX, Relaxed);
 }
 
@@ -115,9 +121,39 @@ fn generator() -> Generator {
         // (Rather FSR's than none where Intel's cannot be had, as in Tequila's `xefg.rs`; the menu says so.)
         3 if super::xefg::why_not().is_some() && FSR.offers().is_ok() => Generator::Fsr,
         3 => Generator::Xess,
+        // (While it gets ready there are none. Once it is clear that it does not come, another's are better than none.)
+        4 if !anr_is_out() => Generator::Anr,
         _ if DLSS.offers().is_err() && FSR.offers().is_ok() => Generator::Fsr,
         _ => Generator::Dlss,
     }
+}
+
+/// ANR is the generator that is chosen, whether or not any are made.
+pub(crate) fn anr_is_chosen() -> bool {
+    WHO.load(Relaxed) == 4
+}
+
+/// ANR's pictures are asked for.
+pub(super) fn wants_anr() -> bool {
+    anr_is_chosen() && ASKED.load(Relaxed) > 0
+}
+
+/// It makes none in this run, or its files are not there.
+fn anr_is_out() -> bool {
+    ANR.gave_up.get().is_some() || matches!(ANR.offered.get(), Some(Err(_))) || !super::anr::may_come()
+}
+
+fn anr_offers() -> Result<u32, String> {
+    if ANR.offered.get().is_none() && ANR.gave_up.get().is_none() { Err(super::anr::stands()) } else { ANR.offers() }
+}
+
+/// What ANR says of its own. (The first answer counts.)
+pub(super) fn offered_by_anr(most: Result<u32, String>) {
+    match &most {
+        Ok(most) => tracing::info!("frame generation: ANR makes up to {most} pictures to a frame here"),
+        Err(why) => tracing::info!("frame generation: none by ANR here: {why}"),
+    }
+    let _ = ANR.offered.set(most.map(|most| most.min(MOST_BY_ANR)));
 }
 
 /// So many the driver offers of DLSS's for the card by itself, and so many are asked for at the most since it refused more.
@@ -187,6 +223,7 @@ pub(super) fn give_up(who: Generator, why: String) {
     match who {
         Generator::Dlss => _ = DLSS.gave_up.set(why),
         Generator::Fsr => _ = FSR.gave_up.set(why),
+        Generator::Anr => _ = ANR.gave_up.set(why),
         Generator::Xess => super::xefg::fails(&why),
     }
 }
@@ -240,6 +277,7 @@ pub(crate) fn status() -> String {
     let own = super::upscaler::who() == super::upscaler::Who::Own;
     let instead = || match super::xefg::why_not() {
         Some(why) if who == Generator::Fsr && WHO.load(Relaxed) == 3 => format!(" in the place of XeSS ({why})"),
+        _ if anr_is_chosen() && who != Generator::Anr => format!(" in the place of ANR ({})", ANR.offers().err().filter(|_| ANR.offered.get().is_some() || ANR.gave_up.get().is_some()).unwrap_or_else(super::anr::stands)),
         _ => String::new(),
     };
     let other = OTHERWISE.load(Relaxed);
@@ -249,11 +287,21 @@ pub(crate) fn status() -> String {
         }
         _ if asked == 0 => "Frame generation is off".into(),
         Ok(0) => "Frame generation rests while a cutscene plays".into(),
-        Ok(_) if own => "No frame generation: it needs DLSS, FSR or XeSS as the upscaler".into(),
+        Ok(_) if own => "No frame generation: it needs DLSS, FSR, XeSS or ANR as the upscaler".into(),
+        Ok(_) if who == Generator::Anr && super::anrfg::comes() => "Frame generation: ANR gets ready. The first time can take a minute.".into(),
         Ok(made) if made < asked => format!("Frame generation: {}x by {name}, the most it does on this card{}", made + 1, instead()),
         Ok(made) => format!("Frame generation: {}x by {name}{}", made + 1, instead()),
         Err(why) => format!("No frame generation: {name}: {why}"),
     }
+}
+
+/// Who makes fewer pictures than `count` to a frame, and how many times as many are shown then: for the menu's row, which has what the player chose.
+pub(crate) fn fewer_than(count: u32) -> Option<String> {
+    wanted().ok().and_then(|made| fewer_by(count, made, asked().1))
+}
+
+fn fewer_by(count: u32, made: u32, who: Generator) -> Option<String> {
+    (0 < made && made < count).then(|| format!("{}: {}x", who.name(), made + 1))
 }
 
 /// What the player asks for.
@@ -262,7 +310,11 @@ pub(super) fn asked() -> (u32, Generator) {
         u32::MAX => ASKED.load(Relaxed),
         n => n,
     };
-    (count, generator())
+    if wants_anr() {
+        super::anr::begin();
+    }
+    let who = generator();
+    (if who == Generator::Anr { count } else { count.min(MOST) }, who)
 }
 
 /// Intel's are asked for, and can be had: the window's buffers are to be its. (Also while none are made: it is not made anew for each cutscene.)
@@ -286,6 +338,7 @@ pub(super) fn wanted_by((count, who): (u32, Generator)) -> Result<u32, String> {
     allowed(count, || match who {
         Generator::Dlss => DLSS.offers().map(|most| super::streamline::most(most).min(REFUSED_ABOVE.load(Relaxed))),
         Generator::Fsr => FSR.offers(),
+        Generator::Anr => anr_offers(),
         Generator::Xess => super::xefg::why_not().map_or_else(|| Ok(super::xefg::most()), Err),
     })
 }

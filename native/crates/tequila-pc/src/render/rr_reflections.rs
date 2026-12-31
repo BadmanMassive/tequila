@@ -287,7 +287,7 @@ impl Recorder {
 
     pub(super) unsafe fn capture_reflections(&mut self, pipe: Pipe, hash: u64) -> bool {
         let scene = hash == super::super::rr_hit::RESOLVE;
-        if pipe != Pipe::Compute || !super::super::dlss::has_dlss() || !super::super::rr::on() || super::super::raw::goes()
+        if pipe != Pipe::Compute || !super::super::dlss::may_reconstruct() || !super::super::rr::on() || super::super::raw::goes()
             || (!scene && !water()) || (!PREPASS.contains(&hash) && !rays()) {
             return false;
         }

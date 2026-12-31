@@ -11,7 +11,7 @@
 //! With the mode on the tick is held by us as a rule and not by the driver ([`super::tickhold`]), whose own mode is off then: its sleep has no margin,
 //! and with it on a present stands until the card is nearly done. The markers go on. The driver has the ticks where the screen's refresh holds the
 //! presents, where more pictures are generated to a frame than the card makes by itself (but on an RTX 40 with its gate opened, unless the INT8 proxy
-//! makes them: [`paced_as`]), and where the hold gave up ([`own_hold`]). `LARP_SL_REFLEX_SLEEP`: `1` the driver always, `hold` always the hold, `0` nobody. The rules are those of Tequila's `crates/larp-gpu/src/reflex.rs`.
+//! makes them: [`paced_as`]; and but for ANR's: [`shown_by_us`]), and where the hold gave up ([`own_hold`]). `LARP_SL_REFLEX_SLEEP`: `1` the driver always, `hold` always the hold, `0` nobody. The rules are those of Tequila's `crates/larp-gpu/src/reflex.rs`.
 //!
 //! Where NVIDIA's Streamline is set up ([`super::streamline`]) the mode, the sleeps and the markers go through it, which passes them on to the driver: its
 //! frame generation goes by them. At native DLSS 2x the hold can feed the card earlier, as in Classic, and so it can in the 3x and more that an RTX 50
@@ -225,6 +225,13 @@ const fn paced_as(each: u32, ada: bool, proxy: bool, own: bool) -> u32 {
     if own || ada && each > 1 && !proxy { 1 } else { each }
 }
 
+/// The same for the others. ANR's pictures are shown by us at any number ([`super::generate::Pace`]), and the driver's sleep knows nothing of them: at 6x it
+/// held no tick at all (0.0 ms), each frame waited behind another one, its pictures were there more than a frame late, and about half were left out. So they
+/// are held as in 2x.
+const fn shown_by_us(anr: bool, each: u32) -> u32 {
+    if anr && each > 1 { 1 } else { each }
+}
+
 /// Whether we hold the ticks. `each`: pictures generated to a frame; `useful`: what the hold says of itself with those; `refresh`: the screen holds the
 /// presents; `paced`: Streamline needs the driver's sleep.
 fn own_hold(holder: Holder, each: u32, useful: bool, refresh: bool, given_up: bool, paced: bool) -> bool {
@@ -352,7 +359,8 @@ fn meant() -> (u8, u32) {
     let streamline = super::streamline::active();
     let policy = holder();
     let xemfg = dlss && xemfg();
-    let alike = if streamline && dlss { paced_as(each, super::dlss::on_ada(), super::unlock::proxy(), mfg_hold() && by_the_card(each)) } else { each };
+    let anr = asked.1 == super::generate::Generator::Anr;
+    let alike = if streamline && dlss { paced_as(each, super::dlss::on_ada(), super::unlock::proxy(), mfg_hold() && by_the_card(each)) } else { shown_by_us(anr, each) };
     let (useful, given_up, blind) = (super::tickhold::useful(), super::tickhold::given_up(), super::tickhold::blind());
     let (counted, useful, given_up, capped) = kept(xemfg, alike, useful, given_up, blind, cap_holds());
     let left = FG_REFUSED.load(Relaxed) || HALVED.load(Relaxed);
@@ -949,6 +957,14 @@ pub(super) mod tests {
         assert!(auto(3, 3, false, true, usual, fine) && !auto(4, 3, false, true, usual, fine));
         // Neither one picture, nor an RTX 40 (with its gate opened or not), nor an older card counts as such.
         assert!(!own_mfg(0, 5, 5, false) && !own_mfg(1, 5, 5, false) && (1..=5).all(|each| !own_mfg(each, 1, 5, false) && !own_mfg(each, 0, 5, false)));
+    }
+
+    #[test]
+    fn anr_s_pictures_are_held_as_in_2x_whatever_their_number() {
+        let auto = |anr, each, given_up| own_hold(Holder::Auto, shown_by_us(anr, each), true, false, given_up, false);
+        assert!((0..=5).all(|each| auto(true, each, false) && !auto(true, each, true)));
+        // Nothing changes for the others.
+        assert_eq!([0, 1, 2, 3].map(|each| auto(false, each, false)), [true, true, false, false]);
     }
 
     #[test]

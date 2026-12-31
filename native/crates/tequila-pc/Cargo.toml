@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 serde_json = "1"
 blake3.workspace = true
+tequila-anr.workspace = true
 tequila-input.workspace = true
 tequila-overlay.workspace = true
 tequila-sound.workspace = true

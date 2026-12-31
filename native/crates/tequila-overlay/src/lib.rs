@@ -18,7 +18,7 @@ pub struct Now {
     /// The size the engine draws in and the picture's; none without an upscaler of ours.
     pub drawn_for: Option<[u32; 4]>,
     pub output: Option<(u32, u32)>,
-    /// The upscaler: nothing, DLSS, FSR, XeSS (0 to 3), which model of DLSS, and its version where one is known.
+    /// The upscaler: nothing, DLSS, FSR, XeSS, ANR (0 to 4), which model of DLSS, and its version where one is known.
     pub upscaler: u32,
     pub model: Option<String>,
     pub upscaler_version: Option<String>,
@@ -53,7 +53,7 @@ pub struct Now {
     pub window: Option<(u32, u32)>,
 }
 
-pub use dlss::{DLSS, FSR, XESS};
+pub use dlss::{ANR, DLSS, FSR, XESS};
 pub use framewarp::{OverlayStats as Warp, WarpState};
 
 static NOW: Mutex<Option<Now>> = Mutex::new(None);
@@ -102,6 +102,7 @@ mod dlss {
     pub const DLSS: u32 = 1;
     pub const FSR: u32 = 2;
     pub const XESS: u32 = 3;
+    pub const ANR: u32 = 4;
 
     pub(crate) fn dispatch_sizes() -> Option<[u32; 4]> {
         super::of(|n| n.drawn_for)

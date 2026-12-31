@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::Interface;
 
 use super::dlss_inputs::{self, Masks, Numbers, done_with, room, says};
-use super::{dlss_resets, fsr, xess};
+use super::{anr, dlss_resets, fsr, xess};
 use super::overlap;
 use super::passes::{Batch, Is, turn_batch, turn_pair};
 use super::recorder::Recorder;
@@ -342,6 +342,13 @@ struct Feature {
 enum Other {
     Fsr(fsr::Context),
     Xess(xess::Context),
+    Anr(anr::Context),
+}
+
+impl Other {
+    fn is_anr(&self) -> bool {
+        matches!(self, Other::Anr(_))
+    }
 }
 
 /// Features made before a picture asks for them ([`make_ahead`]): Ray Reconstruction's, and DLSS's own.
@@ -424,11 +431,17 @@ impl Rebuilt {
 static CONTEXTS: Mutex<Option<HashMap<usize, Asked>>> = Mutex::new(None);
 /// Count the actual backend, including a failed FSR/XeSS creation falling back to DLSS.
 static DLSS_CONTEXTS: AtomicUsize = AtomicUsize::new(0);
-/// Those that AMD's or Intel's library serves.
+/// Those that another library serves, and how many of them ANR's.
 static OTHER_CONTEXTS: AtomicUsize = AtomicUsize::new(0);
+static ANR_CONTEXTS: AtomicUsize = AtomicUsize::new(0);
 
 pub(super) fn has_dlss() -> bool {
     there() && DLSS_CONTEXTS.load(Acquire) != 0
+}
+
+/// Whether the engine has one that can take the noise out of rays: DLSS or ANR.
+pub(super) fn may_reconstruct() -> bool {
+    has_dlss() || ANR_CONTEXTS.load(Acquire) != 0
 }
 
 /// LARP_PC_DLSS_PIPE_OPT=0 restores separate raw distance, XeSS barriers and neural recording.
@@ -575,15 +588,18 @@ extern "system" fn create(context: *mut usize, desc: *const u8, _memory: usize) 
         let mut asked = Asked { flags: field(desc, 0x10), most: [field(desc, 0x14), field(desc, 0x18)], ..Asked::default() };
         // (The engine begins anew with every reset, which is when another upscaler counts.)
         let who = upscaler::who();
-        if matches!(who, Who::Fsr | Who::Xess) {
+        let output = [field(desc, 0x1C), field(desc, 0x20)];
+        anr::describes(asked.flags, asked.most, output);
+        if matches!(who, Who::Fsr | Who::Xess | Who::Anr) {
             let device = super::card::get().map(|card| card.device.clone()).ok_or("there is no card".to_owned());
             let made = device.and_then(|device| match who {
                 Who::Fsr => fsr::Context::new(&device, desc).map(Other::Fsr),
+                Who::Anr => anr::Context::new(asked.flags, asked.most, output).map(Other::Anr),
                 _ => xess::Context::new(&device, asked.flags, asked.most, [field(desc, 0x1C), field(desc, 0x20)]).map(Other::Xess),
             });
             match made {
                 Ok(context) => asked.other = Some(context),
-                Err(why) => tracing::warn!("{}: not made: {why}{}", if who == Who::Fsr { "FSR" } else { "XeSS" }, if there() { "; DLSS does it" } else { "" }),
+                Err(why) => tracing::warn!("{}: not made: {why}{}", match who { Who::Fsr => "FSR", Who::Anr => "ANR", _ => "XeSS" }, if there() { "; DLSS does it" } else { "" }),
             }
         }
         tracing::info!("upscaler: the engine begins with it: at most {:?}, to {:?}, marks {:#x}", asked.most, [field::<u32>(desc, 0x1C), field::<u32>(desc, 0x20)], asked.flags);
@@ -596,6 +612,7 @@ extern "system" fn create(context: *mut usize, desc: *const u8, _memory: usize) 
             }
         } else {
             OTHER_CONTEXTS.fetch_add(1, Release);
+            ANR_CONTEXTS.fetch_add(asked.other.as_ref().is_some_and(Other::is_anr).into(), Release);
         }
         let name = NEXT.fetch_add(1, Relaxed);
         held(&CONTEXTS).get_or_insert_default().insert(name, asked);
@@ -616,6 +633,7 @@ extern "system" fn destroy(context: *mut usize, _memory: usize) -> u32 {
                 DLSS_CONTEXTS.fetch_sub(1, Release);
             } else {
                 OTHER_CONTEXTS.fetch_sub(1, Release);
+                ANR_CONTEXTS.fetch_sub(asked.other.as_ref().is_some_and(Other::is_anr).into(), Release);
             }
             leave(asked.feature);
             leave(asked.rays);
@@ -654,15 +672,15 @@ extern "system" fn query(context: *mut usize, desc: *mut u8) -> u32 {
     }
     let context = if asks_context() { context } else { std::ptr::null_mut() };
     let desc = desc.cast_const();
-    // (Whether another than DLSS makes the pictures of what is asked about.)
+    // (Whether another than DLSS makes the pictures of what is asked about. ANR has Ray Reconstruction, and wants the same of the engine as DLSS.)
     let mut other = false;
     if !context.is_null() {
         // SAFETY: the engine's place for what `create` gave it.
         let name = unsafe { context.read() };
         let mut all = held(&CONTEXTS);
-        other = all.as_ref().and_then(|all| all.get(&name)).is_some_and(|asked| asked.other.is_some());
+        other = all.as_ref().and_then(|all| all.get(&name)).is_some_and(|asked| asked.other.as_ref().is_some_and(|other| !other.is_anr()));
         // SAFETY: a description of the engine's.
-        let said = all.as_mut().and_then(|all| unsafe { match all.get_mut(&name)?.other.as_mut()? { Other::Fsr(context) => context.query(desc), Other::Xess(_) => None } });
+        let said = all.as_mut().and_then(|all| unsafe { match all.get_mut(&name)?.other.as_mut()? { Other::Fsr(context) => context.query(desc), Other::Xess(_) | Other::Anr(_) => None } });
         if let Some(DONE) = said {
             return DONE;
         }
@@ -752,7 +770,7 @@ fn evaluation_result(said: u32, accepted: u32, rays: bool) -> Result<(), String>
 
 pub(super) fn log_state(reason: &str) {
     let rr_backoff = rr::paused();
-    let rr_on = upscaler::may_be_dlss() && rr::enabled() && !rr::no_room_active() && !rr_backoff;
+    let rr_on = (upscaler::may_be_dlss() || upscaler::by_anr()) && rr::enabled() && !rr::no_room_active() && !rr_backoff;
     if !rr_on {
         raw::without_rr(reason);
     }
@@ -1238,7 +1256,7 @@ fn release_rr(unwanted: u32, short: bool, release_on_pressure: bool) -> bool {
 }
 
 /// What Ray Reconstruction wants to know of the surfaces, out of the engine's textures.
-fn rays_guides<'a>(
+pub(super) fn rays_guides<'a>(
     renderer: &super::recorder::Renderer,
     batch: &Batch,
     found: &'a rr::Found,
@@ -1443,6 +1461,31 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
     let reset = unsafe { field::<u8>(desc, 0x198) } != 0;
     let mut all = held(&CONTEXTS);
     let asked = all.as_mut().and_then(|all| all.get_mut(&name)).ok_or("the engine did not begin with it")?;
+    if let Some(Other::Anr(context)) = &mut asked.other {
+        let engines = anr::Engines {
+            color: &color,
+            depth: &depth,
+            vectors: &vectors,
+            out: &out,
+            exposure: exposure.as_ref(),
+            masks: [0xD8, 0x108].map(|offset| renderer.textures.get(at(offset))),
+            output,
+            numbers,
+            said: super::generate::Said {
+                render,
+                vectors_size: if asked.flags & VECTORS_AT_OUTPUT != 0 { output } else { render },
+                vectors_scale: numbers.vectors_scale,
+                jitter,
+                reset: reset || supplied != numbers,
+                planes: [number(0x19C), number(0x1A0)],
+                fov: number(0x1A4),
+                inverted: asked.flags & DEPTH_INVERTED != 0,
+                vectors_jittered: asked.flags & VECTORS_JITTERED != 0,
+            },
+        };
+        // SAFETY: the caller's.
+        return unsafe { anr::picture(context, r, &renderer, &engines) };
+    }
     let reset = if asked.other.is_none() {
         let frame = renderer.space.frames();
         dlss_resets::watch(&dlss_resets::Picture { context: name, frame, last: asked.last_frame, asked: reset, supplied, sound: numbers });
@@ -1749,6 +1792,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                         };
                         context.record(list, &picture)
                     }
+                    Other::Anr(_) => Err("it has a way of its own".to_owned()),
                 }
             };
             if ours {
