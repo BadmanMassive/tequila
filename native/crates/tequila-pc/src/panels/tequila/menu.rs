@@ -107,6 +107,7 @@ pub(super) struct Menu {
     limiter_seen: u64,
     raw_seen: &'static str,
     rr_paused: bool,
+    vipt_seen: String,
     exit_pending: bool,
     pub(super) mods: ModsPage,
 }
@@ -397,6 +398,8 @@ fn text(o: &Shown, pick: Pick) -> String {
         None if target == Target::NrStyle => "default (Standard)".into(),
         Some(i) if target == Target::NrPreset => larp_game::settings::NR_PRESET_NAMES.get(i).copied().unwrap_or(o.def.choices[i].text).into(),
         None if target == Target::NrPreset => "default (Auto)".into(),
+        Some(i) if target == Target::ViptProfile => ["Normal", "Light", "High", "Max"][i].into(),
+        None if target == Target::ViptProfile => "default (Normal)".into(),
         Some(i) => o.def.choices[i].text.into(),
         None if o.usual.is_empty() => "title".into(),
         None if target.in_block() => format!("title ({})", o.usual),
@@ -686,7 +689,8 @@ impl Menu {
                 self.show();
             }
         } else if self.limiter_seen != advisor::generation()
-            || (self.page == RAY_TRACING_PAGE && (self.rr_paused != render::raw::rr_paused() || render::raw::armed() && self.raw_seen != render::raw::status()))
+            || (self.page == RAY_TRACING_PAGE
+                && (self.rr_paused != render::raw::rr_paused() || render::raw::armed() && self.raw_seen != render::raw::status() || self.vipt_seen != render::vipt::status()))
         {
             self.show();
         }
@@ -999,6 +1003,7 @@ impl Menu {
         self.limiter_seen = advisor::generation();
         self.rr_paused = self.page == RAY_TRACING_PAGE && render::raw::rr_paused();
         self.raw_seen = if self.page == RAY_TRACING_PAGE { render::raw::status() } else { "" };
+        self.vipt_seen = if self.page == RAY_TRACING_PAGE { render::vipt::status() } else { String::new() };
         overlay::show(match self.page {
             CONTROLS_PAGE => self.controls_panel(),
             MODS_PAGE => self.mods_panel(),
@@ -1088,6 +1093,15 @@ impl Menu {
                     reason.unwrap_or_else(|| larp_core::i18n::text("menu.f10.pt_next_reset"))
                 };
                 (detail.to_owned(), if reason.is_some() { Tone::Later } else { Tone::Now }, status(o))
+            }
+            Some(o) if matches!(o.def.target, Target::Vipt | Target::ViptProfile | Target::ViptSplit) => {
+                // (What it still needs is said and never turned on here: those options are the player's.)
+                let tone = match (render::vipt::on(), render::vipt::runs()) {
+                    (false, _) => Tone::Dim,
+                    (true, true) => Tone::Now,
+                    (true, false) => Tone::Later,
+                };
+                (render::vipt::status(), tone, status(o))
             }
             Some(o) if o.def.target == Target::RayReconstruction && paused => (
                 larp_core::i18n::text("menu.f10.rr_paused").to_owned(), Tone::Later, render::raw::LOW_VRAM.into()
