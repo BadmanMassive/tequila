@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixes
+- **Native starts under Linux again (`Ememas07#129`):** a check at the start freed the memory of a command list before closing it, which ended the program with vkd3d-proton. Affected were v1.0.1-rc1, v1.0.1-rc2 and v1.1.0-rc1. By **BadmanMassive**.
 - **HUD scale keeps the vehicle card and the large minimap whole (Native, `Ememas07#128`):** with a HUD scale other than 100 %, the card with a vehicle's name, the sign for the next turn and the game's large minimap were cut in two. Each is scaled in one piece now, also where `hud_placement` moves the radar alone. By **kole07139**, after reports by fvzm and ScottyDontNZ.
 
 ### Performance
