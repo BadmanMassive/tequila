@@ -1951,6 +1951,54 @@ and everything is as without it then. While Ray Reconstruction works, reflection
 (`raw.rs`); the quality of reflections stays at Ultra, and another upscaler has to wait for the next start. `LARP_RAW_SHADOWS=sun` or `1` does the same for
 shadows (`raw_shadows.rs`, form 81), from picture to picture. The programs of both are compiled before play. Nobody has yet seen the game run with either.
 
+## Light by paths (VIPT)
+
+`render/vipt.rs`, F10 > Ray Tracing > VIPT Path Tracing (`vipt`; off by default), after VIPT 0.4.2 by noasden. It is a hybrid: the engine draws its surfaces and
+shades the picture at the end as ever, but the light that falls on each pixel, what each mirrors, the light of lamps and the sun's shade come from paths of ours.
+Those go through the structures the engine builds for its own rays ("Structures for rays"), with its materials, textures, lamps, sun and sky. Ray Reconstruction
+makes a picture of it, so it runs only with ray tracing, DLSS and Ray Reconstruction on. It turns none of them on by itself. It is not the path tracing of
+`path_tracing`, and waits while that is on.
+
+| Setting | What it does |
+|---|---|
+| `vipt` | `on` or `off`, from the next frames on |
+| `vipt_profile` | `light`, `normal`, `high` or `max`: 1, 1, 2 or 4 paths for each pixel that go on 3, 6, 6 or 8 times. With `light` every other pixel sends no new path while it still knows a way |
+| `vipt_split` | the left half of the picture keeps the game's light, to compare |
+
+They have no variables. Once VIPT has been on since the start, End turns it off and on again and Shift + End does what `vipt_split` does, both until the game closes
+(`panels/mod.rs`); a key the player has for something else stays that.
+
+* **Where it stands.** `vipt/record.rs` is a part of the recorder. Before some of the engine's dispatches ours take over what was bound for them (materials, lamps, sky,
+  surfaces); at the final gather of its light probes the frame's paths are made; behind the passes that hand light on, ours is put where the final shading reads it.
+  `vipt/tracer.rs` has the order. The engine's programs are known by the hashes of the pack.
+* **Raw mirrors.** With Max Ray Tracing the engine resolves its mirrors without earlier frames, by other programs. Ours stand behind those as behind the usual ones, and
+  what `raw.rs` does to such mirrors is left out where ours go over them. Water's surface and depth are taken where its rays begin, as only that program has them in both.
+* **What ours find where.** Such a program runs on the engine's two tables with a root signature of its own. `vipt/places.rs` says for each register which entry of which
+  table it is, not how the pack binds the engine's program, and refuses a program that reads what has no place there.
+* **What is left out.** In a frame whose light is ours the engine's probes and its rays for mirrors do not run (ten programs, and the one of two for the mirrors that runs).
+  Whether it is ours is known from the last gather (`Here::runs`); a frame that stands back leaves nothing out from the next one on.
+* **When it stands back** the game's own light stays, whole, and F10 says why. What lasts is looked at once a frame (`Here::wanted`): the programs (a build made without `dxc` has
+  none), ray tracing, Ray Reconstruction, DLSS, `path_tracing`, raw shadows (`LARP_RAW_SHADOWS`), the size of the picture against the card's memory. The rest is looked at
+  in the frame (`begins`, `scenes`): that Ray Reconstruction made the last pictures, and that the structures were named in these frames and are built.
+* **What it holds.** One buffer of 448, 641 or 979 MiB by the size of the picture before DLSS, a few small ones, the pipelines, and eight textures for Ray Reconstruction.
+  Pictures of more than 2.6 million pixels before DLSS need a card with 12 GB. A thread makes all of it when it is turned on (a driver takes a minute or more for the programs
+  the first time). It goes ten seconds after something it needs is gone, at once when it is turned off in the menu, and a minute after End turned it off (`COMPARES`), for whoever presses that
+  wants to see both lights in turn; always once the card is through with the lists that may use it.
+* **Room on the card.** Windows puts memory made on a full card into the machine's and leaves it there, where the passes take thirty times as long. So the large buffer is asked
+  for first (`limit::ask`: textures nobody shows make room), made in a heap that is not resident, given the highest priority, and only then made resident
+  (`vipt/world.rs`). It waits 1.5 seconds for room with 256 MiB to spare, then takes room with 64, and after six seconds what there is. What is asked for does not count
+  as a full card for the textures right before the player (`pressure.rs`): it is still free.
+* **Ray Reconstruction** does not step aside for want of memory while VIPT is asked for (`rr::force_enabled`), as nothing else makes a picture of this light. It gets seven guides
+  in place of ours for the engine's light (`vipt/guides.rs`; an eighth texture, roughness alone, is written and not named), made on the engine's queue before NVIDIA's call, which may
+  run beside the next frame. When the light changes hands its history begins anew.
+* **Beside the game's own light** (`vipt_split`) the programs leave the left half of the picture alone, so nothing of the engine's light is left out in those frames, its haze stays on
+  both sides, and the card makes both lights.
+* **What is kept from frame to frame** is let go when the size, the profile or the light's owner changes. A camera that jumps is seen by the programs themselves. When the game's
+  clock leaps by more than twenty minutes (a night slept through, a time picked in the trainer) it goes several times over the 22 seconds the sky takes to follow, or the light
+  of the old hour would stay in the haze for about a minute.
+* **What it did** is in the log's line of the recorder ("VIPT: ... frames of ours"), and every 600 frames what the programs themselves counted (`vipt/looks.rs`), read without waiting.
+* **Its programs** (`shaders/vipt`) are compiled while the crate is built (`build_vipt.rs`), for three sizes of picture. None of them is in `render.pack`, and no program of the engine's changes.
+
 ## Not done yet
 
 * What else Ray Reconstruction could be told: water, glass, how mirrored things move, colours before what is seen through.

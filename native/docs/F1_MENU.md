@@ -86,6 +86,9 @@ The rows players change most (each is in its own tab too), then the pinned rows 
 | --- | --- | --- |
 | Ray tracing | menu `ray_tracing` | works |
 | Ray Reconstruction (DLSS) | menu `ray_reconstruction` | works |
+| VIPT Path Tracing | menu `vipt` | works at once, off by default. The row says what VIPT does now, or what it waits for |
+| VIPT profile | menu `vipt_profile` | works at once: Normal, Light, High, Max |
+| VIPT comparison | menu `vipt_split` | works at once: the left half keeps the game's light |
 | Ray Reconstruction preset | menu `rr_preset` | works |
 | Reflection quality | `reflection_quality` | works |
 | RT build (hardware) | menu `hw_rt_host` | works (one choice: there is one way) |
