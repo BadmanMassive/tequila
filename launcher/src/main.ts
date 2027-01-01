@@ -2659,23 +2659,38 @@ function nativeMfgNote(): string {
 /** Warning line + plain-English summary of what the CPU Profile will apply. */
 function cpuProfileNotes(): string {
   const id = config.launch.cpuProfile
+  const isNative = config.launch.engine === 'native'
+  const isAmd = hardware?.vendorId === 0x1002
+  const effectiveAsync = (workers: number, on: boolean): boolean =>
+    (isNative && !isAmd && workers > 5) ? true : on
   let detail: string
   let asyncNote = ''
-  const note = (workers: number, on: boolean): string => asyncComputeNote(workers, on, settingValue('async_compute_enabled') === 'default' ? undefined : settingValue('async_compute_enabled'))
-  if (config.launch.engine === 'native' && config.launch.waterSparkles) {
+  const note = (workers: number, on: boolean): string =>
+    asyncComputeNote(workers, on, settingValue('async_compute_enabled') === 'default' ? undefined : settingValue('async_compute_enabled'), isNative)
+  if (isNative && config.launch.waterSparkles) {
     detail = 'The water sparkle workaround keeps async compute off for this profile.'
   } else if (id === 'custom') {
     detail = 'Uses your manual Subrender Workers and Async Compute settings.'
     asyncNote = note(config.launch.subrenderWorkers, config.launch.asyncCompute)
   } else if (id === 'auto') {
-    if (hardware) asyncNote = note(hardware.cpuAuto.values.workers, hardware.cpuAuto.values.asyncCompute)
-    detail = hardware
-      ? withoutAsyncOn(hardware.cpuAuto.reason)
-      : 'Detecting your CPU…'
+    if (hardware) {
+      const eff = effectiveAsync(hardware.cpuAuto.values.workers, hardware.cpuAuto.values.asyncCompute)
+      asyncNote = note(hardware.cpuAuto.values.workers, eff)
+    }
+    const rawReason = hardware ? hardware.cpuAuto.reason : ''
+    const adjustedReason = (hardware && isNative && !isAmd && hardware.cpuAuto.values.workers > 5)
+      ? rawReason.replace(/, Async Compute Off(?=\.)/, '')
+      : withoutAsyncOn(rawReason)
+    detail = hardware ? adjustedReason : 'Detecting your CPU…'
   } else {
     const p = hardware?.cpuProfiles.find(profile => profile.id === id)
-    detail = p ? withoutAsyncOn(`Applies ${describeCpuValues(p.workers, p.asyncCompute)}.`) : ''
-    if (p) asyncNote = note(p.workers, p.asyncCompute)
+    if (p) {
+      const eff = effectiveAsync(p.workers, p.asyncCompute)
+      detail = withoutAsyncOn(`Applies ${describeCpuValues(p.workers, eff)}.`)
+      asyncNote = note(p.workers, eff)
+    } else {
+      detail = ''
+    }
   }
   return `
         <p class="setting-desc exp-note">Experimental — values are still being tuned with tester feedback. Switch back to Custom if anything gets worse.</p>
@@ -2685,14 +2700,22 @@ function cpuProfileNotes(): string {
 
 function renderLaunchFieldRow(field: LaunchFieldMeta): string {
   const id = field.control === 'dll' ? 'path-mfgUnlocker' : 'option-' + field.key
-  const waterOverride = field.key === 'asyncCompute' && config.launch.engine === 'native' && config.launch.waterSparkles
+  const isNative = config.launch.engine === 'native'
+  const waterOverride = field.key === 'asyncCompute' && isNative && config.launch.waterSparkles
   const val = waterOverride ? false : config.launch[field.key]
   const modified = isLaunchModified(field.key)
   const dim = getFieldDimState(field.key)
 
   let desc = dim.disabled && dim.offHint ? dim.offHint : field.description
   let extraAction = ''
-  if (field.key === 'asyncCompute' && !dim.disabled && config.launch.asyncCompute && config.launch.subrenderWorkers > 5) {
+  if (!dim.disabled && isNative) {
+    if (field.key === 'asyncCompute') {
+      desc = 'Use a dedicated compute queue when the game submits async work. In Native on discrete GPUs, this works with up to 8 Subrender Workers via context lending.'
+    } else if (field.key === 'subrenderWorkers') {
+      desc = 'Auto picks 6–7 recording workers on discrete GPUs with async compute lending, or up to 8 when async compute is off. Manual choices 6–8 keep async compute active in Native on discrete GPUs.'
+    }
+  }
+  if (field.key === 'asyncCompute' && !dim.disabled && !isNative && config.launch.asyncCompute && config.launch.subrenderWorkers > 5) {
     desc = 'Inactive with the selected worker count. Select Auto or 5 in Subrender Workers to enable game async compute.'
   }
 

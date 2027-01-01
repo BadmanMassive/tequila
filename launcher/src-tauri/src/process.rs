@@ -1332,9 +1332,11 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
 
     // A CPU profile other than custom replaces the manual pair at launch only;
     // the saved manual values come back when the profile is set to custom.
+    let is_native = native::chosen(config);
     let (workers, async_compute) =
         match crate::cpu_profile::resolve(&launch.cpu_profile, &crate::cpu_profile::detect()) {
             Some(values) => {
+                let values = crate::cpu_profile::for_engine(values, is_native, crate::settings::amd_gpu());
                 if !dry_run {
                     eprintln!(
                         "launcher: CPU profile {}: {}",
@@ -1398,12 +1400,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         child.env("LARP_VSYNC", "1");
     }
     // Apply after resolving the CPU profile. Keep the saved async preference intact.
-    let async_compute = async_compute && !(native::chosen(config) && launch.water_sparkles);
+    let async_compute = async_compute && !(is_native && launch.water_sparkles);
     if !async_compute {
         child.env("LARP_ASYNC_COMPUTE", "0");
     }
-    if async_compute && workers > 5 && !dry_run {
-        // Never silent: the engine log says it too (`subrender.rs`).
+    if async_compute && workers > 5 && !is_native && !dry_run {
+        // Never silent in Classic: the engine log says it too (`subrender.rs`).
+        // Native lends async compute contexts on discrete GPUs (`engine/beside.rs`).
         eprintln!(
             "launcher: {} subrender workers turn the game's async compute OFF (1 + {}x2 > 12 context slots) \
              unless async_compute_enabled is already off in settings.ini; choose Auto or 5 to keep it",

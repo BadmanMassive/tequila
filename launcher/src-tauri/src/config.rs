@@ -1243,15 +1243,17 @@ pub fn migrate_vk_cache_dir(paths: &mut Paths, base: &Path) -> bool {
 
 pub const VK_PROFILE_DIR: &str = "app.skuza.vodka";
 
-/// One-time check of profiles written before 0.3.0. Tequila 0.2.0 saved 8
-/// subrender workers by default, indistinguishable from a choice; with async
-/// compute requested, 1 render + 8x2 contexts exceed the title's 12 and its
-/// async compute queue is switched off without a word. Such a profile goes to
-/// Auto (5 with async compute, 8 when the game's own async compute is off).
+/// One-time check of Classic profiles written before 0.3.0. Tequila 0.2.0 saved 8
+/// subrender workers by default, indistinguishable from a choice; in Classic with
+/// async compute requested, 1 render + 8x2 contexts exceed the title's 12 and its
+/// async compute queue is switched off without a word. Such a Classic profile goes
+/// to Auto (5 with async compute, 8 when the game's own async compute is off).
+/// Native lends async compute contexts on discrete GPUs (`engine/beside.rs`), so
+/// Native profiles keep their explicit worker count intact.
 /// Returns whether the count changed. A later explicit choice is kept.
 fn review_workers(launch: &mut LaunchOptions) -> bool {
     launch.workers_reviewed = true;
-    if launch.subrender_workers > 5 && launch.async_compute {
+    if launch.engine != "native" && launch.subrender_workers > 5 && launch.async_compute {
         launch.subrender_workers = 0;
         return true;
     }
@@ -1577,6 +1579,13 @@ mod tests {
             assert!(!review_workers(&mut l.launch));
             assert_eq!(l.launch.subrender_workers, workers);
         }
+        // Native lends async contexts on discrete GPUs, so 8 + async_compute stays intact.
+        let mut native_cfg: Config = serde_json::from_str(
+            r#"{"launch":{"engine":"native","subrenderWorkers":8,"asyncCompute":true}}"#,
+        )
+        .unwrap();
+        assert!(!review_workers(&mut native_cfg.launch));
+        assert_eq!((native_cfg.launch.subrender_workers, native_cfg.launch.workers_reviewed), (8, true));
         // New profiles are reviewed already: a later explicit 8 is the user's choice.
         let mut new: Config = serde_json::from_str(r#"{"launch":{}}"#).unwrap();
         new.launch.workers_reviewed = LaunchOptions::default().workers_reviewed;
