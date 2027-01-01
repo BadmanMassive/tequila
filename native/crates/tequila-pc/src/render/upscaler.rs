@@ -15,7 +15,7 @@ use larp_game::hooks::Hooks;
 /// Who does it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Who {
-    /// The engine's own; [`crate::scale`] has it draw as large as is wished.
+    /// The engine's own temporal resolve. Explicit Off draws at output size.
     Own,
     Dlss,
     Fsr,
@@ -127,8 +127,9 @@ fn meant(which: u32, there: impl Fn(Who) -> bool) -> Who {
 }
 
 fn asked() -> Choice {
-    let who = super::raw::held_by(meant(ASKED.load(Relaxed), Who::there));
-    let part = if who == Who::Own { crate::scale::wished() } else { ASKED_PART.load(Relaxed) };
+    let which = ASKED.load(Relaxed);
+    let who = super::raw::held_by(meant(which, Who::there));
+    let part = if who == Who::Own { super::true_native::part(which) } else { ASKED_PART.load(Relaxed) };
     Choice { who, part, three: who == Who::Fsr && super::fsr::asked_3_1() }
 }
 
@@ -279,6 +280,7 @@ extern "system" fn pick() -> u32 {
 const GRID: i32 = 16;
 /// It counts so many of them in a row. Beyond pixel 4096 nothing is lit: at 5120 the right side had no lamps.
 const SQUARES: i32 = 256;
+pub(super) const LIT_LIMIT: i32 = SQUARES * GRID;
 
 /// With the settings of the smaller console (`LARP_CONSOLE=series-s`) the engine draws as much as is shown, or nearly, for DLAA and FSR Native AA at full scale,
 /// and only for these outputs; else two thirds.
@@ -302,7 +304,7 @@ fn drawn(who: Who, output: [i32; 2], part: f32) -> [i32; 2] {
 fn drawn_for_console(series_s: bool, who: Who, output: [i32; 2], part: f32) -> [i32; 2] {
     let part = for_console(series_s, who, output, part);
     // One part for both sides, so that the picture keeps its shape.
-    let part = part.min((SQUARES * GRID) as f32 / output[0].max(output[1]).max(1) as f32);
+    let part = part.min(LIT_LIMIT as f32 / output[0].max(output[1]).max(1) as f32);
     // Native AA takes the output as it is, including 1080 lines.
     let unit = if matches!(who, Who::Dlss | Who::Fsr) && part == 1.0 { 1 } else { GRID };
     output.map(|n| ((f64::from(n) * f64::from(part) / f64::from(unit)).round() as i32).min(n / unit).max(1) * unit)
@@ -368,6 +370,8 @@ pub unsafe fn install(base: usize, hooks: &'static Hooks, kept: bool) -> Result<
         // SAFETY: by contract; the bytes are compared.
         unsafe { larp_loader::detour(base + f.rva, f.entry, f.rip_relative, ours, original) }.map_err(|e| format!("the engine: {what} at +{:#x}: {e}", f.rva))?;
     }
+    // SAFETY: scale::install has run, and no title thread has started.
+    unsafe { super::true_native::install(base) };
     tracing::info!("upscaler: {}", asked());
     // SAFETY: by contract.
     unsafe { super::rr::filters_off(base) };
