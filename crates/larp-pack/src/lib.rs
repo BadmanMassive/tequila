@@ -23,6 +23,8 @@ pub mod bindings;
 pub mod eh_abi_bridge;
 mod handed;
 mod ours;
+/// What divides the address of the raw loads of ours (`LARP_PACK_DXIL_ALIGN`).
+pub mod raw_align;
 /// The passes that only make a program cheaper (`LARP_PACK_SSA_SAVINGS`).
 pub mod ssa_passes;
 pub mod pack_dedup;
@@ -281,6 +283,7 @@ fn recipe_as(card: Card, how: How) -> String {
     }
     recipe.push_str(&turned_off(&emit::switched_off()));
     eh_tuning_rows::recipe(&mut recipe);
+    raw_align::recipe(&mut recipe, card);
     // (Last: a pack from before there were stretches ends here.)
     recipe.push_str(&stretches());
     recipe
@@ -323,6 +326,7 @@ pub fn set_card(card: Card) {
     // (By the numbers of one of them.)
     emit::set_host_rx_9000(if card.rx_9000 { 0x1002 } else { 0 }, if card.rx_9000 { 0x7550 } else { 0 });
     ssa_passes::choose(card);
+    raw_align::choose(card);
 }
 
 fn native(container: &[u8]) -> Result<NativeProgram, String> {
@@ -410,7 +414,7 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     if tight.no_rays && stage == Stage::Compute && let Some(own) = ours::without_rays(hash) {
         let make = || {
             let host = replaced(&own, container, &native)?;
-            Ok(Made { hash, stage, bindings: bindings::written(&host, &native)?, code: host.dxil, ours: true, form: USUAL, note: None })
+            Ok(Made { hash, stage, bindings: bindings::written(&host, &native)?, code: raw_align::aligned(hash, host.dxil), ours: true, form: USUAL, note: None })
         };
         return vec![make().map_err(missing)];
     }
@@ -460,6 +464,7 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     }
     // (Behind all that compares with a translation or goes on from one.)
     out.iter_mut().flatten().filter(|m| !m.ours).for_each(|m| m.code = ssa_passes::saved(std::mem::take(&mut m.code)));
+    out.iter_mut().flatten().filter(|m| m.ours).for_each(|m| m.code = raw_align::aligned(hash, std::mem::take(&mut m.code)));
     // (The usual form last: [`Pack::kept`] takes it for the sign that all of the program is there.)
     out.sort_by_key(|m| m.as_ref().is_ok_and(|m| m.form == USUAL));
     out
@@ -698,7 +703,7 @@ struct Pack {
 impl Pack {
     fn open(work: &Path, card: Card) -> std::io::Result<Self> {
         let open = |path: &Path| File::options().read(true).write(true).create(true).truncate(false).open(path);
-        let savings = ssa_passes::Savings::of_environment(ssa_passes::Driver::of(card)).suffix();
+        let savings = ssa_passes::Savings::of_environment(ssa_passes::Driver::of(card)).suffix() + &raw_align::suffix(card);
         let path = work.join(format!("programs-{card}{savings}"));
         let (mut file, mut journal) = (open(&path)?, open(&work.join(format!("list-{card}{savings}")))?);
         let mut rows = Vec::new();
@@ -1024,6 +1029,9 @@ fn make_as<C: AsRef<[u8]> + Sync>(
     if let Some(saved) = ssa_passes::take_total() {
         eprintln!("{}: {saved}", ssa_passes::SWITCH);
     }
+    if let Some(aligned) = raw_align::take_total() {
+        eprintln!("{}: {aligned}", raw_align::SWITCH);
+    }
     Ok(went)
 }
 
@@ -1062,7 +1070,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "37549e24385768dd";
+        const LOOKED_AT: &str = "10618c20ebff1ff3";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
@@ -1101,6 +1109,7 @@ mod tests {
             let hair = strands::HASHES.iter().filter(|_| strands::enabled()).map(|hash| format!("\n{hash:016x} {version:016x}")).collect::<String>();
             let mut recipe = format!("all {}{ours}{hair}", all.finalize().to_hex());
             eh_tuning_rows::recipe(&mut recipe);
+            raw_align::recipe(&mut recipe, card);
             *blake3::hash(format!("{recipe}{}", stretches()).as_bytes()).as_bytes()
         };
         for (word, same) in [
@@ -1263,7 +1272,7 @@ mod tests {
         let (path, end) = (pack.path.clone(), pack.at);
         drop(pack);
         // Half a row more, as a stop in the middle leaves it; and nothing of it is lost.
-        let suffix = ssa_passes::Savings::of_environment(ssa_passes::Driver::of(CARD)).suffix();
+        let suffix = ssa_passes::Savings::of_environment(ssa_passes::Driver::of(CARD)).suffix() + &raw_align::suffix(CARD);
         std::fs::File::options().append(true).open(at.0.join(format!("list-{CARD}{suffix}"))).unwrap().write_all(&[1; 20]).unwrap();
         let mut pack = Pack::open(&at.0, CARD).unwrap();
         assert_eq!((pack.at, pack.list.len()), (end, 5));
