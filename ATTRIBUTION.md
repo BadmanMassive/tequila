@@ -343,3 +343,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## EngineHook on Wine and vkd3d-proton
+
+Native's `render/proton_eh.rs` draws on the Wine probe, descriptor limits and budget polling in **EngineHook**
+(`SavageCore/EngineHook` at `d20f72b` and `Volteone/EngineHook-Revamped` at `8246067`, GPL-3.0-or-later).
+EngineHook contributors include Gamerviciado. Its lineage includes Leila from Darner.
