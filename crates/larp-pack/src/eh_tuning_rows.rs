@@ -1,7 +1,7 @@
 //! Native pack rules from EngineHook (GPL-3.0-or-later, see ATTRIBUTION.md).
 //!
-//! LARP_PACK_EH_TUNING=1 opts in at pack creation. Unset or 0 restores the
-//! normal recipe. Only a translated usual compute form can be changed. The
+//! Active by default at pack creation (`LARP_PACK_EH_TUNING=0` opts out and
+//! restores the stock fog recipe). Only a translated usual compute form can be changed. The
 //! tests retain the complete cross-reference, including incompatible rows.
 //! In particular the 240 lamp readers expect six light bits and two history
 //! bits in EngineHook. Tequila has eight light bits and separate history.
@@ -37,7 +37,11 @@ const RULES: &[Rule] = &[Rule {
 }];
 
 fn opt_in(value: Option<&str>) -> bool {
-    value.map(str::trim) == Some("1")
+    match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("") | Some("1") | Some("on") | Some("true") => true,
+        Some("0") | Some("off") | Some("false") | Some("none") => false,
+        _ => false,
+    }
 }
 
 fn enabled() -> bool {
@@ -567,10 +571,12 @@ mod tests {
 
     #[test]
     fn opt_in_and_rollback_invalidate_only_the_changed_shader() {
-        for value in [None, Some("0"), Some(""), Some("true"), Some("01")] {
-            assert!(!opt_in(value));
+        for value in [None, Some(""), Some(" 1 "), Some("on"), Some("true")] {
+            assert!(opt_in(value), "{value:?}");
         }
-        assert!(opt_in(Some(" 1 ")));
+        for value in [Some("0"), Some("off"), Some("false"), Some("none"), Some("01")] {
+            assert!(!opt_in(value), "{value:?}");
+        }
         let mut off = String::from("all same\n0000000000000001 2");
         let mut on = off.clone();
         append(&mut off, false);

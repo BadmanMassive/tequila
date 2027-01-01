@@ -5,8 +5,8 @@
 //! `src/savings.rs`, `src/improve`, `src/write/dxil/lower`; GPL-3.0-or-later), which work on its own structured program. These here are
 //! written anew for basic blocks and values in SSA form, as they stand in the bitcode, and do less where a proof needs what bitcode has lost.
 //!
-//! **They are off unless `LARP_PACK_SSA_SAVINGS` asks for them** ([`Savings::parse`]), and then the pack has another recipe ([`Savings::fingerprint`]):
-//! with the variable away, the packs that are there stay as they are.
+//! **They are on by default per the driver matrix** ([`Savings::of`]) unless `LARP_PACK_SSA_SAVINGS=0` (`off`, `none`) opts out
+//! ([`Savings::parse`]), and then the pack has another recipe ([`Savings::fingerprint`]).
 //!
 //! What is read is written again without a change first, and has to be the same bytes; what comes out has to be sound (`Program::sound`). Where
 //! either fails the program stays as it was.
@@ -149,10 +149,11 @@ impl Savings {
         })
     }
 
-    /// What the environment asks for. What cannot be read asks for nothing, and is said once.
+    /// What the environment asks for. Unset defaults to the driver's verified matrix (`Savings::of(driver)`);
+    /// set `LARP_PACK_SSA_SAVINGS=0`, `off`, or `none` to disable. What cannot be read asks for nothing, and is said once.
     pub fn of_environment(driver: Driver) -> Savings {
         static SAID: std::sync::Once = std::sync::Once::new();
-        let Some(said) = std::env::var_os(SWITCH) else { return Savings::NONE };
+        let Some(said) = std::env::var_os(SWITCH) else { return Savings::of(driver) };
         Savings::parse(&said.to_string_lossy(), driver).unwrap_or_else(|why| {
             SAID.call_once(|| eprintln!("{why}. No pass runs."));
             Savings::NONE

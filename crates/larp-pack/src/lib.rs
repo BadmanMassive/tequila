@@ -1062,7 +1062,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "c099dcd5d874a0f8";
+        const LOOKED_AT: &str = "37549e24385768dd";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
@@ -1090,6 +1090,9 @@ mod tests {
             if card.no_rays { MADE_WITHOUT_RAYS } else { MADE_AS }.iter().for_each(|s| part(s.as_bytes()));
             if calibration {
                 part(CALIBRATION);
+            }
+            if let Some(savings) = ssa_passes::Savings::of_environment(ssa_passes::Driver::of(card)).fingerprint() {
+                part(&savings);
             }
             let of = |digest: &[u8; 32]| u64::from_be_bytes(*digest.first_chunk().expect("thirty-two are more"));
             let ours = ours::digests(card.no_rays).iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
@@ -1260,7 +1263,8 @@ mod tests {
         let (path, end) = (pack.path.clone(), pack.at);
         drop(pack);
         // Half a row more, as a stop in the middle leaves it; and nothing of it is lost.
-        std::fs::File::options().append(true).open(at.0.join(format!("list-{CARD}"))).unwrap().write_all(&[1; 20]).unwrap();
+        let suffix = ssa_passes::Savings::of_environment(ssa_passes::Driver::of(CARD)).suffix();
+        std::fs::File::options().append(true).open(at.0.join(format!("list-{CARD}{suffix}"))).unwrap().write_all(&[1; 20]).unwrap();
         let mut pack = Pack::open(&at.0, CARD).unwrap();
         assert_eq!((pack.at, pack.list.len()), (end, 5));
         assert_eq!(pack.kept(3).unwrap().unwrap()[0].code, b"three");
