@@ -487,6 +487,7 @@ impl InPlace {
 
 /// A texture of ours.
 pub(crate) struct Tex {
+    pub(super) map_layout: Option<&'static super::map_resolution::Layout>,
     pub(crate) resource: ID3D12Resource,
     /// At home it is in `DIRECT_QUEUE_COMMON`, not in `COMMON`: a target or depth, where nothing runs but on the graphics queue.
     pub(crate) near: bool,
@@ -667,9 +668,13 @@ impl Tex {
         if unordered && self.has_beside() { self.twins()?.plane(plane).cloned() } else { Some(self.resource.clone()) }
     }
 
+    fn requested(&self) -> Shape {
+        self.map_layout.map_or(self.title, |layout| layout.logical(self.title))
+    }
+
     /// Whether it is what the title's description asks for. (The number of levels may be given as "all".)
     pub(crate) fn fits(&self, shape: &Shape) -> bool {
-        Shape { mips: shape.mips, ..self.title } == *shape
+        Shape { mips: shape.mips, ..self.requested() } == *shape
     }
 
     /// The format a view asks for, as the card can show it of this texture; `None`: it cannot.
@@ -1185,7 +1190,7 @@ impl LiveTable {
         let mut by_object = self.shard(object).write().unwrap_or_else(|e| e.into_inner());
         let before = if opt2 {
             match by_object.entry(object) {
-                Entry::Occupied(e) if e.get().fits(&tex.title) => return Published::Already(e.get().clone()),
+                Entry::Occupied(e) if e.get().fits(&tex.requested()) => return Published::Already(e.get().clone()),
                 Entry::Occupied(mut e) => Some(e.insert(tex.clone())),
                 Entry::Vacant(e) => {
                     e.insert(tex.clone());
@@ -1193,7 +1198,7 @@ impl LiveTable {
                 }
             }
         } else {
-            if let Some(first) = by_object.get(&object).filter(|t| t.fits(&tex.title)) {
+            if let Some(first) = by_object.get(&object).filter(|t| t.fits(&tex.requested())) {
                 return Published::Already(first.clone());
             }
             by_object.insert(object, tex.clone())
@@ -1427,6 +1432,7 @@ struct Thrift {
 
 /// See the module.
 pub(crate) struct Textures {
+    map_colour_frame: AtomicU64,
     cards: Cards,
     opt2: bool,
     /// None when disabled or when making test textures unrelated to the engine.
@@ -1585,6 +1591,7 @@ impl Textures {
         let spares = if spare::Spares::wanted() { spare::Spares::new(&device) } else { None };
         let pool = alias::Pool::new(&device);
         Ok(Textures {
+            map_colour_frame: AtomicU64::new(u64::MAX),
             cards: Cards { stand_in, one_queue: false, device, share_casts, sizes: AllocationSizes::default(), copies, spares },
             opt2: on("LARP_PC_TEXTURES_OPT2"),
             trackers: None,
@@ -1809,6 +1816,7 @@ impl Textures {
         let id = self.next.fetch_add(1, Relaxed);
         super::listing::made(id, title.width, title.height, format);
         let tex = Tex {
+            map_layout: None,
             resource,
             near: near(flags),
             id,
@@ -2219,8 +2227,10 @@ impl Textures {
 
     #[cold]
     fn create(&self, object: usize, words: &[u32; 14], shape: Shape) -> Option<Arc<Tex>> {
+        let layout = super::map_resolution::current().filter(|l| l.accepts(shape, words[11], self.frame.load(Relaxed), &self.map_colour_frame));
+        let physical = layout.map_or(shape, |l| l.physical(shape));
         let began = Instant::now();
-        let made = self.make_with_clear(object, shape, self.initial_clear(object, shape.flags));
+        let made = self.make_with_clear(object, physical, self.initial_clear(object, shape.flags));
         let took = began.elapsed();
         slow::spent(On::Targets, took);
         if took >= LONG {
@@ -2228,6 +2238,10 @@ impl Textures {
         }
         match made {
             Ok(mut t) => {
+                t.map_layout = layout;
+                if layout.is_some() {
+                    tracing::info!("pause map: target {} {}x{} format {} bytes {}", t.id, t.title.width, t.title.height, t.format, t.own_bytes);
+                }
                 (t.laid, t.in_place) = (words[11], self.in_place(&t, object, words));
                 let address = self.address_of.read().unwrap_or_else(|e| e.into_inner()).get(&object).copied().unwrap_or(0);
                 let in_pool = (address != 0 && !super::files::is_handle(address) && crate::system::memory::in_pool(address)) || {
@@ -2244,7 +2258,7 @@ impl Textures {
                 t.in_alias_pool = in_pool;
                 let now = self.frame.load(Relaxed);
                 let now_play = self.play_frame.load(Relaxed);
-                let idle_4k = self.rest_targets && may_rest(&t.title, t.in_place.is_some(), now);
+                let idle_4k = self.rest_targets && may_rest(&t.requested(), t.in_place.is_some(), now);
                 let cold_eligible = in_pool && t.in_place.is_none() && t.own_bytes >= COLD_MIN_BYTES && cold_mode() != ColdMode::Off;
                 // (The views keep books of those alone that may go while their objects stay.)
                 let may_go = (self.dead.any() || alias::enabled()) && t.title.drawn() && t.in_place.is_none();

@@ -143,6 +143,7 @@ pub(crate) mod lives;
 #[path = "../journal/taps/lists.rs"]
 pub(crate) mod lists;
 mod looks;
+pub(crate) mod map_resolution;
 mod screen;
 mod shading_rate;
 pub(crate) mod sharpen;

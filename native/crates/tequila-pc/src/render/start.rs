@@ -214,6 +214,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     super::theirs::says(&pack);
     super::renewed::normals::settle(&pack);
     super::hdr::use_pack(&pack);
+    super::map_resolution::install(&pack);
     // SAFETY: the caller's.
     unsafe { raw::install(base, &pack, &device) }?;
     let most = std::env::var("LARP_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(|| super::pipelines::roomier(kept_here(), super::pipelines::memory_here()));

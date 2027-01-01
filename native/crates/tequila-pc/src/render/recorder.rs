@@ -39,6 +39,7 @@ use super::crash;
 use super::layouts::{self, Bound, Range, Tracker, Writes};
 use super::list_bias;
 use super::listing;
+use super::map_resolution;
 use super::overlap::{self, By, Touch};
 use super::pipelines::{Made, Rectangles};
 use super::parts::{self, PART, Parts};
@@ -3260,7 +3261,9 @@ impl Recorder {
         // SAFETY: the caller's; plain settings on a list of ours, with values on our stack.
         unsafe {
             let cmd = commands(&self.open, list)?;
-            let viewport: [u32; 6] = ctx!(self, at::VIEWPORT);
+            let logical: [u32; 6] = ctx!(self, at::VIEWPORT);
+            let map = self.bound.first().and_then(|b| b.tex.map_layout);
+            let viewport = map.map_or(logical, |l| l.viewport(logical));
             let viewport_dirty = self.fixed.viewport != Some(viewport);
             if viewport_dirty {
                 self.fixed.viewport = Some(viewport);
@@ -3268,10 +3271,11 @@ impl Recorder {
                 state_call!(cmd, RSSetViewports(&[D3D12_VIEWPORT { TopLeftX: x, TopLeftY: y, Width: w, Height: h, MinDepth: from, MaxDepth: to }]));
             }
             let pass = ctx!(self, at::SCISSOR);
-            if !self.opt2 || viewport_dirty || self.fixed.pass_scissor != Some(pass) {
-                self.fixed.pass_scissor = Some(pass);
-                let [x, y, w, h, ..] = viewport.map(f32::from_bits);
+            if map.is_some() || !self.opt2 || viewport_dirty || self.fixed.pass_scissor != Some(pass) {
+                self.fixed.pass_scissor = map.is_none().then_some(pass);
+                let [x, y, w, h, ..] = logical.map(f32::from_bits);
                 let scissor = engine::scissor(pass, [x, y, w, h]);
+                let scissor = map.map_or(scissor, |l| l.scissor(scissor));
                 if self.fixed.scissor != Some(scissor) {
                     self.fixed.scissor = Some(scissor);
                     let [left, top, right, bottom] = scissor;
@@ -3422,7 +3426,8 @@ impl Recorder {
             // SAFETY: as for structure_of, on the current list.
             unsafe { self.traces() };
         }
-        let cache = n == 0 && made.plan.reno4.is_none() && self.dedup && self.opt2 && !self.has_touch() && !listing::on() && !prove::on();
+        let cache = n == 0 && made.plan.reno4.is_none() && self.dedup && self.opt2 && !self.has_touch() && !listing::on() && !prove::on()
+            && !(map_resolution::current().is_some() && self.hashes()[2] == Some(map_resolution::COMPOSITE));
         let signature_id = signature.as_raw() as usize;
         // SetPipelineState leaves root bindings intact. A second PSO with the
         // same signature and plan can reuse even the complete argument walk.
@@ -4093,14 +4098,53 @@ impl Recorder {
         at
     }
 
+    /// The map composite gets its dimensions from entry 2 and its matrix from entry 6.
+    /// Only its private table may see this copy. Never edit shared constants in place.
+    unsafe fn map_projection(&mut self, i: usize) -> Option<u32> {
+        let r = self.shared();
+        // SAFETY: the caller is binding the verified composite's graphics table.
+        let slot = unsafe { self.slot_of(0, i, 2) };
+        let layout = r.textures.numbered(r.views.texture_in(slot))?.map_layout?;
+        let record = self.slot_record(0, i, 6);
+        if record == 0 {
+            return None;
+        }
+        // SAFETY: a live entry in this table, as in look_up_bytes.
+        let words = unsafe { get::<Words>(record as usize) };
+        let (address, size) = records::constants_of(&words).map(|(a, n)| (a, u64::from(n))).or_else(|| r.views.raw_bytes_of(&words))?;
+        if !(176..=PIECE).contains(&size) || size % 4 != 0 {
+            return None;
+        }
+        let mut copy = vec![0u32; size as usize / 4];
+        // SAFETY: the engine keeps this binding live during the draw. Space checks
+        // the range before reading and the destination holds exactly size bytes.
+        if !unsafe { r.space.read(r.space.title_address(address), copy.as_mut_ptr().cast(), size) } {
+            return None;
+        }
+        layout.project(&mut copy);
+        let (at, to) = self.room(size, 16);
+        // SAFETY: list-local storage for this copy, distinct from the scratch vector.
+        unsafe { std::ptr::copy_nonoverlapping(copy.as_ptr(), to, copy.len()) };
+        Some(short_word(r.views.tables.short + at))
+    }
+
     /// Where the words of table `i` lie in the tables' buffer, for a program that wants them so.
     ///
     /// Most programs take a word with a short address as well as a slot's number. `plan` names the entries it takes as a number only, and
     /// `halves` those it wants shown another way: a table with such an entry gets words of its own.
     unsafe fn words(&mut self, n: usize, i: usize, title_slot: u8, packed: bool, plan: &Plan, stage: &StagePlan) -> u64 {
         let run = self.tables[n][i].run;
+        let projection = if n == 0 && title_slot == 0 && map_resolution::current().is_some()
+            && matches!(stage.stage, super::desc::Stage::Pixel | super::desc::Stage::Quad)
+            && self.hashes()[2] == Some(map_resolution::COMPOSITE)
+        {
+            // SAFETY: the caller's table, for this draw alone.
+            unsafe { self.map_projection(i) }
+        } else {
+            None
+        };
         // Watched lists still need looks_up to account for byte reads, even with no named views.
-        if self.r.fast_lookup && run != NONE && plan.slot_entries.is_empty() && stage.halves.is_empty() && !self.has_touch() {
+        if projection.is_none() && self.r.fast_lookup && run != NONE && plan.slot_entries.is_empty() && stage.halves.is_empty() && !self.has_touch() {
             return Views::table(run, packed);
         }
         let r = self.shared();
@@ -4138,7 +4182,7 @@ impl Recorder {
             unsafe { self.looks_up(n, i, std::ptr::from_ref(plan) as usize, program, [numbers, halves], &copies) };
             self.word_copies = copies;
         }
-        let reusable = self.word_copies.is_empty();
+        let reusable = projection.is_none() && self.word_copies.is_empty();
         let special = if run != NONE {
             !halves.is_empty() || numbers.iter().any(|&(_, e)| run + e < TITLE && r.views.is_short(r.views.of(run + e)))
         } else {
@@ -4206,7 +4250,9 @@ impl Recorder {
                     Some(c) if transient => rec.make_slot(n, i, e, c),
                     _ => rec.slot_of(n, i, e),
                 };
-                let word = if let Some(to) = copy_at(&self.word_copies, &mut next, e, self.record_opt) {
+                let word = if e == 6 && let Some(word) = projection {
+                    word
+                } else if let Some(to) = copy_at(&self.word_copies, &mut next, e, self.record_opt) {
                     r.views.slot_word(to, packed)
                 } else if names_entry(&mut halves, (title_slot, e), r.word_scan) {
                     let record = cell.map_or_else(|| self.slot_record(n, i, e), |c| c.record);

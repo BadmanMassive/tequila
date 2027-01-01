@@ -982,6 +982,14 @@ impl Recorder {
                 _ => Use::Write,
             };
             let to_side = self.side(get(to + end::OBJECT), usage)?;
+            let layout = |side: &Side| match side {
+                Side::Ours(t) => t.map_layout,
+                _ => None,
+            };
+            let map = layout(&from_side);
+            if map != layout(&to_side) {
+                return Err("pause map: incompatible raster sizes in texture copy".into());
+            }
             if all
                 && let (Side::Ours(a), Side::Ours(b)) = (&to_side, &from_side)
                 && whole_copy(a, b)
@@ -993,8 +1001,12 @@ impl Recorder {
                 self.leave(&sides);
                 return Ok(());
             }
-            let [x, y] = get::<[u32; 2]>(to + end::BOX);
-            let b = get::<[u32; 6]>(from + end::BOX);
+            let mut dst = get::<[u32; 2]>(to + end::BOX);
+            let mut b = get::<[u32; 6]>(from + end::BOX);
+            if let Some(layout) = map && !layout.copy_box(&mut dst, &mut b) {
+                return Ok(());
+            }
+            let [x, y] = dst;
             let cut = (b[0] != b[3] || b[1] != b[4] || b[2] != b[5]).then_some(D3D12_BOX { left: b[0], top: b[1], front: b[2], right: b[3], bottom: b[4], back: b[5] });
             let (into, of) = (parts(n_to, to_side.shape()), parts(n_from, from_side.shape()));
             // As many as both have, from the first each names.
