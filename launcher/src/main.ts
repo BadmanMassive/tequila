@@ -1717,6 +1717,26 @@ function renderSegmentedHtml(
     .join('')}</div>`
 }
 
+/** A frame cap: the usual rates as buttons, and beside them a field with the number, whichever of the two it came from. */
+function renderCapHtml(
+  kind: 'setting' | 'option',
+  key: string,
+  current: string,
+  options: SegmentedOption[],
+  id: string,
+  label: string,
+  disabled = false,
+): string {
+  return `<div class="cap-control">
+      ${renderSegmentedHtml(kind, key, current, options, disabled)}
+      <div class="num-wrap has-unit">
+        <input id="${esc(id)}" class="input" type="number" data-${kind}="${esc(key)}" value="${/^\d+$/.test(current) ? current : ''}"
+          min="10" max="1000" step="1" placeholder="10–1000" aria-label="${esc(label)}"${disabled ? ' disabled' : ''}>
+        <span class="num-unit">FPS</span>
+      </div>
+    </div>`
+}
+
 const SLIDER_KEYS = new Set([
   'upscaler_sharpening',
   'gamma',
@@ -2557,7 +2577,7 @@ function renderQuickGraphicsInner(): string {
       ${row(
         'FPS cap',
         'Highest frame rate the game runs at.',
-        renderSegmentedHtml('setting', 'frame_rate', settingValue('frame_rate'), segmentedTitleControls.frame_rate),
+        renderCapHtml('setting', 'frame_rate', settingValue('frame_rate'), segmentedTitleControls.frame_rate, 'quick-frame-rate', 'FPS cap'),
       )}
       <div class="quick-item quick-item-engine">
         <div class="quick-copy">
@@ -2776,6 +2796,8 @@ function renderTitleSettingRow(def: Definition): string {
           style="--fill:${sl.pct}%" aria-label="${esc(def.label)}"${dim.disabled ? ' disabled' : ''}>
         <span class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(def.key)}">${esc(sl.text)}</span>
       </div>`
+  } else if (def.key === 'frame_rate') {
+    controlHtml = renderCapHtml('setting', def.key, current, segmentedTitleControls.frame_rate, id, def.label, dim.disabled)
   } else if (!isRes && segmentedTitleControls[def.key]) {
     const segOptions = def.key === 'frame_generation' ? frameGenerationOptions()
       : def.key === 'depth_of_field' && config.launch.engine !== 'native'
@@ -2997,16 +3019,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
     )
     if (field.key === 'console') controlHtml = `<div class="console-pair">${controlHtml}${renderPs5ProPills()}</div>`
     if (field.key === 'frameCap') {
-      // A number of the player's own, beside the usual ones.
-      const own = field.choices.some(([v]) => v === val) ? '' : String(val)
-      controlHtml = `
-        <div class="resolution-control-stack">
-          ${controlHtml}
-          <div class="custom-res-inline">
-            <input id="${id}" class="input custom-res-input" type="number" data-option="frameCap" value="${esc(own)}"
-              min="10" max="1000" step="1" placeholder="10–1000" aria-label="${esc(field.label)}"${dim.disabled ? ' disabled' : ''}>
-          </div>
-        </div>`
+      controlHtml = renderCapHtml('option', field.key, String(val), field.choices.map(([v, l]) => ({ value: v, label: l })), id, field.label, dim.disabled)
     }
   } else if (field.control === 'select' && field.choices) {
     cellClass += ' wide'
@@ -8560,6 +8573,11 @@ function wireEvents(): void {
       void saveExternal(target.dataset.ext, target.value.trim() || 'default')
     } else if (target.dataset.model) {
       chooseModel(target.dataset.model as ModelKey, target.value)
+    } else if (target.dataset.setting === 'frame_rate') {
+      // (An emptied field is no number of the player's own.)
+      if (!(target as HTMLInputElement).reportValidity()) return
+      saveTitleSetting('frame_rate', target.value === '' ? 'default' : String(Number(target.value)))
+      refreshSettingsViewPreservingFocus()
     } else if (target.dataset.setting) {
       saveTitleSetting(target.dataset.setting, target.value)
       refreshSettingsViewPreservingFocus()
