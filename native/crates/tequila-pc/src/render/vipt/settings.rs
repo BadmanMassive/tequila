@@ -1,5 +1,6 @@
 //! What the player chooses, and what the programs are told of it. The numbers are VIPT 0.4.2's: its four profiles, and for all else the values it
 //! begins with.
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 
 /// How much a profile spends.
@@ -103,6 +104,17 @@ pub(crate) fn on() -> bool {
 
 pub(in crate::render) fn profile() -> usize {
     usize::from(PROFILE.load(Relaxed))
+}
+
+/// Passes of ours that share nothing run side by side, and no wait is asked for twice. `LARP_VIPT_FAST_BARRIERS=0`: each waits for the one before it, in
+/// the order of VIPT 0.4.2.
+pub(in crate::render) fn fast_barriers() -> bool {
+    static FAST: LazyLock<bool> = LazyLock::new(|| fast_wanted(std::env::var("LARP_VIPT_FAST_BARRIERS").ok().as_deref()));
+    *FAST
+}
+
+fn fast_wanted(said: Option<&str>) -> bool {
+    !said.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
 }
 
 /// What of the frame's light is ours: paths on every pixel, the lamps, what mirrors, what glows. (They count on each other: all or nothing.)
@@ -209,6 +221,12 @@ pub(in crate::render) mod at {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn side_by_side_unless_told_not_to() {
+        assert!(fast_wanted(None) && fast_wanted(Some("1")) && fast_wanted(Some("")));
+        assert!(!["0", " off ", "FALSE", "no"].into_iter().any(|v| fast_wanted(Some(v))));
+    }
 
     /// The words VIPT 0.4.2 itself makes of its settings (`words` in its `full_pt.rs`), written down from there.
     #[test]

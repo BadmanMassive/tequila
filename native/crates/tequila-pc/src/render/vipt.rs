@@ -170,9 +170,20 @@ pub(super) fn open() -> bool {
     HERE.open.load(Relaxed)
 }
 
+/// [`places::hash::SUN_LAST`] and the programs of [`tracer::JOBS`], in one row: it is looked through for each dispatch.
+const KNOWN: [u64; tracer::JOBS.len() + 1] = {
+    let mut all = [places::hash::SUN_LAST; tracer::JOBS.len() + 1];
+    let mut i = 0;
+    while i < tracer::JOBS.len() {
+        all[i] = tracer::JOBS[i].0.hash;
+        i += 1;
+    }
+    all
+};
+
 /// Whether something of ours is to be done at this program of the engine's.
 pub(super) fn knows(program: u64) -> bool {
-    program == places::hash::SUN_LAST || tracer::JOBS.iter().any(|(title, _)| title.hash == program)
+    KNOWN.contains(&program)
 }
 
 /// The engine ended a frame.
@@ -273,7 +284,7 @@ impl Here {
         made != 0 && (frames + 1).abs_diff(made) <= 1
     }
     pub(super) fn tracer(&self) -> Option<Arc<Tracer>> {
-        held(&self.tracer).clone().filter(|_| self.open.load(Relaxed))
+        if self.open.load(Relaxed) { held(&self.tracer).clone() } else { None }
     }
     pub(super) fn profile(&self) -> &'static Profile {
         &PROFILES[settings::profile()]
