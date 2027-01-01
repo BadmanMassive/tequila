@@ -2237,7 +2237,7 @@
     "setting.resolution.label": "Resolución",
     "setting.rr_mode.about": "Escala de renderizado con DLSS Ray Reconstruction activo. Por defecto sigue al modo del escalador.",
     "setting.rr_mode.label": "Modo de Ray Reconstruction",
-    "setting.rr_preset.about": "Elige D, E o F. Auto usa F, o E con controladores NVIDIA anteriores a 580.",
+    "setting.rr_preset.about": "Elige D, E o F. Auto usa D. E deja una imagen fantasma detrás de los vehículos rápidos y manchas de luz en sus sombras.",
     "setting.rr_preset.label": "Preajuste de Ray Reconstruction",
     "setting.rt_directional_shadows.about": "Sombras del sol con trazado de rayos.",
     "setting.rt_directional_shadows.label": "Sombras del sol con trazado",

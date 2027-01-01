@@ -2235,7 +2235,7 @@
         "setting.resolution.label": "Rozlišení",
         "setting.rr_mode.about": "Render scale while DLSS Ray Reconstruction is active. Default follows Upscaler mode.",
         "setting.rr_mode.label": "Ray Reconstruction mode",
-        "setting.rr_preset.about": "Choose D, E or F. Auto uses D to avoid road and tail-light ghosting.",
+        "setting.rr_preset.about": "Vyberte D, E nebo F. Auto používá D. E zanechává ducha za rychlými vozidly a světlé skvrny v jejich stínech.",
         "setting.rr_preset.label": "Ray Reconstruction preset",
         "setting.rt_directional_shadows.about": "Stíny od slunce počítané sledováním paprsků.",
         "setting.rt_directional_shadows.label": "Sledování paprsků u stínů od slunce",

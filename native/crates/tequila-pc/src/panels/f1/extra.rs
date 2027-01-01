@@ -720,7 +720,7 @@ pub(super) const STARTS: &[Start] = &[
     Start {
         key: "rr_preset",
         store: Store::Menu,
-        values: &[("auto", "Auto (E · Perf: F)"), ("f", "F"), ("e", "E"), ("d", "D")],
+        values: &[("auto", "Auto (D)"), ("f", "F"), ("e", "E"), ("d", "D")],
         first: Some("LARP_DLSS_RR_PRESET"),
     },
     Start {
@@ -969,6 +969,8 @@ fn rr_row_shows_explicit_f_and_distinguishes_it_from_auto() {
         assert_eq!(row.values[shown_of(&classic, Some(value), usize::MAX)].0, token);
     }
     assert_eq!(row.values.iter().map(|v| v.0).collect::<Vec<_>>(), ["auto", "f", "e", "d"]);
+    // The row names the model that Auto takes. (It said E for long after Auto was D, so players picked E to have what Auto has.)
+    assert_eq!(row.values[0].1, format!("Auto ({})", crate::render::dlss::auto_rays_letter()));
 }
 
 /// The row token a launcher's `value` for the row's variable means.

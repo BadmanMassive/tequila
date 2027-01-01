@@ -2238,7 +2238,7 @@
         "setting.resolution.label": "解析度",
         "setting.rr_mode.about": "DLSS 光線重建啟用時的渲染縮放。預設跟隨超解析度模式。",
         "setting.rr_mode.label": "光線重建模式",
-        "setting.rr_preset.about": "選擇 D、E 或 F。自動使用 F；NVIDIA 驅動低於 580 時使用 E。",
+        "setting.rr_preset.about": "選擇 D、E 或 F。自動使用 D。E 會在高速行駛的車輛後方留下殘影，並在其陰影中留下光斑。",
         "setting.rr_preset.label": "光線重建預設",
         "setting.rt_directional_shadows.about": "太陽光線追蹤陰影。",
         "setting.rt_directional_shadows.label": "光追太陽陰影",

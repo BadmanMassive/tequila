@@ -1847,7 +1847,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "rr_preset",
         page: Page::Picture,
         label: "Ray Reconstruction preset",
-        about: "The model Ray Reconstruction works with. Auto: D.",
+        about: "The model Ray Reconstruction works with. Auto: D. E leaves a ghost behind fast vehicles and spots of light in their shadows.",
         target: Target::RrPreset,
         choices: &[c("auto", 0.0), c("d", 4.0), c("e", 5.0), c("f", 6.0)],
         when: When::Now,

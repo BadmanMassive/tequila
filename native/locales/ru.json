@@ -2238,7 +2238,7 @@
         "setting.resolution.label": "Разрешение",
         "setting.rr_mode.about": "Render scale while DLSS Ray Reconstruction is active. Default follows Upscaler mode.",
         "setting.rr_mode.label": "Ray Reconstruction mode",
-        "setting.rr_preset.about": "Choose D, E or F. Auto uses D to avoid road and tail-light ghosting.",
+        "setting.rr_preset.about": "Выберите D, E или F. Авто использует D. E оставляет призрачный след за быстрыми машинами и светлые пятна в их тенях.",
         "setting.rr_preset.label": "Ray Reconstruction preset",
         "setting.rt_directional_shadows.about": "Трассированные тени от солнца.",
         "setting.rt_directional_shadows.label": "RT-тени солнца",

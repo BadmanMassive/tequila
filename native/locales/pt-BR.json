@@ -2235,7 +2235,7 @@
         "setting.resolution.label": "Resolução",
         "setting.rr_mode.about": "Escala de renderização enquanto o DLSS Ray Reconstruction está ativo. O padrão segue o modo do upscaler.",
         "setting.rr_mode.label": "Modo do Ray Reconstruction",
-        "setting.rr_preset.about": "Escolha D, E ou F. Auto usa F, e E com um driver NVIDIA anterior ao 580.",
+        "setting.rr_preset.about": "Escolha D, E ou F. Auto usa D. E deixa um fantasma atrás de veículos rápidos e manchas de luz nas sombras deles.",
         "setting.rr_preset.label": "Preset do Ray Reconstruction",
         "setting.rt_directional_shadows.about": "Sombras do sol por ray tracing.",
         "setting.rt_directional_shadows.label": "Sombras do sol por ray tracing",

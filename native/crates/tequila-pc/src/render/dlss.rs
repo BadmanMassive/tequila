@@ -860,6 +860,12 @@ fn rays_model(asked: u32, _performance: bool, has_f: bool) -> u32 {
     }
 }
 
+/// The model that Auto is, for the menu.
+#[cfg(test)]
+pub(crate) fn auto_rays_letter() -> String {
+    letter(rays_model(0, false, true))
+}
+
 /// Whether the driver has model F. (One that does not say its number is taken to.)
 fn has_f() -> bool {
     static HAS: OnceLock<bool> = OnceLock::new();
@@ -992,6 +998,10 @@ fn feature_with(ngx: &Ngx, list: *mut c_void, request: Request, rays: bool, aske
         return Err(format!("{render:?} to {output:?} is refused ({said:#x})"));
     }
     tracing::info!("{}: made for {render:?} to {output:?}, mode {quality}, model {}, number {}", if rays { "Ray Reconstruction" } else { "DLSS" }, letter(model), MADE.fetch_add(1, Relaxed) + 1);
+    if rays && model == RAYS_E {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| tracing::warn!("Ray Reconstruction: preset E leaves the last picture of a fast vehicle behind it, and spots of light in its shadow; Auto (D) does not (rr_preset)"));
+    }
     Ok(Feature { handle: handle as usize, params: params as usize, render, output, auto_exposure, model: asked, accepted: model, rays, quality })
 }
 
@@ -2779,6 +2789,139 @@ mod tests {
         // (E and F, with none and with all of the mask, against Super Resolution's M.)
         assert!(found[4..].iter().all(|noise| 2.0 * noise < found[0]), "{found:?}");
         assert!(found[6] * 4.0 < found[0], "{found:?}");
+    }
+
+    /// A vehicle the camera follows over a road that rushes by, and its shadow: how much of the vehicle stays on the road it left free, and how much
+    /// of the sunlight in the shadow that came over it, by the model. On an RTX 4080 with the library of 2026: D 0.3 % and 0.1 %, E 54.8 % and 89.1 %
+    /// (the last picture of the vehicle behind it, and squares of light in its shadow), F 2.5 % and none. Marking those places in
+    /// `DLSS.DisocclusionMask`, `DLSSD.ResponsivityMask` or the bias mask changed nothing for any of them, so only another model helps.
+    #[test]
+    #[ignore = "needs a card and a driver that have it, and NVIDIA's files"]
+    fn what_a_fast_vehicle_leaves_behind() {
+        use super::super::passes::{texture, turn};
+        use super::super::testgpu::{Gpu, committed};
+        use windows::Win32::Graphics::Dxgi::Common::*;
+        const RENDER: [u32; 2] = [640, 360];
+        const OUTPUT: [u32; 2] = [960, 540];
+        const FRAMES: u32 = 24;
+        const SPEED: i32 = 32;
+        let gpu = Gpu::get().expect("a card");
+        prepare(&gpu.device, &super::super::nvidia_files::folders()).unwrap();
+        let ngx = NGX.get().expect("the driver's part");
+        let (w, h) = (RENDER[0] as usize, RENDER[1] as usize);
+        let buffer = committed(&gpu.device, D3D12_HEAP_TYPE_DEFAULT, 16 << 20, D3D12_RESOURCE_FLAG_NONE);
+        let fill = |t: &ID3D12Resource, format, bytes: usize, texel: &dyn Fn(usize, usize) -> Vec<u8>| {
+            let pitch = (w * bytes).next_multiple_of(256);
+            let mut rows = vec![0; pitch * h];
+            for i in 0..w * h {
+                let at = i / w * pitch + i % w * bytes;
+                rows[at..at + bytes].copy_from_slice(&texel(i % w, i / w));
+            }
+            gpu.write_buffer(&buffer, 0, &rows);
+            gpu.copy_rows(t, &buffer, format, RENDER, pitch as u32, true);
+        };
+        let floats = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+        let car = |x: usize, y: usize| (200..330).contains(&x) && (140..230).contains(&y);
+        let shade = |x: usize, y: usize| (380..520).contains(&x) && (120..250).contains(&y);
+        // (What the road before had there.)
+        let freed = |x: usize, y: usize| !car(x, y) && y >= SPEED as usize && car(x, y - SPEED as usize);
+        let darkened = |x: usize, y: usize| shade(x, y) && !shade(x, y - SPEED as usize);
+        let hash = |mut v: u32| {
+            v = (v ^ v >> 16).wrapping_mul(0x7feb_352d);
+            v = (v ^ v >> 15).wrapping_mul(0x846c_a68b);
+            (v ^ v >> 16) as f32 / u32::MAX as f32
+        };
+        let road = |x: usize, y: usize, frame: u32| {
+            let along = y as i32 - SPEED * frame as i32 + 100_000;
+            let coarse = hash(x as u32 / 5 + (along as u32 / 5).wrapping_mul(7919));
+            0.25 + 0.2 * coarse
+        };
+        let of = |size, format| texture(&gpu.device, size, format).unwrap();
+        let wide = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        let (one, two) = (DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32_FLOAT);
+        let given = [
+            (c"Color", wide), (c"DLSS.Input.DiffuseAlbedo", wide), (c"Depth", one), (c"MotionVectors", two), (c"DLSS.Input.SpecularAlbedo", wide), (c"GBuffer.Normals", wide),
+            (c"DLSSD.SpecularHitDistance", one),
+        ].map(|(name, format)| (name, of(RENDER, format)));
+        fill(&given[2].1, one, 4, &|x, y| floats(&[if car(x, y) { 0.03 } else { 0.02 }]));
+        fill(&given[3].1, two, 8, &|x, y| floats(&[0.0, if car(x, y) { 0.0 } else { -SPEED as f32 }]));
+        fill(&given[4].1, wide, 16, &|_, _| floats(&[0.04, 0.04, 0.04, 1.0]));
+        fill(&given[5].1, wide, 16, &|x, y| floats(&if car(x, y) { [0.0, 0.0, 1.0, 0.5] } else { [0.0, 1.0, 0.0, 0.9] }));
+        fill(&given[6].1, one, 4, &|_, _| floats(&[0.0]));
+        let albedo = |x, y, frame| if car(x, y) { [0.3, 0.6, 0.3] } else { [road(x, y, frame); 3] };
+        let mut found = Vec::new();
+        for model in [RAYS_D, RAYS_E, RAYS_F] {
+            let request = Request::of(HDR | DEPTH_INVERTED | AUTO_EXPOSURE, RENDER, RENDER, OUTPUT, true);
+            let made = on_a_list_of_ours(&gpu.device, |list| feature_with(ngx, list.as_raw(), request, true, Some(model), model, [model; 6])).expect("a feature");
+            let out = of(OUTPUT, DXGI_FORMAT_R16G16B16A16_FLOAT);
+            let map = Map(made.params as *mut Params);
+            given.iter().for_each(|(name, t)| map.resource(name, t.as_raw()));
+            map.resource(c"Output", out.as_raw());
+            for (name, value) in [(c"MV.Scale.X", 1.0), (c"MV.Scale.Y", 1.0), (c"DLSS.Pre.Exposure", 1.0), (c"DLSS.Exposure.Scale", 1.0), (c"FrameTimeDeltaInMsec", 38.0), (c"Sharpness", 0.0)] {
+                map.f32(name, value);
+            }
+            map.u32(c"DLSS.Render.Subrect.Dimensions.Width", RENDER[0]);
+            map.u32(c"DLSS.Render.Subrect.Dimensions.Height", RENDER[1]);
+            let (mut ghost, mut light, mut error) = (Vec::new(), Vec::new(), Vec::new());
+            for frame in 0..FRAMES {
+                fill(&given[1].1, wide, 16, &|x, y| { let [r, g, b] = albedo(x, y, frame); floats(&[r, g, b, 1.0]) });
+                fill(&given[0].1, wide, 16, &|x, y| {
+                    let sun = if shade(x, y) { 0.25 } else { 1.0 };
+                    let noise = 0.8 + 0.4 * hash((x + y * w) as u32 ^ frame.wrapping_mul(0x9e37_79b9));
+                    let [r, g, b] = albedo(x, y, frame).map(|c| c * sun * noise);
+                    floats(&[r, g, b, 1.0])
+                });
+                let place = frame as i32 % phases(RENDER[0], OUTPUT[0], true) + 1;
+                map.f32(c"Jitter.Offset.X", halton(place, 2) - 0.5);
+                map.f32(c"Jitter.Offset.Y", halton(place, 3) - 0.5);
+                map.i32(c"Reset", i32::from(frame == 0));
+                gpu.run(|l| {
+                    turn(l, &out, Is::Home, Is::Written);
+                    // SAFETY: an open list; all that is named lives until it has run.
+                    assert!(well(unsafe { (ngx.evaluate)(l.as_raw(), made.handle as *const c_void, map.0, std::ptr::null()) }));
+                    turn(l, &out, Is::Written, Is::Home);
+                });
+                if frame < FRAMES - 8 {
+                    continue;
+                }
+                let pitch = (OUTPUT[0] * 8).next_multiple_of(256) as usize;
+                gpu.copy_rows(&out, &buffer, DXGI_FORMAT_R16G16B16A16_FLOAT, OUTPUT, pitch as u32, false);
+                let all = gpu.read_buffer(&buffer, 0, (pitch * OUTPUT[1] as usize) as u64);
+                let half = |at: usize| {
+                    let v = u16::from_le_bytes([all[at], all[at + 1]]);
+                    if v & 0x7c00 == 0 { return 0.0 }
+                    (1.0 + f32::from(v & 0x3ff) / 1024.0) * 2f32.powi(i32::from(v >> 10 & 31) - 15)
+                };
+                for y in 6..h - 6 {
+                    for x in 6..w - 6 {
+                        let inside = |of: &dyn Fn(usize, usize) -> bool| of(x - 5, y - 5) && of(x + 5, y + 5) && of(x + 5, y - 5) && of(x - 5, y + 5);
+                        let at = (y * 3 / 2) * pitch + (x * 3 / 2) * 8;
+                        let (r, g, b) = (half(at), half(at + 2), half(at + 4));
+                        if inside(&freed) {
+                            // (The road is grey: what is green there is the vehicle's.)
+                            ghost.push((g - (r + b) / 2.0) / 0.3);
+                        } else if inside(&darkened) {
+                            let (lit, dark) = (road(x, y, frame), 0.25 * road(x, y, frame));
+                            light.push((g - dark) / (lit - dark));
+                        } else if y > 300 {
+                            error.push((g - road(x, y, frame)).abs());
+                        }
+                    }
+                }
+            }
+            let mean = |v: &[f32]| 100.0 * v.iter().sum::<f32>() / v.len() as f32;
+            let most = |v: &mut Vec<f32>| { v.sort_by(f32::total_cmp); 100.0 * v[v.len() * 98 / 100] };
+            println!("RR {}: of the vehicle {:.1}% (98th {:.1}), of the light {:.1}% (98th {:.1}), road off by {:.1}%", letter(model), mean(&ghost), most(&mut ghost), mean(&light), most(&mut light), mean(&error));
+            found.push([mean(&ghost), mean(&light)]);
+            // SAFETY: made by the library for us; the card is through with it.
+            unsafe {
+                (ngx.release)(made.handle as *mut c_void);
+                (ngx.destroy)(made.params as *mut Params);
+            }
+        }
+        // What Auto takes leaves nothing behind.
+        assert_eq!(rays_model(0, false, true), RAYS_D);
+        assert!(found[0].iter().all(|left| left.abs() < 5.0), "{found:?}");
     }
 
     #[test]
