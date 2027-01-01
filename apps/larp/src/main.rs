@@ -11,6 +11,7 @@ mod copyback;
 mod csm_tuning;
 mod first_person_fov;
 mod hair;
+mod half_product;
 mod heap_events;
 mod hooks;
 mod inspect;
@@ -457,6 +458,7 @@ fn main() -> Result<()> {
         let _ = larp_core::ram_hooks::run_post_warmup_once();
     });
     larp_gpu::shader_replace::set_built_in_raw(RAW_SHADOW_PROGRAMS);
+    half_product::register();
     larp_core::logging::init();
     report_mimalloc_purge_delay(&purge_delay);
     struct LogFlushGuard;

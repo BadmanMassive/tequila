@@ -3353,6 +3353,7 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
             let native_16 = o4.Native16BitShaderOpsSupported.as_bool();
             tracing::info!(native_16, "host device: native 16-bit shader ops");
             larp_shader::emit::set_host_native_16bit(native_16);
+            crate::shader_replace::set_native_halves(native_16);
         }
         let messages = debug
             .then(|| device.cast::<ID3D12InfoQueue>().ok())
