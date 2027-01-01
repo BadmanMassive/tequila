@@ -679,12 +679,12 @@ fn sealed_segments_can_be_evicted_while_the_loader_caches_every_file() {
     use std::os::windows::fs::OpenOptionsExt;
     use std::sync::Mutex;
 
-    static FILES: Mutex<VecDeque<(PathBuf, fs::File)>> = Mutex::new(VecDeque::new());
+    static FILES: Mutex<VecDeque<(PathBuf, fs::File, u64)>> = Mutex::new(VecDeque::new());
     let folder = Folder::new("cached-handles");
     let cap = 4 * MIB;
     let limits = Limits {
         seal_on_commit: true,
-        release_file: |path| super::super::gdeflate_loader::remove_cached(&FILES, path),
+        release_file: |path| super::super::gdeflate_loader::remove_cached(&mut FILES.lock().unwrap(), path, 1).is_some(),
         ..limits(cap)
     };
     let (mut disk, mut reader) = open(&folder, limits);
@@ -698,7 +698,7 @@ fn sealed_segments_can_be_evicted_while_the_loader_caches_every_file() {
         let path = reader.find(&key(n)).unwrap().place().0.to_owned();
         let handle = fs::OpenOptions::new().read(true).share_mode(1).open(&path).unwrap();
         let mut files = FILES.lock().unwrap();
-        files.push_back((path, handle));
+        files.push_back((path, handle, 1));
         assert_eq!(files.len() as u64, disk.stats.entries, "only retired handles should go");
     }
     assert!(disk.stats.evicted > 0);
