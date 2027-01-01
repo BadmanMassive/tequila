@@ -1765,6 +1765,7 @@ export default {
   "The selection: programs and scripts were skipped ({0}). Tequila only installs mod files.": "選択項目: プログラムとスクリプトをスキップしました（{0} 件）。Tequila はMODファイルのみをインストールします。",
   "The shader cache is already empty.": "シェーダーキャッシュはすでに空です。",
   "The shader-replace folder has no TEQUILA shader files. Re-extract shader-replace from tequila-win64.zip.": "shader-replace フォルダーに TEQUILA のシェーダーファイルがありません。tequila-win64.zip から shader-replace を再展開してください。",
+  "The shaders may not be prepared for this version yet. If you play now, the start will be very slow and can look frozen. Prepare Shaders is much faster.": "このバージョン用のシェーダーがまだ準備されていない可能性があります。今プレイすると起動が非常に遅くなり、固まったように見えることがあります。「シェーダーを準備」のほうがはるかに高速です。",
   "The shape of the picture at a Resolution of 2560x1440, with as many lines: 21:9 is 3440x1440.": "解像度 2560x1440 における同じ走査線数での画面形状です: 21:9 は 3440x1440 になります。",
   "The site asked for fewer requests. Try again in a few minutes": "サイトがリクエストを減らすよう求めています。数分後にもう一度お試しください",
   "The site asks for a check that only a browser can pass": "サイトがブラウザーでしか通れない確認を求めています",

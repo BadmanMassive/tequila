@@ -13,6 +13,7 @@ import { maxRtLoss } from './max-rt'
 import { askAboutMaxRt } from './max-rt-dialog'
 import { hasReleaseNotes } from './release-notes'
 import { formatPlaytime, formatSessionElapsed, livePlaytime } from './playtime'
+import { shadersPrepared, warnAboutShaders } from './shader-warning'
 import { CUSTOM_RES_BOUNDS, parseCustomResolution } from './custom-resolution'
 import { closeReleaseNotes, openReleaseNotes } from './release-notes-dialog'
 import { askBeforeReset } from './reset-dialog'
@@ -5663,9 +5664,37 @@ async function mayPlayWithoutMaxRt(): Promise<boolean> {
   }
 }
 
+const SHADERS_READY_KEY = 'tequila.shadersReadyFor'
+
+function shadersReadyFor(): string | null {
+  try {
+    return localStorage.getItem(SHADERS_READY_KEY)
+  } catch {
+    // No storage: nothing could be remembered, so it is not asked at every start.
+    return boot?.appVersion ?? null
+  }
+}
+
+/** The shaders are prepared for this version (or the player knows they are not). Off: they were cleared. */
+function setShadersReady(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(SHADERS_READY_KEY, boot?.appVersion ?? '')
+    else localStorage.removeItem(SHADERS_READY_KEY)
+  } catch {
+    // (As above.)
+  }
+}
+
 async function launchProcess(kind: ProcessKind, benchmark = false, flicker = false): Promise<void> {
   if (isBusyProcess() || runtimeBusy) return
   if (kind === 'play' && !ready) return
+  if (kind === 'play' && !benchmark && !flicker && warnAboutShaders(config.launch.engine, boot?.appVersion ?? '', shadersReadyFor())) {
+    setNotice('The shaders may not be prepared for this version yet. If you play now, the start will be very slow and can look frozen. Prepare Shaders is much faster.', false, [
+      { label: 'Prepare Shaders', action: 'prepare-shaders', primary: true },
+      { label: 'Play anyway', action: 'play-unprepared' },
+    ])
+    return
+  }
   if (kind === 'play' && !await mayPlayWithoutMaxRt()) return
   starting = true
   resetLiveMetrics(kind)
@@ -5717,6 +5746,7 @@ async function clearShaders(): Promise<void> {
   try {
     await configQueue
     const { removedFiles, freedBytes, failedFiles } = await invoke<ClearedShaders>('clear_shader_cache', { config })
+    if (removedFiles) setShadersReady(false)
     const files = removedFiles.toLocaleString()
     if (failedFiles) {
       setNotice(`Shader cache partly cleared. Files removed: ${files}. Space freed: ${formatBytes(freedBytes)}. Files still in use: ${failedFiles.toLocaleString()}.`, true)
@@ -6999,6 +7029,13 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'open-version-rollback':
       openVersionRollback()
+      break
+    case 'prepare-shaders':
+      await launchProcess('shaders')
+      break
+    case 'play-unprepared':
+      setShadersReady(true)
+      await launchProcess('play')
       break
     case 'clear-shaders-ask':
       askClearShaders()
@@ -8610,6 +8647,7 @@ async function main(): Promise<void> {
       const wasActive = !!process?.active
       const wasStarting = wasActive && process?.message === NATIVE_STARTING
       process = payload
+      if (config.launch.engine !== 'native' && shadersPrepared(process)) setShadersReady(true)
       if (process.kind === 'play') {
         outsideGame = false
         if (!process.active && wasActive) void modsPage.refresh()

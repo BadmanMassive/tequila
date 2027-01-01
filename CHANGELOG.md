@@ -20,6 +20,7 @@
 
 ### Diagnostics
 - **A more exact update profile (Native, `recompdev#572`):** `LARP_UPDATE_PROFILE` shows the sync's workers, the jobs' own functions and the sound mixer apart. By **MagdalenaBaie**.
+- **The launcher warns before a very slow start (Classic):** the first Play on a new version, or after the shader cache was cleared, says that the shaders may not be prepared and offers Prepare Shaders. Play anyway starts at once, and it is not asked again for that version.
 
 ## v1.1.0-rc1 (2026-12-31)
 
