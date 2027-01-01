@@ -140,6 +140,8 @@ export interface LaunchOptions {
   optiscalerXefgMultiplier: number
   /** OptiScaler-F5 in OptiScaler's place, with its DLSS 5 Neural Rendering instead of Tequila's own. */
   optiscalerF5: boolean
+  /** What makes the frames behind OptiScaler: `xess`, `xefg` (XeSS from the game's Streamline), `dlss` or `fsr`. */
+  optiscalerFgOutput: string
   /** What DLSS Frame Generation is told of the camera: `real` or `projection`. */
   fgCamera: string
   /** The cap on all frames shown, generated ones too: `off`, `auto` (just below the screen's refresh) or a rate. */

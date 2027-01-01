@@ -71,7 +71,7 @@ const FRAME_GENERATORS: &[title::Choice] = &[
     title::Choice { text: "xess", value: 3.0 },
     title::Choice { text: "anr", value: 4.0 },
 ];
-/// `5x` and `6x` are ANR's alone.
+/// `5x` and `6x`: the native version alone, by ANR, and by DLSS on an RTX 50.
 const FRAME_GENERATION: &[title::Choice] = &[
     title::Choice { text: "off", value: 0.0 },
     title::Choice { text: "2x", value: 1.0 },

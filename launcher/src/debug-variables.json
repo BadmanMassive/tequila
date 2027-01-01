@@ -855,6 +855,7 @@
 {"name": "LARP_PC_DRIVER_CACHE_EH", "in": "native", "about": "The setting is read on a thread of its own in EngineHook too (card_probe.rs, card_probe/shader_heap.rs, GPL-3.0-or-later). LARP_PC_DRIVER_CACHE_EH=0: always one after the other.", "value": "0"},
 {"name": "LARP_PC_DRIVER_EPOCH", "in": "native", "about": "Those of this program, where the renderer's card is one of AMD's. LARP_PC_DRIVER_EPOCH=0: nobody asks for them.", "value": "0"},
 {"name": "LARP_PC_DSTORAGE_OPT", "in": "native"},
+{"name": "LARP_PC_DYNAMIC_HAIR", "in": "native", "about": "LARP_PC_DYNAMIC_HAIR=0 gives the hair's buffer all of its memory at once, as before.", "value": "0"},
 {"name": "LARP_PC_EARLY_HEAPS", "in": "native", "about": "# Safety The verified retail image is mapped at base and no title thread runs yet."},
 {"name": "LARP_PC_EH_EXTRA", "in": "native", "about": "A card or a Windows without it keeps its pipelines as they were, and so does LARP_PC_EH_EXTRA=0: both kinds have their own names on disk.", "value": "0"},
 {"name": "LARP_PC_EH_REPAIRS", "in": "native", "about": "So jobs that wait for the same end go together (gathered): 64 textures that get finer twice at a time make two lists and not 65. LARP_PC_EH_REPAIRS=0: one list, with the barriers, as before.", "value": "0"},

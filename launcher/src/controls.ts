@@ -311,9 +311,16 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'optiscalerFgOutput',
+    label: 'FG Output',
+    description: 'What makes the frames in the OptiScaler mode. Your upscaler stays as it is, DLSS too. Intel XeSS FG: 2× to 6× on every card. Intel XeSS FG (Streamline): without dlssg-to-xefg, with OptiScaler-F5 only. NVIDIA DLSS FG: RTX 40 (2×) and RTX 50 (up to 6×). AMD FSR FG: 2× on GeForce cards. From the next start.',
+    control: 'segmented',
+    choices: [['xess', 'Intel XeSS FG'], ['xefg', 'Intel XeSS FG (Streamline)'], ['dlss', 'NVIDIA DLSS FG'], ['fsr', 'AMD FSR FG']],
+  },
+  {
     key: 'optiscalerXefgMultiplier',
     label: 'OptiScaler XeFG Multiplier',
-    description: 'Frame generation multiplier written to OptiScaler.ini for dlssg-to-xefg (2× to 6×). Applies at the next launch.',
+    description: 'Frame generation multiplier written to OptiScaler.ini (2× to 6×, as far as the FG Output goes). Applies at the next launch.',
     control: 'segmented',
     choices: [['2', '2×'], ['3', '3×'], ['4', '4×'], ['5', '5×'], ['6', '6×']],
   },

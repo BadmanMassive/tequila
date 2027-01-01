@@ -1,6 +1,19 @@
 export type FgMode = 'normal' | 'optiscaler' | 'mfg'
 export type FgMaker = 'off' | 'auto' | 'dlss' | 'fsr' | 'xess' | 'anr' | 'xemfg' | 'optiscaler'
+export type OptiOutput = 'xess' | 'xefg' | 'dlss' | 'fsr'
 export const FG_MODES: readonly FgMode[]
+export const OPTI_OUTPUTS: readonly OptiOutput[]
+
+export interface OptiCard {
+  nvidia: boolean
+  gpu?: string
+  /** OptiScaler-F5 is in OptiScaler's place. */
+  f5: boolean
+}
+
+export function optiscalerOutputBlock(output: OptiOutput, card: OptiCard): string
+export function optiscalerOutput(chosen: string, card: OptiCard): OptiOutput
+export function optiscalerNeeds(output: OptiOutput, card: { nvidia: boolean; f5: boolean; rtx50: boolean }): string[]
 
 export interface FgLaunch {
   optiscalerXefg: boolean
@@ -18,6 +31,9 @@ export interface FgState {
   nvidia: boolean
   /** NVIDIA Streamline is there. Undefined: not known yet. */
   streamline?: boolean
+  /** What makes the frames behind OptiScaler. Undefined: XeSS. */
+  output?: OptiOutput
+  gpu?: string
 }
 
 export interface FgCard {
@@ -34,7 +50,7 @@ export function fgMaker(state: FgState): FgMaker
 export function makerChanges(maker: FgMaker, state: FgState): { launch: Partial<FgLaunch>; settings: Record<string, string> }
 export function fgConflict(state: FgState): 'generator' | 'twice' | undefined
 export function mostFrames(maker: FgMaker, card: FgCard): number
-export function optiscalerMost(state: Pick<FgState, 'nvidia' | 'streamline'>): number
+export function optiscalerMost(state: Pick<FgState, 'nvidia' | 'streamline' | 'output' | 'gpu'>): number
 export function expectedFrames(state: FgState & FgCard & {
   unlocker?: { times: number | null; dynamic: boolean; target: number | null; dlssDynamic?: boolean; dlssTarget?: number | null; dlssFixed?: number | null } | null
   optiscaler?: { dynamic: boolean; target: number | null } | null

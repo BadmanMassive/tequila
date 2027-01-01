@@ -4,7 +4,7 @@
 export const ANR_GET = 'Get ANR in Runtimes first.'
 export const ANR_NATIVE_ONLY = 'Only with the native engine.'
 export const ANR_ONE_MODEL = 'ANR has one model of its own.'
-export const ANR_ONLY_ABOVE_4X = '5× and 6× are only for the ANR frame generator.'
+export const ANR_ONLY_ABOVE_4X = '5× and 6× need the ANR frame generator, or DLSS on an RTX 50 in Normal mode. Native engine only.'
 export const ANR_NOT_INT8 = 'The ANR upscaler does not use it. You can still turn it off here.'
 
 /** A second paragraph under the settings that offer or change with ANR. */
@@ -41,13 +41,13 @@ export function anrWithoutOptiscaler({ engine, nvidia, upscaler, generator, fram
   return !nvidia && upscaler === 'anr' ? 'Not used with the ANR upscaler on this card. Choose FSR or XeSS.' : ''
 }
 
-/** `value` as `generator` can take it: 5x and 6x are ANR's, and some stop at 2x on this card. */
-export function clampMultiplier(value, generator, intel) {
+/** `value` as `generator` can take it: 5x and 6x are ANR's, and DLSS's where it makes as many (`dlss`). Some stop at 2x on this card. */
+export function clampMultiplier(value, generator, intel, dlss = 4) {
   if (generator === 'anr') return value
   const times = Number(/^([3-6])x$/.exec(value ?? '')?.[1])
   if (!times) return value
   if (generator === 'fsr' || (generator === 'xess' && !intel)) return '2x'
-  return times > 4 ? '4x' : value
+  return times > 4 && (generator === 'xess' || times > dlss) ? '4x' : value
 }
 
 const rayReconstructionOn = value => value === 'on' || value === 'force on'
@@ -56,7 +56,7 @@ const rayReconstructionOn = value => value === 'on' || value === 'force on'
  * The other settings that have to follow when `key` becomes `next`. `before(key)` reads what is saved until now
  * ('default' where nothing is). Returns only what changes.
  */
-export function settingCoupling(key, next, before, { native, nvidia, intel }) {
+export function settingCoupling(key, next, before, { native, nvidia, intel, dlss }) {
   const changes = {}
   const now = name => (name === key ? next : before(name))
   const enablePathTracing = key === 'path_tracing' && (next === 'lite' || next === 'full')
@@ -89,7 +89,7 @@ export function settingCoupling(key, next, before, { native, nvidia, intel }) {
   // Down to what the newly chosen generator can do.
   if (key === 'frame_generator') {
     const chosen = before('frame_generation')
-    const clamped = clampMultiplier(chosen, next, intel)
+    const clamped = clampMultiplier(chosen, next, intel, dlss)
     if (clamped !== chosen) changes.frame_generation = clamped
   }
   return changes

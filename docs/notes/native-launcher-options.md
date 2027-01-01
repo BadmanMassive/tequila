@@ -23,6 +23,7 @@ arguments, the launcher also sets as variables for Native (`environment` in
 | Aspect ratio | none | yes | the launcher only picks a Resolution by it. Not the F1 menu's `aspect_ratio` |
 | Keyboard and mouse | `LARP_MNK=0`, unset for on | yes, the same | off: no key, button or movement reaches the game and the cursor is not held. `bindings.ini` keeps its own `Enabled` |
 | Skip Intro Movies | `-skipToIIS` | yes, `LARP_SKIP_INTRO=on` | left unset where native's own menu says `all` |
+| OptiScaler's FG Output | `OptiScaler.ini` | yes, and `LARP_OPTISCALER_FG` (`xess`, `xefg`, `dlss`, `fsr`) | what makes the frames behind OptiScaler. The file is the launcher's work (`optiscaler_xefg.rs`); Native only names the maker by the variable, and one from before it says Intel XeSS |
 | Stream Budget | `--stream-budget` | yes, `LARP_STREAM_BUDGET_MB` | |
 | Card VRAM Budget | `--card-budget` | yes, any number (`LARP_CARD_BUDGET_MB`) | |
 | Graphics memory governor | `LARP_MEMORY_GOVERNOR=watch` when off (the default), unset when on | yes | Native only. Without the launcher the governor is on unless the variable says otherwise. Not `0`: that also ends the search for memory Windows keeps off the card (#463) |

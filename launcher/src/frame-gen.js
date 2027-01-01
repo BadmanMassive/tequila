@@ -2,13 +2,42 @@
 // in the settings there have always been, so a config from before means what it did and nothing has to be moved:
 //
 //   normal      optiscalerXefg off, useMfgUnlocker off   the game's own frame generation, nothing added to the start
-//   optiscaler  optiscalerXefg on                        OptiScaler with dlssg-to-xefg
+//   optiscaler  optiscalerXefg on                        OptiScaler, with what optiscalerFgOutput says (`OPTI_OUTPUTS`)
 //   mfg         optiscalerXefg off, useMfgUnlocker on    MFG-Unlocker, with DLSS or with XeSS (xemfgStandalone)
 
 import { GAME_MOST } from './optiscaler-multiplier.js'
 import { xemfgActive } from './xemfg-multiplier.js'
 
 export const FG_MODES = ['normal', 'optiscaler', 'mfg']
+
+/**
+ * What makes the frames behind OptiScaler: Intel XeSS through dlssg-to-xefg, the same by OptiScaler itself from the
+ * game's Streamline, NVIDIA DLSS, AMD FSR. The names are those of `Output` in src-tauri/src/optiscaler_xefg.rs.
+ */
+export const OPTI_OUTPUTS = ['xess', 'xefg', 'dlss', 'fsr']
+
+/** Why OptiScaler cannot make the frames with `output` here, or '': the same question as `Output::works` there. */
+export function optiscalerOutputBlock(output, { nvidia, gpu, f5 }) {
+  if (output === 'xess') return ''
+  if (!nvidia) return 'Only on GeForce cards. Here OptiScaler uses Intel XeSS.'
+  if (output === 'xefg' && !f5) return 'Needs OptiScaler-F5: turn on Neural Rendering by OptiScaler-F5 under Upscaling.'
+  if (output === 'dlss' && /RTX [23]0|GTX/.test(gpu ?? '')) return 'DLSS makes no frames on RTX 20 and 30 cards.'
+  return ''
+}
+
+/** The one a start takes: the chosen one, or XeSS where that does not work. */
+export function optiscalerOutput(chosen, card) {
+  return OPTI_OUTPUTS.includes(chosen) && !optiscalerOutputBlock(chosen, card) ? chosen : 'xess'
+}
+
+/** The runtimes a start with OptiScaler needs, by their ids. */
+export function optiscalerNeeds(output, { nvidia, f5, rtx50 }) {
+  return [
+    ...(f5 ? ['optiscaler-f5', rtx50 ? 'dlss-nr' : 'dlss-nr-compat'] : ['optiscaler']),
+    ...{ xess: ['dlssg-to-xefg', 'xess'], xefg: ['xess', 'streamline'], dlss: ['streamline'], fsr: ['fsr'] }[output],
+    ...(nvidia ? [] : ['streamline']),
+  ]
+}
 
 const isOff = value => ['', 'off', 'default'].includes(value ?? '')
 const isOther = generator => ['fsr', 'xess', 'anr'].includes(generator ?? '')
@@ -89,9 +118,11 @@ export function mostFrames(maker, { nvidia, intel, dlss }) {
 
 /**
  * On a GeForce card OptiScaler puts its count into what either engine asks of Streamline. Without Streamline's files
- * DLSS is asked directly, for no more than the game's own setting has.
+ * DLSS is asked directly, for no more than the game's own setting has. FSR makes one frame for a drawn one, and DLSS
+ * too on an RTX 40. `output`: as `optiscalerOutput` has it.
  */
-export function optiscalerMost({ nvidia, streamline }) {
+export function optiscalerMost({ nvidia, streamline, output, gpu }) {
+  if (output === 'fsr' || (output === 'dlss' && /RTX 40/.test(gpu ?? ''))) return 2
   return nvidia && streamline === false ? GAME_MOST : 6
 }
 

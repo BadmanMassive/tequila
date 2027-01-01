@@ -329,7 +329,7 @@ impl Model {
                 .iter()
                 .position(|&mode| mode == s.frame_generation)
         {
-            // (Nothing is measured beyond 4x, which only ANR has: it counts as 4x.)
+            // (Nothing is measured beyond 4x, which ANR has, and DLSS on an RTX 50: it counts as 4x.)
             let i = i.min(2);
             c.fg = self.fg[if imported_dlss { 0 } else { i }]
                 + extra

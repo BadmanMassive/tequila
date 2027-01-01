@@ -127,3 +127,16 @@ test('a long list of files does not fill the row', () => {
   assert.equal(runtimeNotes({ ...pkg, by_hand: false }).missing, 'Missing: a, b, c, d, e, f')
   assert.equal(runtimeNotes({ ...pkg, by_hand: false }).version, '')
 })
+
+test('DLSS keeps 5x and 6x where it makes as many, the others never', () => {
+  for (const times of ['5x', '6x']) {
+    for (const generator of ['dlss', 'default']) {
+      assert.equal(clampMultiplier(times, generator, false, 6), times)
+      assert.equal(clampMultiplier(times, generator, false, 2), '4x')
+    }
+    assert.equal(clampMultiplier(times, 'xess', true, 6), '4x')
+    assert.equal(clampMultiplier(times, 'fsr', false, 6), '2x')
+    assert.deepEqual(follows('frame_generator', 'dlss', { frame_generation: times }, { dlss: 6 }), {})
+    assert.deepEqual(follows('frame_generator', 'dlss', { frame_generation: times }), { frame_generation: '4x' })
+  }
+})

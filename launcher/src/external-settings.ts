@@ -36,6 +36,8 @@ export interface ExternalField {
 export type ExternalUse =
   /** NVIDIA's own dynamic multiplier under OptiScaler: an RTX 50 with Streamline, which says no on the others. Either engine goes through it. */
   | 'rtx50'
+  /** dlssg-to-xefg, which only the FG Output Intel XeSS FG has. */
+  | 'plugin'
   /** OptiScaler makes the DLSS frame generation itself: Radeon and Arc. */
   | 'other-cards'
   /** MFG-Unlocker with DLSS's frames. */
@@ -55,6 +57,8 @@ export interface ExternalCard {
   /** NVIDIA Streamline is there. Undefined: not known yet. */
   streamline?: boolean
   maker: string
+  /** What makes the frames behind OptiScaler (`optiscalerOutput`). Undefined: XeSS. */
+  output?: string
   values: Record<string, string>
 }
 
@@ -68,7 +72,8 @@ export function externalUsed(field: ExternalField, card: ExternalCard): boolean 
   if (needs.length && !needs.some(id => card.values[id] === 'on' && externalUsed(externalFields.find(f => f.id === id)!, card))) return false
   switch (field.use) {
     case undefined: return true
-    case 'rtx50': return card.rtx50 && card.streamline !== false
+    case 'rtx50': return card.rtx50 && card.streamline !== false && !['xefg', 'fsr'].includes(card.output ?? '')
+    case 'plugin': return (card.output ?? 'xess') === 'xess'
     case 'other-cards': return !card.nvidia
     case 'dlss': return card.maker === 'dlss'
     case 'xemfg': return card.maker === 'xemfg'
@@ -97,17 +102,17 @@ export const externalFields: ExternalField[] = [
   { ...target, id: 'opti.DLSSG.FramerateTargetDMFG', tool: 'optiscaler', needs: ['opti.DLSSG.OverrideForceDMFG', 'opti.DLSSG.ForceDMFG'] },
   { ...limit, id: 'opti.Framerate.FramerateLimit', tool: 'optiscaler' },
   {
-    id: 'opti.Plugin.dlssg-to-xefg.UiInterpolation', tool: 'optiscaler', tab: 'framegen', kind: 'switch',
+    id: 'opti.Plugin.dlssg-to-xefg.UiInterpolation', use: 'plugin', tool: 'optiscaler', tab: 'framegen', kind: 'switch',
     label: 'HUD in generated frames',
     description: 'On unless you turn it off. Turn it off if the HUD flickers or tears.',
   },
   {
-    id: 'opti.Plugin.dlssg-to-xefg.CleanUiStrength', tool: 'optiscaler', tab: 'framegen', kind: 'number', min: 0, max: 200, step: 10, unit: '%',
+    id: 'opti.Plugin.dlssg-to-xefg.CleanUiStrength', use: 'plugin', tool: 'optiscaler', tab: 'framegen', kind: 'number', min: 0, max: 200, step: 10, unit: '%',
     label: 'HUD clean-up', placeholder: '100',
     description: 'Keeps a still HUD from fading over a moving picture. Higher finds more of it, but may take parts of the scene for HUD. 0 is off.',
   },
   {
-    id: 'opti.Plugin.dlssg-to-xefg.SharperEdge', tool: 'optiscaler', tab: 'framegen', kind: 'switch',
+    id: 'opti.Plugin.dlssg-to-xefg.SharperEdge', use: 'plugin', tool: 'optiscaler', tab: 'framegen', kind: 'switch',
     label: 'Sharper screen edges',
     description: 'On unless you turn it off. Less blur near the edges of the screen in generated frames.',
   },

@@ -29,7 +29,7 @@ export const settingsLayout = {
   framegen: [
     {
       title: 'Frame generation',
-      keys: ['fgMaker', 'frame_generation', 'cutscene_gate'],
+      keys: ['fgMaker', 'optiscalerFgOutput', 'frame_generation', 'cutscene_gate'],
       owns: ['frame_generator', 'useMfgUnlocker', 'optiscalerXefg', 'optiscalerXefgMultiplier', 'xemfgStandalone'],
       more: ['dlssInt8FgEngine', 'fgFillGaps', 'fgCamera', 'fsrFgMotion', 'mfgUnlocker'],
     },

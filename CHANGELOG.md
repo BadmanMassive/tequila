@@ -4,7 +4,13 @@
 
 ### New
 - **Neural Rendering by OptiScaler-F5 (Launcher, experimental, off by default):** DLSS 5 from **janblade**'s fork of OptiScaler instead of Tequila's own, which stays off meanwhile. Works in the OptiScaler mode under Frame generation, on GeForce RTX cards. The Runtimes page downloads it from the project's own release, and Insert opens its menu while you play. `LARP_NEURAL_RENDERING=0` is set for such a start.
-- **Apex Neural Rendering (Native, experimental, off by default, `Ememas07#109`):** an optional upscaler, Ray Reconstruction and frame generation from 2x to 6x. Tequila does not come with it: you bring the files of ANR 0.2.0. 5x and 6x are only for it; the other makers keep their limits. By **aa-stdioh**, with **Apex Compute**'s library.
+- **FG Output for OptiScaler (Launcher, experimental):** in the OptiScaler mode you now choose what makes the frames, with OptiScaler v10 and with OptiScaler-F5. Your upscaler stays as it is, DLSS too.
+  - Intel XeSS FG: as before and still the default, 2x to 6x on every card.
+  - Intel XeSS FG (Streamline): the same library, fed from the game's Streamline by OptiScaler itself, without dlssg-to-xefg. 2x to 6x, GeForce with OptiScaler-F5 only.
+  - NVIDIA DLSS FG: 2x on RTX 40, up to 6x on RTX 50.
+  - AMD FSR FG: 2x on GeForce cards.
+- **DLSS Frame Generation at 5x and 6x on RTX 50 (Native):** in Normal mode, as far as your driver offers it. If it fails, the game goes back to 4x. With MFG-Unlocker or DLSS INT8 4x stays the most. Not tried on an RTX 50 yet.
+- **Apex Neural Rendering (Native, experimental, off by default, `Ememas07#109`):** an optional upscaler, Ray Reconstruction and frame generation from 2x to 6x. Tequila does not come with it: you bring the files of ANR 0.2.0. 5x and 6x work with it on any card. By **aa-stdioh**, with **Apex Compute**'s library.
 - **"Tune my PC" (Native, `dev#379`):** a page in F10 that measures a copy of your game and finds the best-looking settings for 60 fps, your screen's rate or 40 fps. One row puts your old settings back. `LARP_PC_TUNE=0` turns it off. By **thefrizzynero**, after **Xiaohu**.
 - **Free-camera photo mode (Native, off by default, `dev#378`):** turn it on in F10 under Display. End stops the world and frees the camera: fly, zoom, change the hour and the weather, and save a clean picture. With OptiScaler the key is Home, because End turns OptiScaler's frame generation on and off. While it is on, VIPT keeps only Shift + End. `LARP_PC_PHOTO_KEY` names another key. By **thefrizzynero**, after **Xiaohu**.
 - **"Free VRAM now" in F10 (Native, `Ememas07#131`):** gives unused video memory back without loading the save again. By **aa-stdioh**.
@@ -20,6 +26,7 @@
 ### Changed
 - **Less video memory used (Native, `dev#375`):** on by default on NVIDIA cards with 12 GB or less. Texture detail stays as it is. `LARP_PC_VRAM_PACK=0` turns it off and `=1` turns it on for any card. By **thefrizzynero**, after **Xiaohu**.
 - **Lighting on two threads (Native, `dev#376`):** where the lighting was not split before. It turns itself off after a crash, and `LARP_PC_LIGHT_HALVES=0` turns it off by hand. By **thefrizzynero**, after **Xiaohu**.
+- **Hair memory in pieces (Native, `Ememas07#157`):** hair takes video memory only where it is used, in place of 90 MiB at once. `LARP_PC_DYNAMIC_HAIR=0` goes back. By **aa-stdioh**.
 - **Memory, pacing and stutter (Native, part of `Ememas07#124`).** By **albiiced**.
 - **Classic:** room for 8 audio commands in place of 2 (`LARP_AUDIO_RING_8=0` goes back, `recompdev#633`) and a faster 16-bit version of one shader on cards that can run it (`LARP_MAX_HALF_PRODUCT=0`, `recompdev#638`, with **NeonHeron**). Classic may prepare its shaders again once. By **BUZZARDGTA**.
 - **F9 shows AL2 (Native, part of `Ememas07#83`)** while AMD Anti-Lag 2 works, and the launcher's memory estimate knows FSR Native AA on Series S. By **zadyma**.

@@ -14,12 +14,12 @@ export function anrWithoutOptiscaler(now: {
   generator: string
   frameGeneration: string
 }): string
-export function clampMultiplier(value: string, generator: string, intel: boolean): string
+export function clampMultiplier(value: string, generator: string, intel: boolean, dlss?: number): string
 export function settingCoupling(
   key: string,
   next: string,
   before: (key: string) => string,
-  card: { native: boolean; nvidia: boolean; intel: boolean },
+  card: { native: boolean; nvidia: boolean; intel: boolean; dlss?: number },
 ): Record<string, string>
 export function runtimeNotes(pkg: {
   by_hand: boolean

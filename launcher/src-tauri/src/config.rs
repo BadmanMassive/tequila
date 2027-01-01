@@ -262,6 +262,9 @@ pub struct LaunchOptions {
     pub optiscaler_xefg_multiplier: u32,
     /// OptiScaler-F5 in OptiScaler's place, with its DLSS 5 Neural Rendering instead of the engine's own. Off by default.
     pub optiscaler_f5: bool,
+    /// What makes the frames behind OptiScaler: one of `optiscaler_xefg::Output`'s names. Missing in files from before
+    /// 1.2.0-rc3: XeSS. One that does not work on the card is kept, and a start takes XeSS.
+    pub optiscaler_fg_output: String,
     /// [`FG_CAMERA_REAL`] or [`FG_CAMERA_PROJECTION`]. Missing in files from before 0.7.0: real.
     pub fg_camera: String,
     /// One of [`FRAME_CAPS`], or a whole number from 10 to 1000. Missing in files from before 0.8.2-rc5: off.
@@ -445,6 +448,7 @@ impl Default for LaunchOptions {
             optiscaler_xefg: false,
             optiscaler_xefg_multiplier: crate::optiscaler_xefg::DEFAULT_MULTIPLIER,
             optiscaler_f5: false,
+            optiscaler_fg_output: crate::optiscaler_xefg::Output::default().name().into(),
             fg_camera: FG_CAMERA_REAL.into(),
             frame_cap: FRAME_CAP_OFF.into(),
             journal: Default::default(),
@@ -828,6 +832,9 @@ impl Config {
         if !crate::optiscaler_xefg::valid_multiplier(launch.optiscaler_xefg_multiplier) {
             launch.optiscaler_xefg_multiplier = defaults.optiscaler_xefg_multiplier;
         }
+        if crate::optiscaler_xefg::Output::named(&launch.optiscaler_fg_output).is_none() {
+            launch.optiscaler_fg_output = defaults.optiscaler_fg_output;
+        }
         if launch.optiscaler_xefg && launch.dlss_int8 != "off" {
             launch.dlss_int8 = defaults.dlss_int8;
         }
@@ -897,6 +904,10 @@ impl Config {
         ensure!(
             crate::optiscaler_xefg::valid_multiplier(options.optiscaler_xefg_multiplier),
             "Choose an OptiScaler XeFG multiplier between 2x and 6x"
+        );
+        ensure!(
+            crate::optiscaler_xefg::Output::named(&options.optiscaler_fg_output).is_some(),
+            "Choose a supported OptiScaler FG Output"
         );
         ensure!(
             !(options.optiscaler_xefg && options.dlss_int8 != "off"),
@@ -1768,6 +1779,27 @@ mod tests {
         assert!(config.launch.optiscaler_xefg);
         assert_eq!(config.launch.dlss_int8, "off");
         config.validate().unwrap();
+    }
+
+    #[test]
+    fn optiscalers_output_is_xess_until_another_is_chosen() {
+        let old: Config = serde_json::from_str(r#"{"launch":{"optiscalerXefg":true,"optiscalerXefgMultiplier":4,"optiscalerF5":true}}"#).unwrap();
+        assert_eq!(old.launch.optiscaler_fg_output, "xess");
+        old.validate().unwrap();
+        for output in crate::optiscaler_xefg::Output::ALL {
+            let mut config = old.clone();
+            config.launch.optiscaler_fg_output = output.name().into();
+            config.validate().unwrap();
+            assert!(!config.repair_values(), "{}", output.name());
+            let saved = serde_json::to_string(&config).unwrap();
+            assert!(saved.contains(&format!(r#""optiscalerFgOutput":"{}""#, output.name())), "{saved}");
+            assert_eq!(serde_json::from_str::<Config>(&saved).unwrap().launch.optiscaler_fg_output, output.name());
+        }
+        let mut wrong = old;
+        wrong.launch.optiscaler_fg_output = "nukems".into();
+        assert_eq!(wrong.validate().unwrap_err().to_string(), "Choose a supported OptiScaler FG Output");
+        assert!(wrong.repair_values());
+        assert_eq!(wrong.launch.optiscaler_fg_output, "xess");
     }
 
     #[test]
