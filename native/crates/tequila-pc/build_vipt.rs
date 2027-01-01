@@ -30,6 +30,16 @@ const SIZES: [(&str, Option<&str>); 4] = [
     ("large", Some("-DLARGE")),
     ("uhd", Some("-DUHD")),
 ];
+/// For the longest of them, two hundred kilobytes and more, which follow a ray from place to place: each kind of ray is walked along in one place of
+/// the program, not wherever one is asked for ("How the rays go", `trace.hlsl`). The card fetches so much less of them that such a
+/// way takes a third less time.
+/// (Measured, on an RTX 4080. The short ones are as fast or a little faster as they are.)
+const ONE_WALK: &str = "-DONE_WALK";
+/// The rays as VIPT 0.4.2 has them, to compare: `LARP_VIPT_RAYS=0` when the crate is built. They find the same.
+const RAYS_BEFORE: &str = "-DRAYS_BEFORE";
+fn rays() -> Option<&'static str> {
+    std::env::var("LARP_VIPT_RAYS").is_ok_and(|v| v == "0").then_some(RAYS_BEFORE)
+}
 /// File, entry, name, what is defined.
 const PROGRAMS: &[(&str, &str, &str, &[&str])] = &[
     // Ours alone: the light cache, the paths, what is kept of them, the haze, the sun.
@@ -44,7 +54,7 @@ const PROGRAMS: &[(&str, &str, &str, &[&str])] = &[
     ("path", "farAdd", "farAdd", &[]),
     ("path", "cellsFind", "cellsFind", &[]),
     ("path", "skin", "skin", &[]),
-    ("path", "fog", "fog", &[]),
+    ("path", "fog", "fog", &[ONE_WALK]),
     ("stages", "tally", "tally", &[]),
     ("stages", "tallyMore", "tallyMore", &[]),
     ("stages", "tallyNone", "tallyNone", &[]),
@@ -54,9 +64,9 @@ const PROGRAMS: &[(&str, &str, &str, &[&str])] = &[
     ("stages", "aim", "aim", &[]),
     ("stages", "shoot", "shoot", &[]),
     ("stages", "shade", "shade", &["-DLIGHT_ONES"]),
-    ("stages", "shadeHeavy", "shadeHeavy", &["-DHEAVY"]),
+    ("stages", "shadeHeavy", "shadeHeavy", &["-DHEAVY", ONE_WALK]),
     ("stages", "leafSun", "leafSun", &[]),
-    ("stages", "goOn", "goOn", &["-DGOING"]),
+    ("stages", "goOn", "goOn", &["-DGOING", ONE_WALK]),
     ("stages", "settle", "settle", &[]),
     ("stages", "choose", "choose", &[]),
     ("stages", "look", "look", &[]),
@@ -65,11 +75,11 @@ const PROGRAMS: &[(&str, &str, &str, &[&str])] = &[
     ("stages", "even", "even", &[]),
     ("glass", "glassFind", "glassFind", &[]),
     ("glass", "glassTally", "glassTally", &[]),
-    ("glass", "glassTrace", "glassTrace", &[]),
+    ("glass", "glassTrace", "glassTrace", &[ONE_WALK]),
     ("glass", "glassMix", "glassMix", &[]),
     ("glass", "waterFind", "waterFind", &["-DWATER"]),
     ("glass", "waterTally", "waterTally", &["-DWATER"]),
-    ("glass", "waterTrace", "waterTrace", &["-DWATER"]),
+    ("glass", "waterTrace", "waterTrace", &["-DWATER", ONE_WALK]),
     ("glass", "waterMix", "waterMix", &["-DWATER"]),
     ("drawn", "lampsDrawn", "lampsDrawn", &[]),
     ("guides", "main", "guides", &[]),
@@ -164,7 +174,7 @@ fn sources() -> Vec<(String, Vec<u8>)> {
 /// What everything that is made depends on, in one number.
 fn stamp(dxc: &Path, sources: &[(String, Vec<u8>)]) -> String {
     let mut sum = DefaultHasher::new();
-    (sources, PROGRAMS, OPTIONS, SIZES, dxc).hash(&mut sum);
+    (sources, PROGRAMS, OPTIONS, SIZES, rays(), dxc).hash(&mut sum);
     let of = std::fs::metadata(dxc).unwrap();
     (of.len(), of.modified().ok()).hash(&mut sum);
     format!("{:016x}", sum.finish())
@@ -173,7 +183,7 @@ fn stamp(dxc: &Path, sources: &[(String, Vec<u8>)]) -> String {
 fn compile(dxc: &Path, out: &Path, (file, entry, name, defined): (&str, &str, &str, &[&str]), (size, define): (&str, Option<&str>)) -> Result<(), String> {
     let to = out.join(size).join(format!("{name}.dxil"));
     let mut call = Command::new(dxc);
-    call.args(OPTIONS).args(["-E", entry]).args(defined).args(define).arg("-Fo").arg(&to).arg(Path::new(FOLDER).join(format!("{file}.hlsl")));
+    call.args(OPTIONS).args(["-E", entry]).args(defined).args(define).args(rays()).arg("-Fo").arg(&to).arg(Path::new(FOLDER).join(format!("{file}.hlsl")));
     let said = call.output().map_err(|e| format!("{}: {e}", dxc.display()))?;
     if !said.status.success() {
         return Err(format!("{file}.hlsl, {name} ({size}):\n{}", String::from_utf8_lossy(&said.stderr)));
@@ -189,6 +199,7 @@ pub fn write() {
     println!("cargo:rerun-if-changed=build_vipt.rs");
     println!("cargo:rerun-if-changed={FOLDER}");
     println!("cargo:rerun-if-env-changed=DXC");
+    println!("cargo:rerun-if-env-changed=LARP_VIPT_RAYS");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let manifest = out.join("vipt_programs.rs");
     let sources = sources();
