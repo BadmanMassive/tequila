@@ -256,23 +256,35 @@ const INTERFACE_ORDER: &[&str] = &[
     "panel_corner", "perf_alerts", "hud_placement", "hud_scale", "screen_overlay",
 ];
 
+/// A row that is pressed, and has no choices.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Button {
+    ResetReno4,
+    /// Streamline, where it is left out because of how earlier starts ended; whether the next one has it again.
+    Streamline(bool),
+}
+
 /// The options on a page.
 struct PageRows {
     options: Vec<Shown>,
-    reset: Option<usize>,
+    button: Option<(usize, Button)>,
 }
 
 impl PageRows {
     fn len(&self) -> usize {
-        self.options.len() + usize::from(self.reset.is_some())
+        self.options.len() + usize::from(self.button.is_some())
     }
 
     fn get(&self, n: usize) -> Option<&Shown> {
-        match self.reset {
-            Some(i) if i == n => None,
-            Some(i) if i < n => self.options.get(n - 1),
+        match self.button {
+            Some((i, _)) if i == n => None,
+            Some((i, _)) if i < n => self.options.get(n - 1),
             _ => self.options.get(n),
         }
+    }
+
+    fn button(&self, n: usize) -> Option<Button> {
+        self.button.filter(|&(i, _)| i == n).map(|(_, button)| button)
     }
 }
 
@@ -301,8 +313,11 @@ fn on_page(page: usize) -> PageRows {
     if !order.is_empty() {
         all.sort_by_key(|o| order.iter().position(|&k| k == o.def.key).unwrap_or(usize::MAX));
     }
-    let reset = all.iter().position(|o| o.def.key == "hdr_vignette").map(|i| i + 1);
-    PageRows { options: all, reset }
+    let below = |key: &str| all.iter().position(|o| o.def.key == key).map(|i| i + 1);
+    let reset = below("hdr_vignette").map(|i| (i, Button::ResetReno4));
+    let streamline = || Some((below("frame_generation")?, Button::Streamline(render::streamline::kept_out()?)));
+    let button = reset.or_else(streamline);
+    PageRows { options: all, button }
 }
 
 fn index(pick: Pick) -> usize {
@@ -657,8 +672,8 @@ impl Menu {
         }
         let list = on_page(self.page);
         let mut rows: Vec<_> = list.options.iter().map(|o| o.def.key).collect();
-        if let Some(i) = list.reset {
-            rows.insert(i, "reset_reno4");
+        if let Some((i, button)) = list.button {
+            rows.insert(i, if button == Button::ResetReno4 { "reset_reno4" } else { "streamline" });
         }
         if self.page == INTERFACE_PAGE {
             rows.push("exit_game");
@@ -815,14 +830,21 @@ impl Menu {
         if self.page == INTERFACE_PAGE && at == list.len() {
             return self.exit_action(act, crate::system::end);
         }
-        if list.reset == Some(at) && act & CONFIRM != 0 {
-            self.note = Some(match settings::reset_reno4() {
-                Ok(()) => "RenoDX settings reset to defaults".into(),
-                Err(why) => {
-                    tracing::warn!("Couldn't reset RenoDX settings: {why}");
-                    "Couldn't reset RenoDX settings".into()
+        if let Some(button) = list.button(at).filter(|_| act & CONFIRM != 0) {
+            self.note = match button {
+                Button::ResetReno4 => Some(match settings::reset_reno4() {
+                    Ok(()) => "RenoDX settings reset to defaults".into(),
+                    Err(why) => {
+                        tracing::warn!("Couldn't reset RenoDX settings: {why}");
+                        "Couldn't reset RenoDX settings".into()
+                    }
+                }),
+                // (The row says what came of it.)
+                Button::Streamline(_) => {
+                    render::streamline::picked();
+                    None
                 }
-            });
+            };
             return;
         }
         let Some(o) = list.get(at) else {
@@ -938,7 +960,7 @@ impl Menu {
                 self.leave();
                 let n = self.top[self.page] + slot;
                 let list = on_page(self.page);
-                if list.reset == Some(n) {
+                if list.button(n).is_some() {
                     self.cursor[self.page] = n;
                     self.act(CONFIRM);
                     self.show();
@@ -962,7 +984,7 @@ impl Menu {
             }
             MenuHit::Row(n) => {
                 let to = self.top[self.page] + n;
-                if self.page == HDR_FX_PAGE && on_page(self.page).reset == Some(to) {
+                if on_page(self.page).button(to).is_some() {
                     if !right {
                         self.leave();
                         self.cursor[self.page] = to;
@@ -1074,8 +1096,14 @@ impl Menu {
         let mut rows = vec![title_bar(self.page), limiter_row(), row(Band::Plain, vec![span(1, about, Tone::Dim), count]), rule()];
         for slot in 0..VISIBLE {
             let selected = top + slot == at;
-            if list.reset == Some(top + slot) {
-                let spans = vec![span(LABEL_AT, "Reset RenoDX Settings", if selected { Tone::Heading } else { Tone::Text }), span(VALUE_AT, "Restore defaults", Tone::Later)];
+            if let Some(button) = list.button(top + slot) {
+                let name = |text| span(LABEL_AT, text, if selected { Tone::Heading } else { Tone::Text });
+                let spans = match button {
+                    Button::ResetReno4 => vec![name("Reset RenoDX Settings"), span(VALUE_AT, "Restore defaults", Tone::Later)],
+                    Button::Streamline(again) => {
+                        vec![name("NVIDIA Streamline"), span(VALUE_AT, if again { "on" } else { "off" }, Tone::Value), span(WHEN_AT, "next start", Tone::Later)]
+                    }
+                };
                 rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
                 continue;
             }
@@ -1117,8 +1145,13 @@ impl Menu {
         }
         rows.push(rule());
         let selected = list.get(at);
-        let reset = list.reset == Some(at);
-        let about = if reset { "Restore RenoDX defaults and automatic peak brightness. HDR mode and locked settings stay unchanged." } else if exit { larp_core::i18n::text("menu.f10.exit.about") } else { selected.map_or("", |o| about_text(o.def)) };
+        let button = list.button(at);
+        let about = match button {
+            Some(Button::ResetReno4) => "Restore RenoDX defaults and automatic peak brightness. HDR mode and locked settings stay unchanged.",
+            Some(Button::Streamline(_)) => larp_core::i18n::text("menu.f10.sl.about"),
+            None if exit => larp_core::i18n::text("menu.f10.exit.about"),
+            None => selected.map_or("", |o| about_text(o.def)),
+        };
         rows.extend(wrapped(about, ABOUT_ROWS, Tone::Text));
         let (effect, tone, state) = match selected {
             Some(o) if matches!(o.def.target, Target::PathTracing | Target::StandaloneRtao) => {
@@ -1161,7 +1194,11 @@ impl Menu {
                 }
                 (None, when) => (when_said(when), when_text(when).1, status(o)),
             },
-            None if reset => ("Press A or Enter to reset immediately.".into(), Tone::Later, String::new()),
+            None if button == Some(Button::ResetReno4) => ("Press A or Enter to reset immediately.".into(), Tone::Later, String::new()),
+            None if button == Some(Button::Streamline(false)) => (larp_core::i18n::text("menu.f10.sl.off").to_owned(), Tone::Later, String::new()),
+            None if button.is_some() => {
+                (larp_core::i18n::text("menu.f10.sl.on").to_owned(), Tone::Later, larp_core::i18n::format("menu.f10.this_run", &[&"off"]))
+            }
             None if exit => {
                 let effect = larp_core::i18n::text(if self.exit_pending { "menu.f10.exit.effect_confirm" } else { "menu.f10.exit.effect_prompt" });
                 (effect.to_owned(), Tone::Later, String::new())
