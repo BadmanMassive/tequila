@@ -611,6 +611,7 @@ pub(super) fn make() -> Result<(), String> {
         tracing::info!("PC renderer: {name} (LUID {id:016x}) uses {}", upload.description());
         cvv::select(upload, &device);
         hear(&device);
+        super::shading_rate::probe(&device);
         super::ledger::start(&device);
         // (What the game's heaps are made of is opened from here on, before the game has it.)
         crate::system::pieces::open_with(&device)?;

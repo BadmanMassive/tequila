@@ -1861,6 +1861,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_COMMIT_GIVE_BACK=0` | card memory that was refused is not asked for once more |
 | `LARP_D16_BIAS=0` | the depth bias of lamp shadows is taken as the engine says it, not in steps of the card's depth |
 | `LARP_PC_EH_EXTRA=0` | every depth bias of a shadow is a pipeline of its own again (`list_bias.rs`) |
+| `LARP_VRS_ALLOW=1` | opt-in D3D12 Variable Rate Shading Tier 1 (`RSSetShadingRate` on slot `+0x3F0`, pass-through combiners only); strictly off by default because coarse 2x2 shading can soften shadow edges and reflections |
 | `LARP_PC_RENDER_PROVE=1`, `=<hash>+<hash>` | all our programs, or these, are held against the title's own ("Proving our programs") |
 | `LARP_PC_RENDER_PROVE_TO=<folder>` | where what comes of it goes (`tequila-proofs` in the folder for temporary files), 8 GB at the most |
 | `LARP_PC_RENDER_PROVE_MOST=<n>` | so many calls of one program (48) |

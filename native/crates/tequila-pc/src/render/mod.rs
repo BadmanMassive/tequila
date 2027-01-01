@@ -144,6 +144,7 @@ pub(crate) mod lives;
 pub(crate) mod lists;
 mod looks;
 mod screen;
+mod shading_rate;
 pub(crate) mod sharpen;
 mod sheet;
 mod shelf;
