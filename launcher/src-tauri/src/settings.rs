@@ -460,7 +460,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 }
 
 /// Display, camera, overlay, world & system rows that only the native version keeps.
-fn native_display_and_system() -> [FileSetting; 24] {
+fn native_display_and_system() -> [FileSetting; 25] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -595,6 +595,13 @@ fn native_display_and_system() -> [FileSetting; 24] {
             "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
             SHOT_FOLDER,
             "tequila",
+        ),
+        native(
+            "photo_mode",
+            "Free-camera photo mode",
+            "End stops the world and frees the camera: fly, zoom, change the hour and the weather, and save a clean picture. With OptiScaler the key is Home. Applies at the next launch.",
+            SWITCH,
+            "off",
         ),
         native(
             "dsp_gain",
@@ -2748,6 +2755,7 @@ mod tests {
             ("pause_idle", "5 min"),
             ("record_side", "off"),
             ("screenshot_folder", "pictures"),
+            ("photo_mode", "on"),
             ("dsp_gain", "150%"),
             ("stretch", "on"),
             ("pause_bars", "off"),

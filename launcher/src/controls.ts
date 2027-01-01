@@ -166,6 +166,7 @@ export const nativeOnlyFields: string[] = [
   'pause_idle',
   'record_side',
   'screenshot_folder',
+  'photo_mode',
   'dsp_gain',
   'preload_workers',
   'mip_bias',

@@ -77,7 +77,7 @@ export const settingsLayout = {
     },
     {
       title: 'Camera',
-      keys: ['first_person', 'first_person_fov', 'third_person_fov', 'first_person_key', 'pad_first_person', 'first_person_prompt'],
+      keys: ['first_person', 'first_person_fov', 'third_person_fov', 'first_person_key', 'pad_first_person', 'first_person_prompt', 'photo_mode'],
     },
   ],
   interface: [
