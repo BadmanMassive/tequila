@@ -1011,7 +1011,7 @@ fn every_shown_setting_lands_in_a_category() {
     assert_eq!(menu::page_of_key("supersampling"), Some(menu::DISPLAY_PAGE));
     assert_eq!(menu::page_of_key("f10_style"), Some(menu::INTERFACE_PAGE));
     assert_eq!(menu::page_of_key("audio_volume"), Some(menu::AUDIO_PAGE));
-    assert_eq!(menu::page_names().len(), 12);
+    assert_eq!(menu::page_names().len(), 13);
     // Frame generation and what keeps its delay low are together, apart from the upscalers.
     for key in ["frame_generator", "frame_generation", "reflex", "amd_anti_lag2", "frame_warp", "frame_warp_reach"] {
         assert_eq!(menu::page_of_key(key), Some(menu::FRAME_GEN_PAGE), "{key}");
