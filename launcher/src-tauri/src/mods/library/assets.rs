@@ -50,7 +50,7 @@ pub(super) fn recognized(rel: &str) -> bool {
             "audio" | "fonts" | "intimacy" | "rpf" | "common" => {
                 is(STREAM) || is(DATA) || is(MEDIA)
             }
-            _ => false,
+            _ => is(&["ttpf", "costume", "character"]),
         }
 }
 
@@ -366,6 +366,9 @@ mod tests {
             "mods/common/a.meta",
             "mods/common/a.ttpf",
             "mods/common/a.costume",
+            "mods/doom/doom.costume",
+            "mods/doom/doom_body.ttpf",
+            "mods/doom/hero.character",
             "mods/stream/a.panim",
             "mods/textures/a.json",
         ] {
