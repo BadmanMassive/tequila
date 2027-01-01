@@ -2,7 +2,14 @@
 
 ## v1.2.0-rc3 (not released yet)
 
+**Shaders are prepared again once (Classic and Native),** because the recipe for `render.pack` changed. **The Fast-Stream Cache fills again from the start,** see below.
+
 ### New
+- **A Glass look and a sidebar (Launcher, both off until you pick them, `recompdev#617`):** Interface, Appearance has two new rows. Style is Default or Glass, with larger text and pictures of its own. Layout is Top bar or Sidebar, which puts the pages on the left. Any two go together, your theme and colors stay, and one click goes back. Design by **rosa-atra**.
+- **Release notes in the launcher (`recompdev#544`, `recompdev#548`):** a page with the notes of every version, which also installs an earlier one, back to 0.7.0. Your settings, controls and OptiScaler's own settings are kept over the change. By **ranyery**.
+- **Pre-build Cache (Native, `dev#384`):** a button beside Play fills the Fast-Stream Cache from the game's files before you play, for every cache size. You can cancel it and go on later. By **thefrizzynero**.
+  - The cache names its textures in a new way, so what it had is not found again. Clear under Advanced → Memory gives the space back.
+- **Calmer lamps in water (Native, `Ememas07#161`):** three settings in F10 and in the launcher under Ray Tracing, for Max Ray Tracing with Water in Ray Reconstruction. Steady water lights (off by default) stops the flicker of lamps mirrored in water; the others are Water light brightness and Water sharpness. By **breakwinz**.
 - **Neural Rendering by OptiScaler-F5 (Launcher, experimental, off by default):** DLSS 5 from **janblade**'s fork of OptiScaler instead of Tequila's own, which stays off meanwhile. Works in the OptiScaler mode under Frame generation, on GeForce RTX cards. The Runtimes page downloads it from the project's own release, and Insert opens its menu while you play. `LARP_NEURAL_RENDERING=0` is set for such a start.
 - **FG Input and FG Output for OptiScaler (Launcher, experimental):** in the OptiScaler mode you now choose what the frames are made from and what makes them, with OptiScaler v10 and with OptiScaler-F5. Your upscaler stays as it is, DLSS too.
   - Input DLSS (NVNGX): as before and still the default on GeForce cards. Works with every output.
@@ -19,6 +26,7 @@
 - **"Free VRAM now" in F10 (Native, `Ememas07#131`):** gives unused video memory back without loading the save again. By **aa-stdioh**.
 - **Session journal (Native, `Ememas07#132`):** writes down why the game stuttered, popped in or flickered (`TEQUILA_JOURNAL=<level>`). By **aa-stdioh**.
 - **Tequila Mod Tool and Mod Host (`Ememas07#134`):** a tool to install and check mods, an interface for mods with code, and a Discard button for a broken search for the bad mod. Mods with many files are shown as one pack, which can be deleted in one go. Costume and character files (`.ttpf`, `.costume`, `.character`, `.shape`, `.dtx`) are installed too. By **albiiced**.
+- **Cars and people in reflections from farther away (Classic and Native, off by default, `Ememas07#166`):** `LARP_RT_FARTHER_OBJECTS=1`. It costs more of the graphics card; how much is not measured. In Native, turn on Far RT Reflections too, or the game's own check still leaves many of them out. By **freshdyn0**.
 - **Options for Classic, all off by default, all by BUZZARDGTA:**
   - AMD Anti-Lag 2 on Radeon cards (`LARP_ANTI_LAG=1`, `recompdev#635`). It waits while frame generation is on.
   - AMD FSR Ray Regeneration on RDNA 4, with the library you bring (`LARP_RAYREGEN=1`, `recompdev#642`).
@@ -28,6 +36,9 @@
 
 ### Changed
 - **Less video memory used (Native, `dev#375`):** on by default on NVIDIA cards with 12 GB or less. Texture detail stays as it is. `LARP_PC_VRAM_PACK=0` turns it off and `=1` turns it on for any card. By **thefrizzynero**, after **Xiaohu**.
+- **Less video memory for ray tracing (Native, `Ememas07#160`):** up to 265 MiB on NVIDIA cards while VIPT is off. By **aa-stdioh**.
+- **VIPT at native 4K (Native, `dev#391`):** with its split comparison, on cards with 16 GB or more. By **thefrizzynero**.
+- **Far RT Reflections reach farther (Native, `dev#385`):** the option now also changes the game's check of what can be seen, which still left cars and people out. `LARP_RT_FAR_SCAN=0` goes back. By **thefrizzynero**.
 - **Lighting on two threads (Native, `dev#376`):** where the lighting was not split before. It turns itself off after a crash, and `LARP_PC_LIGHT_HALVES=0` turns it off by hand. By **thefrizzynero**, after **Xiaohu**.
 - **Hair memory in pieces (Native, `Ememas07#157`):** hair takes video memory only where it is used, in place of 90 MiB at once. `LARP_PC_DYNAMIC_HAIR=0` goes back. By **aa-stdioh**.
 - **Memory, pacing and stutter (Native, part of `Ememas07#124`).** By **albiiced**.
@@ -36,12 +47,24 @@
 - **A shorter Mods page (Launcher, `Ememas07#134`):** it has a button for Tequila Mod Tool, which now does all the work with mods, and one row for VISE Runner. It opens without holding up the window. By **albiiced**.
 
 ### Fixes
-- **Graphics card stopped with Fast-Stream Cache (Native, `dev#380`):** with a cache of many files, one could be closed while DirectStorage was still reading it (`0x80070006`). The card then got the bytes of another file and could stop (`0x887A0006`), mostly on a reload or a second benchmark. Files now stay open until they are read. You need not delete your cache. By **thefrizzynero**.
+- **Graphics card stopped with Fast-Stream Cache (Native, `dev#380`):** with a cache of many files, one could be closed while DirectStorage was still reading it (`0x80070006`). The card then got the bytes of another file and could stop (`0x887A0006`), mostly on a reload or a second benchmark. Files now stay open until they are read. By **thefrizzynero**.
   - The cache also works beside VISE's texture plugin while no texture mod uses it, and the log says when the drive is too full to go on.
   - After a stopped card, the log and the crash message say what DirectStorage was doing.
 - **VIPT turned off or made again for another resolution (Native, `dev#381`):** its memory could go while the card still had work with it. By **thefrizzynero**.
+- **VIPT (Native), all by thefrizzynero:**
+  - Rooms no longer turn white or red with the High and Max profiles (`dev#387`).
+  - Turning it on and off while you play could crash (`dev#390`).
+  - Faces no longer look washed out with Ray Reconstruction; `LARP_VIPT_CHARACTER_GUIDES=0` goes back (`dev#386`).
+  - No bands in soft sun shadows; `LARP_VIPT_SUN_SCRAMBLE=0` goes back (`dev#388`).
+  - In the split comparison, each side gives Ray Reconstruction its own data; `LARP_VIPT_SPLIT_GUIDES=0` goes back (`dev#385`).
+- **Voices that start late no longer stutter (Native, `dev#388`).** By **thefrizzynero**.
+- **Less copying while the Fast-Stream Cache waits (Native, `dev#389`).** By **thefrizzynero**.
+- **Ray Reconstruction's presets say what they do (Native, `dev#392`):** the F1 menu still called Auto "E · Perf: F", and four languages said Auto was F, though Auto has been D since v1.1.0. Preset **E**, chosen by hand, leaves the last picture of a fast vehicle on the road behind it and squares of light in its shadow; D and F do not. The menus say so now, and the log warns. Your own choice stays as it is: for no ghosts, set the preset to Auto. By **thefrizzynero**.
+- **Lost NVIDIA cards under Linux (`recompdev#658`):** a shader could read through a slot with no buffer, which vkd3d-proton does not forgive. By **BadmanMassive**.
+- **Linux shader caches are not cut short (part of `Ememas07#162`)** by the drivers' own size limits. By **albiiced**.
+- **The log of a crash has Windows' own events of the display driver (Native, part of `Ememas07#163`),** and a buffer heap that was refused for want of memory is tried again. By **albiiced**.
 - **Less moving of replacement textures (Native, `dev#382`)** while driving fast. By **thefrizzynero**.
-- **A wrong comparison in some tuned shaders (`dev#383`):** one large number was read as zero when Tequila simplifies shaders. Tequila may prepare its shaders again once. By **thefrizzynero**.
+- **A wrong comparison in some tuned shaders (`dev#383`):** one large number was read as zero when Tequila simplifies shaders. By **thefrizzynero**.
 - **The log says when Ray Reconstruction is back (Native, `recompdev#653`)** after the warning that a picture was made without it. By **napfkuchen1**.
 - **OptiScaler finds the DLSS files (Launcher, part of `recompdev#657`)** where an empty `native\dlss` folder lies beside the full one. Its list of installed files is also read after an editor changed it, and a file that cannot be written is named. After **rx9009**.
 - **No trail of shade or light beside fast vehicles (Native, with Steady Indirect Light, `Ememas07#158`):** the next lane and the pavement stayed darker or brighter for up to a second. It costs some more of the graphics card; how much is not measured. RTX 50 cards also get the steadier light on plants of `Ememas07#133` now, which their own version of this shader lacked. By **breakwinz**.
@@ -110,7 +133,6 @@
 
 ### Fixes
 - **Frame counts with OptiScaler (Launcher):** The launcher had two multipliers in OptiScaler mode, Frame Generation and OptiScaler's own, and choosing 3× in one left the other at 2×. Native follows the first and Classic the second, so the choice could be without effect. On GeForce cards the two now move together, also for settings from before. The number is written to `OptiScaler.ini` with OptiScaler's Dynamic MFG on too, and when a runtime is missing at the start. `1` there means 2×, `2` means 3×. 5× and 6× can be chosen with Native too. Without Streamline's files the most there is 4×, and the launcher says so. F10 in Native shows the number OptiScaler really shows, as Streamline counts it, and what was asked for where that is another one.
-- **Ray Reconstruction's presets say what they do (Native):** the F1 menu still called Auto "E · Perf: F", and four languages said Auto was F, though Auto has been D since v1.1.0. Preset **E**, chosen by hand, leaves the last picture of a fast vehicle on the road behind it and squares of light in its shadow; D and F do not. The menus say so now, and the log warns. Your own choice stays as it is: for no ghosts, set the preset to Auto.
 - **Native starts under Linux again (`Ememas07#129`):** a check at the start freed the memory of a command list before closing it, which ended the program with vkd3d-proton. Affected were v1.0.1-rc1, v1.0.1-rc2 and v1.1.0-rc1. By **BadmanMassive**.
 - **HUD scale keeps the vehicle card and the large minimap whole (Native, `Ememas07#128`):** with a HUD scale other than 100 %, the card with a vehicle's name, the sign for the next turn and the game's large minimap were cut in two. Each is scaled in one piece now, also where `hud_placement` moves the radar alone. By **kole07139**, after reports by fvzm and ScottyDontNZ.
 - **Test scenes and the benchmark no longer end the game when their camera goes (Native, `recompdev#552`):** a frame's work could still read the camera that was just taken away (crash at `+0x510c644`). It stays for 8 more ticks now. By **napfkuchen1**.
