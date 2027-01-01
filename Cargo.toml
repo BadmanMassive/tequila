@@ -32,6 +32,8 @@ larp-wide = { path = "crates/larp-wide" }
 larp-recomp = { path = "crates/larp-recomp" }
 larp-archive = { path = "crates/larp-archive" }
 larp-pack = { path = "crates/larp-pack" }
+# Console shaders to DXIL for a card and driver named at run time (from EngineHook).
+tequila-ssa-decompiler = { path = "crates/tequila-ssa-decompiler" }
 
 # External crates
 # BCPack, AVX2 with scalar fallback (MIT OR Apache-2.0). Verify cache parity before updating.
