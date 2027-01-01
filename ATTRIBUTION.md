@@ -75,6 +75,7 @@ In addition to Tequila's own development (**recompdev**, **Xmarc**), Tequila bui
 - **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): Windows' HDR for the time of the game (`crates/larp-hdr`, there after **larp-more-better**'s `hdrauto.rs`, GPL-3.0-or-later, and **RankFTW**'s HDR Auto-Toggle in RHI). Both versions of Tequila have it.
 - **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): the idea of the whole of the water's volume (`shaders/replace/water_transmission.hlsli`), made anew here and in `crates/larp-shader/src/emit/bitcode/edits.rs`. Both versions of Tequila have it.
 - **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): the idea of the whole of the water's volume (`shaders/replace/water_transmission.hlsli`), lit windows read at four places (`shaders/native/tower_window.hlsli`), made anew here and in `crates/larp-shader/src/emit/bitcode/edits.rs`. Both versions of Tequila have it.
+- **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): finer models and holes for reflected rays (`crates/larp-rays`, after `engine/ray_bodies.rs`), and the idea of the whole of the water's volume (`shaders/replace/water_transmission.hlsli`), lit windows read at four places (`shaders/native/tower_window.hlsli`), every reflected ray looking for holes (`shaders/replace/6d7fe7745ab9c6d8.compute.hlsl`), made anew here and in `crates/larp-shader/src/emit/bitcode/edits.rs`. Both versions of Tequila have it.
 
 ## The native version (`native/`, `crates/larp-pack`, `crates/larp-archive`)
 

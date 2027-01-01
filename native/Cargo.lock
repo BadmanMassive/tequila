@@ -199,6 +199,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "larp-rays"
+version = "1.1.0-rc1"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
 name = "larp-tracy"
 version = "0.1.0"
 dependencies = [
@@ -489,6 +496,7 @@ dependencies = [
  "larp-loader",
  "larp-modman",
  "larp-pe",
+ "larp-rays",
  "larp-wide",
  "memchr",
  "serde_json",

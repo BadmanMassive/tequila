@@ -33,6 +33,8 @@ larp-modman = { path = "crates/larp-modman" }
 larp-wide = { path = "crates/larp-wide" }
 # Windows' own HDR for the time of the game; the native version has it too.
 larp-hdr = { path = "crates/larp-hdr" }
+# People, cars and leaves for reflected rays; the native version has it too.
+larp-rays = { path = "crates/larp-rays" }
 larp-recomp = { path = "crates/larp-recomp" }
 larp-archive = { path = "crates/larp-archive" }
 larp-pack = { path = "crates/larp-pack" }
