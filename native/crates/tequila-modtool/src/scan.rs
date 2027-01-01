@@ -18,7 +18,10 @@ const MAX_DEPTH: usize = 4;
 const HIGH_ENTROPY: f64 = 7.2;
 /// The launcher's record of its packages, only ever read.
 const LAUNCHER_STATE: &str = "ModLibrary/state.json";
-const MAX_STATE: u64 = 32 * 1024 * 1024;
+const MAX_STATE: u64 = 128 * 1024 * 1024;
+const MAX_BUNDLE_MANIFEST: u64 = 4 * 1024 * 1024;
+const MAX_BUNDLE_LINES: usize = 100_000;
+const BUNDLE_SUFFIXES: [&str; 3] = ["-fichiers.txt", "-files.txt", "-manifest.txt"];
 
 /// Tequila's own libraries and those it ships with.
 const SYSTEM_FILES: [&str; 5] = [
@@ -755,6 +758,128 @@ fn attach_packages(report: &mut Report) {
     }
 }
 
+fn bundle_title(prefix: &str) -> String {
+    prefix
+        .split(['-', '_'])
+        .filter(|s| !s.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn bundle_key(path: &str) -> String {
+    let norm = path.replace('\\', "/").to_lowercase();
+    let norm = norm
+        .trim_start_matches('/')
+        .strip_prefix("native/")
+        .unwrap_or(&norm);
+    let mut parts: Vec<&str> = norm.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.len() >= 3 && matches!(parts[1], ".disabled" | "disabled") {
+        parts.remove(1);
+    }
+    parts.join("/")
+}
+
+fn bundle_prefix_matches(file_path: &str, prefix_norm: &str) -> bool {
+    if prefix_norm.len() < 4 {
+        return false;
+    }
+    let name = file_name(file_path).to_lowercase().replace('-', "_");
+    name.starts_with(prefix_norm)
+        && name
+            .as_bytes()
+            .get(prefix_norm.len())
+            .is_some_and(|b| matches!(b, b'_' | b'.'))
+}
+
+fn read_bundle_version(root: &Path, prefix: &str) -> String {
+    for name in [
+        format!("{prefix}-version.txt"),
+        format!("{prefix}_version.txt"),
+    ] {
+        let path = root.join(name);
+        if path.is_file()
+            && let Ok(text) = std::fs::File::open(path).and_then(|f| {
+                let mut s = String::new();
+                f.take(128).read_to_string(&mut s).map(|_| s)
+            })
+        {
+            return text.lines().next().unwrap_or_default().trim().to_owned();
+        }
+    }
+    String::new()
+}
+
+/// Groups loose/manual files listed by any root `*-fichiers.txt`, `*-files.txt`, or
+/// `*-manifest.txt` into one display package so large suites do not clutter the list.
+fn attach_bundle_manifests(root: &Path, report: &mut Report) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut names: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_str()?.to_owned();
+            let lower = name.to_ascii_lowercase();
+            let suffix = BUNDLE_SUFFIXES.iter().find(|s| lower.ends_with(*s))?;
+            let prefix = &name[..name.len() - suffix.len()];
+            if prefix.is_empty() || !e.file_type().ok()?.is_file() {
+                return None;
+            }
+            Some((prefix.to_owned(), e.path()))
+        })
+        .collect();
+    names.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    for (prefix, path) in names {
+        let mut text = String::new();
+        let read = std::fs::File::open(&path)
+            .and_then(|file| file.take(MAX_BUNDLE_MANIFEST + 1).read_to_string(&mut text));
+        if !read.is_ok_and(|n| n as u64 <= MAX_BUNDLE_MANIFEST) {
+            continue;
+        }
+        let mut listed: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for line in text.lines().take(MAX_BUNDLE_LINES) {
+            let trimmed = line.trim().trim_start_matches('\u{feff}');
+            if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.contains("..") {
+                continue;
+            }
+            let norm = trimmed.replace('\\', "/");
+            if norm.starts_with('/') || norm.contains(':') {
+                continue;
+            }
+            listed.insert(bundle_key(&norm));
+        }
+        if listed.is_empty() {
+            continue;
+        }
+        let slug = prefix.to_ascii_lowercase();
+        let prefix_norm = slug.replace('-', "_");
+        let pack = Package {
+            id: format!("bundle:{slug}"),
+            title: bundle_title(&prefix),
+            version: read_bundle_version(root, &prefix),
+            enabled: true,
+            manual: true,
+            files: Vec::new(),
+        };
+        for f in &mut report.files {
+            if f.package.as_ref().is_some_and(|p| !p.manual) {
+                continue;
+            }
+            let key = bundle_key(&f.path);
+            if listed.contains(&key) || bundle_prefix_matches(&f.path, &prefix_norm) {
+                f.package = Some(pack.clone());
+            }
+        }
+    }
+}
+
 /// `work` on every item, on a few threads, with the results in the items' order.
 fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = std::thread::available_parallelism()
@@ -870,6 +995,7 @@ pub fn scan_all(
     }
     report.launcher_packages = launcher_packages(root);
     attach_packages(&mut report);
+    attach_bundle_manifests(root, &mut report);
     analyse(&mut report);
     warn_missing_modules(root, &mut report.files);
     if root.join("native").is_dir() {
@@ -2164,6 +2290,53 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[test]
+    fn bundle_manifests_group_loose_and_disabled_files_without_overriding_library_mods() {
+        let dir = std::env::temp_dir().join(format!("tq-bundle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("bundle-vice-fichiers.txt"),
+            "plugins\\bhm-alarm-guard.asi\nscripts\\bhm.luau\nscripts\\vice_auto.luau\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("bundle-vice-version.txt"), "3.0.1 en\n").unwrap();
+        let file = |path: &str, manual: Option<bool>| {
+            let mut f = info(path, b"1");
+            f.package = manual.map(|m| Package {
+                id: if m { "manual-x" } else { "lib-x" }.into(),
+                title: "X".into(),
+                version: String::new(),
+                enabled: true,
+                manual: m,
+                files: Vec::new(),
+            });
+            f
+        };
+        let mut report = Report {
+            files: vec![
+                file("plugins/bhm-alarm-guard.asi", Some(true)),
+                file("scripts/disabled/bhm.luau", None),
+                file("native/scripts/vice_auto.luau", Some(true)),
+                file("mods/bundle_vice_tequila.dll", None),
+                file("scripts/bhm.luau", Some(false)),
+            ],
+            ..Default::default()
+        };
+        attach_bundle_manifests(&dir, &mut report);
+        let _ = std::fs::remove_dir_all(&dir);
+        for i in 0..4 {
+            let pkg = report.files[i].package.as_ref().expect("grouped");
+            assert_eq!(pkg.id, "bundle:bundle-vice");
+            assert_eq!(pkg.title, "Bundle Vice");
+            assert_eq!(pkg.version, "3.0.1 en");
+        }
+        assert_eq!(
+            report.files[4].package.as_ref().map(|p| p.id.as_str()),
+            Some("lib-x")
+        );
     }
 
     #[test]

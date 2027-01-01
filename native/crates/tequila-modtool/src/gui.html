@@ -1047,13 +1047,34 @@ function offPackages() {
 const isGraphicsPackage = p => GRAPHICS_NAME.test(p.id + " " + p.title);
 function gameUnits(files) {
   const units = new Map();
+  const dirCounts = new Map();
+  const dirOf = f => {
+    const parts = f.path.replace(/^native\//i, "").split("/");
+    if (parts.length < 3) return null;
+    if (!/^(mods|plugins|scripts)$/i.test(parts[0])) return null;
+    if (/^(\.disabled|disabled)$/i.test(parts[1])) return null;
+    return parts[0].toLowerCase() + "/" + parts[1].toLowerCase();
+  };
+  for (const f of files) {
+    if (catOf(f) !== "game" || f.package) continue;
+    const d = dirOf(f);
+    if (d) dirCounts.set(d, (dirCounts.get(d) || 0) + 1);
+  }
   for (const f of files) {
     if (catOf(f) !== "game") continue;
-    const key = f.package ? "pkg:" + f.package.id : "file:" + f.path;
-    if (!units.has(key)) units.set(key, {key, pack: f.package || null, files: []});
+    const d = !f.package ? dirOf(f) : null;
+    const groupedDir = d && dirCounts.get(d) >= 3 ? d : null;
+    const key = f.package ? "pkg:" + f.package.id : groupedDir ? "dir:" + groupedDir : "file:" + f.path;
+    if (!units.has(key)) {
+      const folderName = groupedDir ? f.path.replace(/^native\//i, "").split("/")[1] : null;
+      units.set(key, {key, pack: f.package || null, folderName, files: []});
+    }
     units.get(key).files.push(f);
   }
-  return [...units.values()].map(u => Object.assign(u, {on: u.files.some(f => f.enabled), name: u.pack ? u.pack.title : displayName(u.files[0])}));
+  return [...units.values()].map(u => Object.assign(u, {
+    on: u.files.some(f => f.enabled),
+    name: u.pack ? u.pack.title : u.folderName || displayName(u.files[0])
+  }));
 }
 function modCounts() {
   if (!state.scan) return null;
@@ -1552,10 +1573,12 @@ function modRow(f, opts) {
 
 function unitRow(u) {
   if (u.files.length === 1) return modRow(u.files[0], {title: u.pack ? u.pack.title : null, hideOwner: true});
+  const managedPack = !!(u.pack && !String(u.pack.id || "").startsWith("bundle:"));
   const worst = u.files.slice().sort(SORTS.Status)[0];
   const [stText, stKind] = u.on || hasIssue(worst) ? friendlyStatus(worst) : ["Turned off", ""];
   const switchable = u.files.filter(canSwitch);
-  const toggle = switchable.length || u.pack
+  const delKey = managedPack ? u.pack.id : u.key;
+  const toggle = switchable.length || managedPack
     ? el("button", {
         class: "switch" + (u.on ? " on" : ""),
         role: "switch", "aria-checked": String(!!u.on), "aria-label": u.name,
@@ -1565,7 +1588,7 @@ function unitRow(u) {
           e.stopPropagation();
           const wantOn = !u.on;
           e.currentTarget.classList.toggle("on", wantOn);
-          const task = u.pack
+          const task = managedPack
             ? setLibraryPackage(u.pack.id, u.name, wantOn)
             : togglePackage(u.name, switchable.map(f => f.path), wantOn);
           quiet(task.catch(error => { render(); throw error; }));
@@ -1578,25 +1601,25 @@ function unitRow(u) {
       el("div", {class: "role-tile"}, icon("layers")),
       el("div", {class: "mod-titles"},
         el("div", {class: "mod-line"}, el("div", {class: "mod-name"}, u.name), warningPill(u.files.flatMap(f => f.warnings || []))),
-        el("div", {class: "mod-sub"}, (u.pack.version ? "v" + String(u.pack.version).replace(/^v/i, "") + " · " : "") + u.files.length + " files"))),
-    u.pack ? el("button", {
-      class: "btn ghost sm", "data-key": "pkg-del:" + u.pack.id, "data-lock": "", "data-moves": "",
+        el("div", {class: "mod-sub"}, (u.pack && u.pack.version ? "v" + String(u.pack.version).replace(/^v/i, "") + " · " : "") + u.files.length + " files"))),
+    el("button", {
+      class: "btn ghost sm", "data-key": "pkg-del:" + delKey, "data-lock": "", "data-moves": "",
       style: "color:var(--danger)",
       title: "Delete this mod completely",
       onkeydown: e => { if (e.key === "Enter" && e.repeat) e.preventDefault(); },
       onclick: e => {
         e.stopPropagation();
-        if (armedPkg !== u.pack.id) {
-          armedPkg = u.pack.id;
-          e.currentTarget.textContent = "Delete?";
-          toast("Click Delete? again to permanently remove " + u.name, "warn");
+        if (armedPkg !== delKey) {
+          armedPkg = delKey;
+          e.currentTarget.textContent = "Delete all?";
+          toast("Click Delete all? again to permanently remove " + u.name, "warn");
           return;
         }
         if (e.detail > 1) return;
         armedPkg = null;
-        quiet(deleteLibraryPackage(u.pack.id, u.name));
+        quiet(managedPack ? deleteLibraryPackage(u.pack.id, u.name) : deletePack(u));
       }
-    }, armedPkg === u.pack.id ? "Delete?" : "Delete") : el("div", {class: "mod-role"}, "Mod Pack"),
+    }, armedPkg === delKey ? "Delete all?" : "Delete all"),
     el("div", {class: "mod-status"}, el("span", {class: "dot " + stKind}), el("span", null, stText)),
     el("div", {class: "chev"}, icon("chev"))
   ], () => u.files.slice().sort(SORTS[state.sort]).map(f => modRow(f, {hideOwner: true})), false, true);
@@ -1960,6 +1983,19 @@ async function setLibraryPackage(id, name, enable) {
 async function deleteLibraryPackage(id, name) {
   const result = await call("deleteLibraryPackage", {id});
   toast("Deleted " + name, "ok");
+  showWarnings(result);
+  await rescan(true);
+}
+
+/* The whole pack, not only the rows that pass the search or attention filter. */
+async function deletePack(u) {
+  const bundleId = u.pack ? u.pack.id : null;
+  const all = derived().unique;
+  const files = bundleId
+    ? all.filter(f => f.package && f.package.id === bundleId && /^(native\/)?(mods|plugins|scripts|profiles|packages)\//i.test(f.path))
+    : (gameUnits(all).find(x => x.key === u.key) || u).files;
+  const result = await call("deletePack", {name: u.name, paths: files.map(f => f.path), bundle_id: bundleId});
+  toast("Deleted " + result.removed + (result.removed === 1 ? " file" : " files") + " from " + u.name, result.skipped.length ? "warn" : "ok");
   showWarnings(result);
   await rescan(true);
 }

@@ -9,7 +9,7 @@
 - **Free-camera photo mode (Native, off by default, `dev#378`):** turn it on in F10 under Display. End stops the world and frees the camera: fly, zoom, change the hour and the weather, and save a clean picture. With OptiScaler the key is Home, because End turns OptiScaler's frame generation on and off. While it is on, VIPT keeps only Shift + End. `LARP_PC_PHOTO_KEY` names another key. By **thefrizzynero**, after **Xiaohu**.
 - **"Free VRAM now" in F10 (Native, `Ememas07#131`):** gives unused video memory back without loading the save again. By **aa-stdioh**.
 - **Session journal (Native, `Ememas07#132`):** writes down why the game stuttered, popped in or flickered (`TEQUILA_JOURNAL=<level>`). By **aa-stdioh**.
-- **Tequila Mod Tool and Mod Host (`Ememas07#134`):** a tool to install and check mods, an interface for mods with code, and a Discard button for a broken search for the bad mod. By **albiiced**.
+- **Tequila Mod Tool and Mod Host (`Ememas07#134`):** a tool to install and check mods, an interface for mods with code, and a Discard button for a broken search for the bad mod. Mods with many files are shown as one pack, which can be deleted in one go. By **albiiced**.
 - **Options for Classic, all off by default, all by BUZZARDGTA:**
   - AMD Anti-Lag 2 on Radeon cards (`LARP_ANTI_LAG=1`, `recompdev#635`). It waits while frame generation is on.
   - AMD FSR Ray Regeneration on RDNA 4, with the library you bring (`LARP_RAYREGEN=1`, `recompdev#642`).

@@ -27,7 +27,7 @@ struct Limits {
 }
 
 const LIMITS: Limits = Limits {
-    files: 10_000,
+    files: 100_000,
     total: 4 * 1024 * 1024 * 1024,
     file: 512 * 1024 * 1024,
 };
