@@ -22,6 +22,11 @@ const MAX_SETTINGS: usize = 1000;
 /// migration flags.
 const LOCAL_LAUNCH: &[&str] = &[
     "engine",
+    "prepareMode",
+    "texturePolicy",
+    "quadPrewarm",
+    "rainBarriers",
+    "lazyPipelines",
     "resolution",
     "display",
     "ultrawide",
@@ -45,6 +50,7 @@ const LOCAL_LAUNCH: &[&str] = &[
     "weatherFixReviewed",
     "consoleReviewed",
     "devUpdatesReviewed",
+    "leftClassic",
     "gdeflateCacheMode",
     "amdAgs",
 ];

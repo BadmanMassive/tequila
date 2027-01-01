@@ -4,13 +4,14 @@ import { test } from 'node:test'
 import { rebarNotice } from '../src/rebar-notice.js'
 
 const said = (...cards) =>
-  `The native version did not start: playing the classic one. Reason: ${cards
+  `The native version cannot start: ${cards
     .map(card => `${card} (LUID 000000000000e963) runs without Resizable BAR, and the Native version needs it. [The device reports no GPU_UPLOAD support.]`)
     .join('; ')}`
 const last = card => rebarNotice(said(card)).steps.at(-1)
 
 test('a player without Resizable BAR gets short steps and nothing technical', () => {
   const notice = rebarNotice(said('NVIDIA GeForce RTX 4060'))
+  assert.equal(notice.title, 'Resizable BAR is off')
   assert.equal(notice.steps.length, 3)
   assert.match(notice.steps[1], /NVIDIA Control Panel/)
   assert.doesNotMatch(JSON.stringify(notice), /LUID|GPU_UPLOAD|RTX/)
@@ -32,8 +33,8 @@ test('a card that cannot have it is not sent to the BIOS', () => {
 })
 
 test('other reasons are shown as they are', () => {
-  assert.equal(rebarNotice('The native version did not start: playing the classic one'), null)
-  assert.equal(rebarNotice('The native version did not start: playing the classic one. Reason: X (LUID 00) makes no Direct3D 12 device'), null)
+  assert.equal(rebarNotice('The native version cannot start: unknown'), null)
+  assert.equal(rebarNotice('The native version cannot start: X (LUID 00) makes no Direct3D 12 device'), null)
 })
 
 test('every language has the texts', () => {

@@ -1,4 +1,4 @@
-// With OptiScaler on a GeForce card two numbers say how many frames there are: both engines go through Streamline, where
+// With OptiScaler on a GeForce card two numbers say how many frames there are: the game goes through Streamline, where
 // OptiScaler puts the launcher's multiplier (OverrideInterpolationCount) in the place of the game's. Without Streamline's
 // files Native asks DLSS itself, for as many as Frame Generation says. So the two are kept alike here.
 

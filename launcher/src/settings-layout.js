@@ -91,17 +91,17 @@ export const settingsLayout = {
   ],
   advanced: [
     { title: 'Performance', keys: ['cpuProfile', 'asyncCompute', 'subrenderWorkers', 'preinputPacing'] },
-    { title: 'Shaders', keys: ['prepareMode', 'preload_workers', 'lazyPipelines', 'quadPrewarm'] },
+    { title: 'Shaders', keys: ['preload_workers'] },
     {
       title: 'Memory',
       keys: [
-        'memoryGovernor', 'cardBudget', 'streamBudget', 'keptMipsMb', 'texturePolicy', 'dstorageCacheGb',
+        'memoryGovernor', 'cardBudget', 'streamBudget', 'keptMipsMb', 'dstorageCacheGb',
         'gdeflateCacheMode', 'fastStreamDir', 'fastStreamCache',
       ],
     },
     { title: 'AMD Radeon fixes', keys: ['amdFoliageFix', 'rdna2ShadowFix', 'waterSparkles', 'amdAgs'] },
-    { title: 'Compatibility & developer', keys: ['record_side', 'nvapi_cvv', 'leave_out', 'rainBarriers', 'scriptFixes'] },
-    { title: 'Overrides & Entitlements', keys: ['ultimateEdition', 'viceCityPack', 'shaderReplace'] },
+    { title: 'Compatibility & developer', keys: ['record_side', 'nvapi_cvv', 'leave_out', 'scriptFixes'] },
+    { title: 'Overrides & Entitlements', keys: ['ultimateEdition', 'viceCityPack'] },
   ],
 }
 

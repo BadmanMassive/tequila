@@ -1,5 +1,5 @@
 /** A card the Native version refused for this, as tequila.exe names it (apps/larp/src/native/card.rs, `turn_rebar_on`). */
-const REFUSED = /(?:^|; |Reason: )((?:(?!; |Reason: ).)+?) \(LUID [0-9a-f]+\) runs without Resizable BAR/g
+const REFUSED = /(?:^|; |The native version cannot start: )((?:(?!; |The native version cannot start: ).)+?) \(LUID [0-9a-f]+\) runs without Resizable BAR/g
 
 /** GeForce cards no BIOS setting helps. (Not the RTX 2050: its chip is that of the RTX 30.) */
 const NEVER = /GeForce (?:GTX?|MX|RTX 20[678]0)\b/i
@@ -11,7 +11,7 @@ export function rebarNotice(message) {
   const card = cards.find(name => !NEVER.test(name))
   if (card === undefined) {
     return {
-      title: 'Your graphics card has no Resizable BAR, so the game runs in Classic',
+      title: 'Your graphics card has no Resizable BAR',
       text: 'Native needs it. RTX 20 cards and older do not have it.',
       steps: [],
     }
@@ -25,5 +25,5 @@ export function rebarNotice(message) {
     steps.push('Check it in Windows: AMD Software has to show Smart Access Memory as on.')
     if (/RX (?:5\d{3}|[45]\d0|Vega)/i.test(card)) last = 'Still off? Update the BIOS. Radeon RX 5000 cards and older may not support it.'
   }
-  return { title: 'Resizable BAR is off, so the game runs in Classic', text: 'Native needs it. To turn it on:', steps: [...steps, last] }
+  return { title: 'Resizable BAR is off', text: 'Native needs it. To turn it on:', steps: [...steps, last] }
 }

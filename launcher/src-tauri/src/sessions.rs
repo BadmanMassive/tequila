@@ -249,15 +249,15 @@ impl Session {
         u32::from_str_radix(note.or_else(said)?, 16).ok()
     }
 
-    /// Why the classic version ran although the native one was asked for.
+    /// Why the native version did not start. Up to 2.0.0-legacy the classic one ran then.
     pub fn native_refused(&self) -> Option<&str> {
         first(rule!(r"(?m)^\[std(?:out|err)\] engine\s+native: not used:[ \t]*(.*?)\r?$"), &self.text)
     }
 
     pub fn renderer(&self) -> Option<&'static str> {
-        if self.native_refused().is_some() || self.text.contains(crate::native::CLASSIC_CHOSEN) {
-            Some(crate::config::ENGINE_CLASSIC)
-        } else if self.text.contains(" tequila_pc::") {
+        // (A log may have both: the native version that did not start, and the classic one of an older release.)
+        let refused = self.native_refused().is_some() || self.text.contains("native: classic chosen by the player");
+        if !refused && self.text.contains(" tequila_pc::") {
             Some(crate::config::ENGINE_NATIVE)
         } else if self.text.contains(" larp_gpu::") || self.text.contains(" larp_hle::") {
             Some(crate::config::ENGINE_CLASSIC)

@@ -230,6 +230,13 @@ html[data-theme=paper] #app-frame .glass-side,html[data-theme=paper] #app-frame 
 .statusline .profile-button svg:first-child{color:var(--accent)}
 #app-frame .buttons{flex-wrap:wrap}
 #app-frame #pane .play-stack{display:block}
+#app-frame #hero-telemetry{
+ container-type:inline-size;align-items:stretch;
+ margin-top:var(--space);padding:16px clamp(18px,2vw,36px);gap:14px 20px
+}
+#app-frame .live-stat{flex:1 1 155px;min-width:0;flex-direction:column-reverse;justify-content:flex-end;align-items:flex-start;gap:4px}
+#app-frame .live-stat-val{font-size:clamp(19px,2.1cqi,30px);overflow-wrap:anywhere}
+#app-frame .live-stat-label{overflow-wrap:anywhere}
 #app-frame #pane>.update-banner{
  flex:none;margin-top:var(--space);border-radius:var(--pane-r)
 }
@@ -244,7 +251,7 @@ html[data-theme=paper] #app-frame .glass-side,html[data-theme=paper] #app-frame 
 #app-frame .dashboard .pinned-grid .setting-row,#app-frame .overview button{padding:9px clamp(18px,2vw,36px);min-height:var(--row);width:100%;background:none;border:none;color:inherit;gap:12px;align-items:center}
 #app-frame .dashboard .pinned-grid .setting-row+.setting-row,#app-frame .overview button+button{border-top:1px solid var(--line)}
 #app-frame .dashboard .pinned-grid .setting-label{font:620 16px var(--font-sans)}
-#app-frame .dashboard .pinned-grid :is(.setting-desc,.mod-dot,.revert-btn,.exp-badge,.native-badge,.ps5-sep,.ps5-pill-glyph){display:none}
+#app-frame .dashboard .pinned-grid :is(.setting-desc,.mod-dot,.revert-btn,.exp-badge,.ps5-sep,.ps5-pill-glyph){display:none}
 #app-frame .dashboard .pinned-grid .setting-info{flex:1 1 155px;min-width:0}
 #app-frame .dashboard .pinned-grid .setting-control-cell{flex:0 1 auto;min-width:0;margin-left:auto}
 #app-frame .dashboard .pinned-grid .console-pair{display:flex;align-items:center;gap:0;background:color-mix(in srgb,var(--bg) 50%,transparent);padding:4px;border-radius:16px;border:1px solid var(--line)}

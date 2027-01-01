@@ -9,7 +9,6 @@ import { t } from './i18n'
 
 interface Variable {
   name: string
-  in: 'native' | 'classic' | 'native+classic'
   about?: string
   /** A value the source names for it. */
   value?: string
@@ -26,7 +25,6 @@ interface Host {
 }
 
 const MOST = 60
-const ENGINES = { native: 'Native', classic: 'Classic', 'native+classic': 'Native + Classic' }
 
 export function createDebugTab(host: Host) {
   let list: Variable[] | undefined
@@ -94,7 +92,7 @@ export function createDebugTab(host: Host) {
     if (!box || !list) return
     const words = query.toLowerCase().replace(/=.*$/, '').trim().split(/\s+/).filter(Boolean)
     const found = list.filter(v => {
-      const hay = `${v.name} ${v.about ?? ''} ${ENGINES[v.in]} ${t(ENGINES[v.in])}`.toLowerCase()
+      const hay = `${v.name} ${v.about ?? ''}`.toLowerCase()
       return words.every(word => hay.includes(word))
     })
     // What has the words in its name goes first.
@@ -104,10 +102,7 @@ export function createDebugTab(host: Host) {
       v => `
         <div class="debug-var">
           <div class="debug-var-info">
-            <div class="debug-var-head">
-              <code>${v.name}</code>
-              <span class="debug-engine" data-engine="${v.in}">${esc(t(ENGINES[v.in]))}</span>
-            </div>
+            <div class="debug-var-head"><code>${v.name}</code></div>
             <p class="setting-desc">${esc(v.about ?? t('No description in the source.'))}</p>
           </div>
           <button type="button" class="btn sm" data-action="debug-add" data-debug-name="${v.name}" aria-label="${esc(t('Add {0}', v.name))}">${esc(t('Add'))}</button>

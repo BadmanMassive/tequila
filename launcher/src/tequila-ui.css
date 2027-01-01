@@ -1576,10 +1576,8 @@ html[data-tabbing] .select-native:focus-visible:not([data-picking]) {
 }
 
 /* State badges: a dot or a glyph, a word, one tone per meaning */
-.engine-state,
 .mfg-status,
 .exp-badge,
-.native-badge,
 .teq-engine-badge,
 .readiness-pill,
 .runtime-tag,
@@ -1607,12 +1605,6 @@ html[data-tabbing] .select-native:focus-visible:not([data-picking]) {
   white-space: nowrap;
 }
 
-.quick-hint.engine-state {
-  color: var(--tone);
-  font: 650 12px/1.35 var(--font-sans);
-}
-
-.engine-state::before,
 .mfg-status::before {
   content: "";
   flex: none;
@@ -1632,7 +1624,6 @@ html[data-tabbing] .select-native:focus-visible:not([data-picking]) {
   height: 13px;
 }
 
-[data-engine="native"] .engine-state,
 .verify-badge[data-status="Downloading"] {
   --tone: var(--accent-ink);
   --tone-fill: var(--accent-soft);
@@ -1688,16 +1679,10 @@ html[data-tabbing] .select-native:focus-visible:not([data-picking]) {
   white-space: normal;
 }
 
-.exp-badge,
-.native-badge {
+.exp-badge {
   min-height: 20px;
   padding: 1px 8px;
   font-size: 11.5px;
-}
-
-.native-badge {
-  --tone: var(--accent-ink);
-  --tone-fill: var(--accent-soft);
 }
 
 .btn .exp-badge {
@@ -2125,13 +2110,8 @@ html[data-tabbing] .select-native:focus-visible:not([data-picking]) {
   margin-left: 5px;
 }
 
-.live-runtime {
-  flex-basis: 100%;
-}
-
 .live-stat-val small,
-.live-stat-label,
-.live-runtime {
+.live-stat-label {
   color: var(--text-2);
   font: 500 var(--fs-s)/1.4 var(--font-sans);
   letter-spacing: 0;

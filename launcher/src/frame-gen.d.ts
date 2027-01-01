@@ -26,7 +26,6 @@ export interface FgLaunch {
   xemfgStandalone: boolean
   useMfgUnlocker: boolean
   dlssInt8: string
-  engine?: string
 }
 
 export interface FgState {

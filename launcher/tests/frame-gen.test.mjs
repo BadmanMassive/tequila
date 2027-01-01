@@ -84,20 +84,19 @@ test('the unlocker and OptiScaler say how many: 2x asked, 3x shown', () => {
   assert.deepEqual([dynamic.shows, dynamic.target], [null, 120])
   const opti = expectedFrames(at({ ...modeChanges('optiscaler'), optiscalerXefgMultiplier: 3 }, '2x', 'dlss', { unlocker }))
   assert.deepEqual([opti.asked, opti.shows, opti.owner], [2, 3, 'optiscaler'])
-  const six = (engine, streamline) => expectedFrames(at({ ...modeChanges('optiscaler'), optiscalerXefgMultiplier: 6, engine }, '4x', 'dlss', { streamline })).shows
-  assert.deepEqual([six('native', true), six('classic', true), six('native')], [6, 6, 6], 'both engines go through Streamline')
-  assert.equal(six('native', false), 4, "without it the game's own setting counts")
+  const six = (streamline) => expectedFrames(at({ ...modeChanges('optiscaler'), optiscalerXefgMultiplier: 6 }, '4x', 'dlss', { streamline })).shows
+  assert.deepEqual([six(true), six()], [6, 6])
+  assert.equal(six(false), 4, "without it the game's own setting counts")
   const back = makerChanges('optiscaler', at({ ...modeChanges('optiscaler'), optiscalerXefgMultiplier: 3 }, 'off', 'dlss'))
   assert.equal(back.settings.frame_generation, '3x', 'on again with the number chosen before')
 })
 
 test('ANR makes up to 6x in Normal mode, with Native only', () => {
   const normal = { useMfgUnlocker: false }
-  const six = expectedFrames(at({ ...normal, engine: 'native' }, '6x', 'anr', { nvidia: false, dlss: 0 }))
+  const six = expectedFrames(at({ ...normal }, '6x', 'anr', { nvidia: false, dlss: 0 }))
   assert.deepEqual([six.maker, six.shows, six.most, six.owner], ['anr', 6, 6, 'tequila'])
-  assert.equal(fgMaker(at({ ...normal, engine: 'classic' }, '2x', 'anr')), 'auto')
-  assert.equal(fgConflict(at({ engine: 'native' }, '2x', 'anr')), 'generator')
-  assert.equal(makerChanges('dlss', at({ engine: 'native' }, '2x', 'anr')).settings.frame_generator, 'dlss')
+  assert.equal(fgConflict(at({}, '2x', 'anr')), 'generator')
+  assert.equal(makerChanges('dlss', at({}, '2x', 'anr')).settings.frame_generator, 'dlss')
   for (const generator of ['dlss', 'fsr', 'xess']) assert.ok(expectedFrames(at(normal, '6x', generator)).shows <= 4)
 })
 
@@ -193,7 +192,7 @@ test('each OptiScaler output goes as far as it can, and its runtimes are its own
 })
 
 test('DLSS by itself goes to 6x where the card has it', () => {
-  const normal = { useMfgUnlocker: false, engine: 'native' }
+  const normal = { useMfgUnlocker: false }
   const six = expectedFrames(at(normal, '6x', 'dlss', { dlss: 6 }))
   assert.deepEqual([six.shows, six.most, six.owner], [6, 6, 'tequila'])
   assert.equal(expectedFrames(at(normal, '6x', undefined, { dlss: 6 })).shows, 6, 'Auto is DLSS')

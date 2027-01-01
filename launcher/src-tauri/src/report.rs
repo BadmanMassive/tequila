@@ -550,7 +550,7 @@ pub fn make(request: &Request) -> Result<Report> {
         (
             "engine",
             json!({
-                "classic_build": updater::installed_build_id(&exe),
+                "host_build": updater::installed_build_id(&exe),
                 "native_build": native_folder.as_deref().and_then(|folder| updater::installed_build_id(&folder.join(native::MAKER))),
                 "chosen": config.as_ref().map(|config| &config.launch.engine),
                 "native_folder": native_folder.is_some_and(|folder| folder.is_dir()),

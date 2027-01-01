@@ -593,7 +593,7 @@ const PACKAGES: &[Package] = &[
     Package {
         id: "anr",
         title: "ANR 0.2.0 (Apex Neural Rendering)",
-        detail: "Neural upscaling, ray reconstruction and frame generation by Apex Compute. Native engine only.",
+        detail: "Neural upscaling, ray reconstruction and frame generation by Apex Compute.",
         folder: "anr",
         source: Source::ByHand { page: "https://github.com/apex-compute/ANR/releases/tag/v0.2.0" },
         members: ANR_MEMBERS,

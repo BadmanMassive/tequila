@@ -87,32 +87,32 @@ fn file_settings() -> impl Iterator<Item = FileSetting> {
         // The native version's own row, by its key and choices (`ray_tracing` in its F10 menu).
         FileSetting {
             key: "ray_tracing", page: Page::Picture, label: "Ray Tracing",
-            about: "Off: faster and lighter on video memory, with darker rooms and simpler reflections. Requires Native. Applies at the next launch.",
+            about: "Off: faster and lighter on video memory, with darker rooms and simpler reflections. Applies at the next launch.",
             choices: TitleChoices::Fixed(&[Choice { text: "hardware", value: 1.0 }, Choice { text: "software", value: 2.0 }, Choice { text: "off", value: 0.0 }]),
             default_detail: Some("hardware"), at_launch: false, free: None,
         },
         FileSetting {
             key: "path_tracing", page: Page::Picture, label: "Path Tracing",
-            about: "Lite traces contact shadows and fills reflection guides. Full adds sun shadows and diffuse bounce. Requires Native, DLSS Ray Reconstruction and DXR 1.1.",
+            about: "Lite traces contact shadows and fills reflection guides. Full adds sun shadows and diffuse bounce. Requires DLSS Ray Reconstruction and DXR 1.1.",
             choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "lite", value: 1.0 }, Choice { text: "full", value: 2.0 }]),
             default_detail: Some("off"), at_launch: false, free: None,
         },
         FileSetting {
             key: "standalone_rtao", page: Page::Picture, label: "Standalone RTAO",
-            about: "Trace ambient occlusion while Path Tracing is off. Requires Native, DXR 1.1 and DLSS, FSR or XeSS.",
+            about: "Trace ambient occlusion while Path Tracing is off. Requires DXR 1.1 and DLSS, FSR or XeSS.",
             choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "on", value: 1.0 }]),
             default_detail: Some("off"), at_launch: false, free: None,
         },
         // VIPT by noasden, GPL-3.0-or-later. It never changes another option, and no other option changes it: only presets put it off.
         FileSetting {
             key: "vipt", page: Page::Picture, label: "VIPT Path Tracing",
-            about: "Experimental. Path traced sun, lamps, bounced light and reflections by VIPT. Requires Native, Ray Tracing, DLSS and Ray Reconstruction, and turns none of them on by itself. The first start takes a minute or more.",
+            about: "Experimental. Path traced sun, lamps, bounced light and reflections by VIPT. Requires Ray Tracing, DLSS and Ray Reconstruction, and turns none of them on by itself. The first start takes a minute or more.",
             choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "on", value: 1.0 }]),
             default_detail: Some("off"), at_launch: false, free: None,
         },
         FileSetting {
             key: "vipt_profile", page: Page::Picture, label: "VIPT profile",
-            about: "How many rays VIPT may use. Normal is meant for most cards, Light is the fastest, High and Max cost much more. Requires Native.",
+            about: "How many rays VIPT may use. Normal is meant for most cards, Light is the fastest, High and Max cost much more.",
             choices: TitleChoices::Fixed(&[
                 Choice { text: "normal", value: 0.0 },
                 Choice { text: "light", value: 1.0 },
@@ -123,13 +123,13 @@ fn file_settings() -> impl Iterator<Item = FileSetting> {
         },
         FileSetting {
             key: "vipt_split", page: Page::Picture, label: "VIPT comparison",
-            about: "The left half of the picture keeps the game's own light, the right half has VIPT's. Costs more than VIPT alone. Requires Native.",
+            about: "The left half of the picture keeps the game's own light, the right half has VIPT's. Costs more than VIPT alone.",
             choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "on", value: 1.0 }]),
             default_detail: Some("off"), at_launch: false, free: None,
         },
         FileSetting {
             key: "sharper_textures", page: Page::Picture, label: "Sharper Textures",
-            about: "Loads textures based on screen resolution rather than the smaller upscaler render resolution, and keeps loading detail above ~100 km/h. Uses more VRAM; keep off when video memory is almost full. Requires Native.",
+            about: "Loads textures based on screen resolution rather than the smaller upscaler render resolution, and keeps loading detail above ~100 km/h. Uses more VRAM; keep off when video memory is almost full.",
             choices: TitleChoices::Fixed(&[Choice { text: "off", value: 0.0 }, Choice { text: "on", value: 1.0 }]),
             default_detail: Some("off"), at_launch: false, free: None,
         },
@@ -184,7 +184,7 @@ fn file_settings() -> impl Iterator<Item = FileSetting> {
         .chain(overlay())
         .chain(sound())
         .filter(|def| !SETTINGS.iter().any(|s| s.key == def.key));
-    SETTINGS.iter().filter(|s| !s.ini_only()).map(|s| FileSetting {
+    SETTINGS.iter().filter(|s| !s.ini_only() && s.key != "rr_mode").map(|s| FileSetting {
         key: s.key, page: s.page, label: s.label, about: s.about,
         choices: match s.key {
             "depth_of_field" => TitleChoices::Fixed(DEPTH_OF_FIELD),
@@ -2728,6 +2728,20 @@ mod tests {
         assert!(seen.contains("f10_style"));
         assert!(valid_choice("f10_style", "tequila") && valid_choice("f10_style", "game"));
         assert!(!valid_choice("f10_style", "invalid"));
+    }
+
+    /// An old settings.ini key absent from Native must not be offered as a control.
+    #[test]
+    fn settings_missing_in_natives_table_are_hidden() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let shown = definitions();
+        let Ok(native) = fs::read_to_string(repo.join("native/crates/larp-game/src/settings.rs")) else { return };
+        let reno4 = fs::read_to_string(repo.join("crates/larp-game/src/reno4_rows.rs")).unwrap_or_default();
+        for def in SETTINGS {
+            let key = format!("\"{}\"", def.key);
+            let there = native.contains(&key) || (native.contains("reno4_rows.rs") && reno4.contains(&key));
+            assert!(there || !shown.iter().any(|row| row.key == def.key), "{}", def.key);
+        }
     }
 
     #[test]

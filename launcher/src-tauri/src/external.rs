@@ -144,7 +144,7 @@ fn written(entry: &Entry, value: &str) -> Result<Option<String>> {
 
 fn folder(config: &Config) -> Result<std::path::PathBuf> {
     let root = process::runtime_dir(&config.paths.larp_exe)?;
-    Ok(native::folder(&config.paths.larp_exe).filter(|dir| native::chosen(config) && dir.is_dir()).unwrap_or(root))
+    Ok(native::folder(&config.paths.larp_exe).filter(|dir| dir.is_dir()).unwrap_or(root))
 }
 
 pub fn load(config: &Config) -> External {

@@ -9,12 +9,11 @@ use serde::{Deserialize, Serialize};
 use crate::settings::{self, DEFAULT, SETTINGS};
 
 pub const GAME_EXE: &str = "game_scarlett_master.exe";
-/// The game as a Windows program of its own (`native.rs`), or the console's program run by `tequila.exe`.
-/// The words `LARP_ENGINE` takes.
+/// The game as a Windows program of its own (`native.rs`), the only version since 2.0. Saved all the same, and told to
+/// `tequila.exe`: an older release, which the player may go back to, chooses by it.
 pub const ENGINE_NATIVE: &str = "native";
+/// The console's program run by `tequila.exe`, in releases up to 2.0.0-legacy. Old profiles and logs name it.
 pub const ENGINE_CLASSIC: &str = "classic";
-/// What new profiles, and those from before the choice, start with.
-pub const DEFAULT_ENGINE: &str = ENGINE_CLASSIC;
 
 /// LARP_BINDINGS_COMPAT=0 restores strict parsing without changing the player's bindings.
 pub fn third_party_bindings() -> bool {
@@ -98,8 +97,10 @@ pub fn fast_stream_folder(paths: &Paths) -> PathBuf {
 // numeric import field and named modes into a single wire value.
 #[serde(remote = "Self", default, rename_all = "camelCase")]
 pub struct LaunchOptions {
-    /// Which version of the game Play starts: [`ENGINE_NATIVE`] or [`ENGINE_CLASSIC`].
+    /// Which version of the game Play starts: [`ENGINE_NATIVE`], the only one there is.
     pub engine: String,
+    /// The saved profile played the classic version, which is gone: the page says so once.
+    pub left_classic: bool,
     pub console: String,
     pub resolution: String,
     /// Target monitor index (`"default"` or `"1"`..=`"16"`, passed via `LARP_DISPLAY`).
@@ -378,7 +379,8 @@ impl Default for LaunchOptions {
     fn default() -> Self {
         let amd = crate::settings::amd_gpu();
         Self {
-            engine: DEFAULT_ENGINE.into(),
+            engine: ENGINE_NATIVE.into(),
+            left_classic: false,
             console: default_console().into(),
             resolution: DEFAULT.into(),
             display: DEFAULT.into(),
@@ -727,6 +729,10 @@ impl Config {
                     config.launch.cpu_profile = "hybrid".into();
                     dirty = true;
                 }
+                if config.launch.engine == ENGINE_CLASSIC {
+                    eprintln!("launcher: this profile played the classic version, which 2.0.0-legacy was the last to have: it plays the native one now");
+                    config.launch.left_classic = true;
+                }
                 dirty |= config.repair_values();
                 if config.launch.drop_idle_card_budget(crate::settings::detected_vram) {
                     eprintln!("launcher: Card VRAM Budget set back to Auto: the saved limit was not below what the graphics card has");
@@ -922,7 +928,7 @@ impl Config {
 
     pub fn validate(&self) -> Result<()> {
         let options = &self.launch;
-        ensure!(engine_supported(&options.engine), "Choose a game engine");
+        ensure!(engine_supported(&options.engine), "Only the native version can be played");
         ensure!(console_supported(&options.console), "Choose a console");
         ensure!(resolution_supported(&options.resolution), "Choose a supported resolution");
         ensure!(display_supported(&options.display), "Choose Default or a monitor from 1 to 16");
@@ -1023,7 +1029,7 @@ fn discord_config_url_supported(url: &str) -> bool {
 }
 
 fn engine_supported(engine: &str) -> bool {
-    matches!(engine, ENGINE_NATIVE | ENGINE_CLASSIC)
+    engine == ENGINE_NATIVE
 }
 
 fn fg_camera_supported(value: &str) -> bool {
@@ -1496,18 +1502,24 @@ mod tests {
     }
 
     #[test]
-    fn profiles_from_before_the_engine_choice_take_the_default() {
+    fn a_profile_that_played_classic_plays_native_and_is_told_once() {
         let old: Config = serde_json::from_str(r#"{"launch":{"console":"series-x"}}"#).unwrap();
-        assert_eq!(old.launch.engine, DEFAULT_ENGINE);
-        let mut chosen: Config = serde_json::from_str(r#"{"launch":{"engine":"native"}}"#).unwrap();
-        chosen.validate().unwrap();
-        assert!(!chosen.repair_values());
-        let kept: Config = serde_json::from_str(&serde_json::to_string(&chosen).unwrap()).unwrap();
-        assert_eq!(kept.launch.engine, ENGINE_NATIVE);
-        chosen.launch.engine = "Native".into();
-        assert!(chosen.validate().is_err());
-        assert!(chosen.repair_values());
-        assert_eq!(chosen.launch.engine, DEFAULT_ENGINE);
+        assert_eq!((old.launch.engine.as_str(), old.launch.left_classic), (ENGINE_NATIVE, false));
+        let base = tempfile::tempdir().unwrap();
+        let file = base.path().join("launcher-config.json");
+        for (saved, told) in [("classic", true), ("native", false), ("Native", false)] {
+            fs::write(&file, format!(r#"{{"launch":{{"engine":"{saved}"}}}}"#)).unwrap();
+            for start in ["first", "second"] {
+                let config = Config::load(base.path()).unwrap();
+                assert_eq!((config.launch.engine.as_str(), config.launch.left_classic), (ENGINE_NATIVE, told), "{saved}, {start} start");
+                config.validate().unwrap();
+            }
+        }
+        // The page has said it.
+        let mut config = Config::load(base.path()).unwrap();
+        config.launch.left_classic = false;
+        config.save(base.path()).unwrap();
+        assert!(!Config::load(base.path()).unwrap().launch.left_classic);
     }
 
     #[test]
@@ -1684,7 +1696,7 @@ mod tests {
     fn inherited_worker_counts_that_disable_async_compute_move_to_auto_once() {
         // A 0.2.0 profile: 8 saved by default, async compute on, no review marker.
         let mut old: Config =
-            serde_json::from_str(r#"{"launch":{"subrenderWorkers":8,"asyncCompute":true}}"#).unwrap();
+            serde_json::from_str(r#"{"launch":{"engine":"classic","subrenderWorkers":8,"asyncCompute":true}}"#).unwrap();
         assert!(!old.launch.workers_reviewed);
         assert!(review_workers(&mut old.launch));
         assert_eq!((old.launch.subrender_workers, old.launch.workers_reviewed), (0, true));

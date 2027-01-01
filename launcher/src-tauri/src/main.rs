@@ -102,13 +102,23 @@ struct Bootstrap {
     chosen_version: bool,
     /// The version that was switched to and did not start, for which this one is back.
     failed_version: Option<String>,
+    /// The player had the classic version, and this release has none: to be said once.
+    left_classic: bool,
 }
 
 #[tauri::command]
 fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
     let _lock = state.settings_io.lock().unwrap();
+    let mut left_classic = false;
     let (config, notice) = match Config::load(&state.base) {
         Ok(mut config) => {
+            if config.launch.left_classic {
+                config.launch.left_classic = false;
+                match config.save(&state.base) {
+                    Ok(()) => left_classic = true,
+                    Err(error) => eprintln!("launcher: that the classic version is gone is not said: {error:#}"),
+                }
+            }
             // The choice made in the game's menu is shown, and saved, so that the next save is no change of it.
             if config.follow_pad_menu().unwrap_or(false)
                 && let Err(error) = config.save(&state.base)
@@ -147,6 +157,7 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         auto_play: state.auto_play,
         chosen_version: version_switch::is_chosen(&state.base),
         failed_version: version_switch::failed_version(std::env::args_os()),
+        left_classic,
     }
 }
 
@@ -845,6 +856,8 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("kofi", "https://buymeacoffee.com/recompdev"),
     ("fluxer", "https://fluxer.gg/bRXXJq3X"),
     ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
+    // The last version with Classic, for cards that cannot run the native one.
+    ("legacy", "https://github.com/recompdev/tequila/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
     ("discord-dev", "https://discord.com/developers/applications"),
     // Shown on the Mods page in Chinese only (src/mods/community.js).
@@ -1291,11 +1304,11 @@ async fn make_report(state: State<'_, Launcher>) -> Reply<report::Report> {
     async_runtime::spawn_blocking(move || {
         let config = Config::load(&state.base).unwrap_or_else(|_| Config::initial(&state.base));
         let checks = {
-            let (config, root) = (config.clone(), runtime_root(&state, &config));
+            let config = config.clone();
             std::thread::spawn(move || {
                 let values = settings::load(&config.paths.data_dir).unwrap_or_default();
                 let value = |key: &str| values.get(key).map(String::as_str).unwrap_or_default();
-                pcsetup::quiet_checks(&config, &root, &config.launch.console, value("texture_detail"), value("upscaler"), value("upscaler_mode"))
+                pcsetup::quiet_checks(&config, &config.launch.console, value("texture_detail"), value("upscaler"), value("upscaler_mode"))
             })
         };
         let hardware = hardware::detect();

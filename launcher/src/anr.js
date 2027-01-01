@@ -1,16 +1,15 @@
 // ANR (Apex Neural Rendering): the optional upscaler, Ray Reconstruction and frame generator the player brings
-// themselves. Only the native engine has it. What the page decides about it, kept apart so that it can be tested.
+// themselves. What the page decides about it, kept apart so that it can be tested.
 
 export const ANR_GET = 'Get ANR in Runtimes first.'
-export const ANR_NATIVE_ONLY = 'Only with the native engine.'
 export const ANR_ONE_MODEL = 'ANR has one model of its own.'
-export const ANR_ONLY_ABOVE_4X = '5× and 6× need the ANR frame generator, or DLSS on an RTX 50 in Normal mode. Native engine only.'
+export const ANR_ONLY_ABOVE_4X = '5× and 6× need the ANR frame generator, or DLSS on an RTX 50 in Normal mode.'
 export const ANR_NOT_INT8 = 'The ANR upscaler does not use it. You can still turn it off here.'
 
 /** A second paragraph under the settings that offer or change with ANR. */
 export const anrNotes = {
-  upscaler: 'ANR (experimental) is a neural upscaler you get yourself in Runtimes. Native engine only. Upscaler Mode sets its quality too.',
-  frame_generator: 'ANR (experimental) runs at 2× to 6× on any card. Native engine only; get it in Runtimes.',
+  upscaler: 'ANR (experimental) is a neural upscaler you get yourself in Runtimes. Upscaler Mode sets its quality too.',
+  frame_generator: 'ANR (experimental) runs at 2× to 6× on any card. Get it in Runtimes.',
   frame_generation: ANR_ONLY_ABOVE_4X,
   ray_reconstruction: 'With the ANR upscaler, ANR does Ray Reconstruction itself and does not need nvngx_dlssd.dll.',
   beer_rr: "With the ANR upscaler it works on any vendor's card.",
@@ -18,16 +17,15 @@ export const anrNotes = {
 }
 
 /** Why ANR cannot be chosen, or ''. `status` is the package's, or undefined while the runtimes are not read yet. */
-export function anrBlock(engine, status) {
-  if (engine !== 'native') return ANR_NATIVE_ONLY
+export function anrBlock(status) {
   return status === 'Missing' ? ANR_GET : ''
 }
 
 const generates = value => !['', 'off', 'default'].includes(value ?? '')
 
 /** Whether the next start wants the library. */
-export function anrWanted(engine, upscaler, generator, frameGeneration) {
-  return engine === 'native' && (upscaler === 'anr' || (generator === 'anr' && generates(frameGeneration)))
+export function anrWanted(upscaler, generator, frameGeneration) {
+  return upscaler === 'anr' || (generator === 'anr' && generates(frameGeneration))
 }
 
 /**
@@ -35,8 +33,7 @@ export function anrWanted(engine, upscaler, generator, frameGeneration) {
  * src-tauri/src/process.rs. On a GeForce card OptiScaler takes DLSS's generated frames, on others (and on a GeForce if
  * that is its `input`) what the upscaler gets, and ANR gives it neither.
  */
-export function anrWithoutOptiscaler({ engine, nvidia, input, upscaler, generator, frameGeneration }) {
-  if (engine !== 'native') return ''
+export function anrWithoutOptiscaler({ nvidia, input, upscaler, generator, frameGeneration }) {
   if (generator === 'anr' && generates(frameGeneration)) return 'Not used with ANR Frame Generation.'
   if (nvidia && upscaler === 'anr' && input === 'upscaler') return 'The Upscaler input does not work with the ANR upscaler. Choose a DLSS input under FG Input.'
   return !nvidia && upscaler === 'anr' ? 'Not used with the ANR upscaler on this card. Choose FSR or XeSS.' : ''
@@ -57,7 +54,7 @@ const rayReconstructionOn = value => value === 'on' || value === 'force on'
  * The other settings that have to follow when `key` becomes `next`. `before(key)` reads what is saved until now
  * ('default' where nothing is). Returns only what changes.
  */
-export function settingCoupling(key, next, before, { native, nvidia, intel, dlss }) {
+export function settingCoupling(key, next, before, { nvidia, intel, dlss }) {
   const changes = {}
   const now = name => (name === key ? next : before(name))
   const enablePathTracing = key === 'path_tracing' && (next === 'lite' || next === 'full')
@@ -66,12 +63,12 @@ export function settingCoupling(key, next, before, { native, nvidia, intel, dlss
   const enableVipt = key === 'vipt' && next === 'on'
 
   // (ANR has a Ray Reconstruction of its own, on any card. On another card than NVIDIA's there is none without it.)
-  const keepsRR = value => value === 'default' || value === 'dlss' || (native && value === 'anr')
+  const keepsRR = value => value === 'default' || value === 'dlss' || value === 'anr'
   const losesRR = (key === 'ray_reconstruction' && !rayReconstructionOn(next)) ||
     (key === 'upscaler' && !keepsRR(next)) ||
-    (key === 'upscaler' && native && !nvidia && before('upscaler') === 'anr' && next !== 'anr')
+    (key === 'upscaler' && !nvidia && before('upscaler') === 'anr' && next !== 'anr')
   // Both kinds of Path Tracing work with DLSS alone.
-  const losesPathTracing = native && (losesRR || (key === 'upscaler' && next === 'anr'))
+  const losesPathTracing = losesRR || (key === 'upscaler' && next === 'anr')
   if (losesPathTracing && now('vipt') === 'on') changes.vipt = 'off'
   if ((key === 'standalone_rtao' && next === 'on') || enableVipt ||
       (losesPathTracing && ['lite', 'full'].includes(now('path_tracing')))) {

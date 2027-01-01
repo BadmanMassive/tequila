@@ -38,11 +38,11 @@ export interface Paths {
   cacheDir: string
   fastStreamDir: string
   bindings: string
-  shaderReplace: string
 }
 
 export interface LaunchOptions {
-  engine: string
+  engine: 'native'
+  leftClassic: boolean
   console: string
   resolution: string
   /** Target monitor index (`"default"` or `"1"`..=`"16"`, passed via `LARP_DISPLAY`). */
@@ -52,9 +52,6 @@ export interface LaunchOptions {
   streamBudget: number | null
   cardBudget: number | null
   keptMipsMb: number | null
-  texturePolicy: string | null
-  quadPrewarm: boolean
-  rainBarriers: string | null
   amdFoliageFix: boolean
   /** Native with DLSS or DLAA. On by default. */
   fineHair: boolean
@@ -81,7 +78,6 @@ export interface LaunchOptions {
   mipBias: number | null
   subrenderWorkers: number
   cpuProfile: string
-  lazyPipelines: boolean
   perfOverlay: boolean
   hidePipelineBanner: boolean
   trophies: boolean
@@ -216,6 +212,7 @@ export interface Playtime {
 }
 
 export interface Bootstrap {
+  leftClassic: boolean
   appVersion: string
   config: Config
   configPath: string
@@ -322,6 +319,7 @@ export interface Hardware {
 }
 
 export interface ProcessStatus {
+  gameRunning: boolean
   kind: ProcessKind
   active: boolean
   message: string

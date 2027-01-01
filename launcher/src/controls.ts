@@ -52,19 +52,10 @@ export const pathFields: PathFieldMeta[] = [
     ext: 'ini',
     help: 'Optional custom bindings.ini file',
   },
-  {
-    key: 'shaderReplace',
-    label: 'Shader Replacements Folder',
-    shortLabel: 'Shaders',
-    optional: true,
-    advanced: true,
-    help: 'Leave blank to use bundled shader-replace/',
-  },
 ]
 
 export type LaunchOptions = Omit<BaseLaunchOptions, 'mipBias'> & {
   mipBias: string
-  prepareMode: 'fast' | 'balanced' | 'full'
   /** `default` until switched here: the native F1 menu decides then. */
   fogFilter: 'default' | 'off' | 'on'
 }
@@ -79,8 +70,6 @@ export interface LaunchFieldMeta {
   choices?: [string, string][]
   /** A switch between two words instead of false and true: what off and on are saved as. */
   words?: [string, string]
-  /** More paragraphs below the description. */
-  notes?: string[]
   placeholder?: string
   unit?: string
   min?: number
@@ -89,148 +78,7 @@ export interface LaunchFieldMeta {
 
 const pairChoices = (...values: string[]): [string, string][] => values.map(v => [v, v])
 
-/** Options only the classic engine reads (docs/notes/native-launcher-options.md). While the native one is chosen their
- *  rows are greyed out and say this instead. A launcher test (`options_noted_as_classic_only_are_not_read_by_native`)
- *  fails once native reads one of the launch options here. */
-const noNativeEffect = 'No effect with the native engine.'
-export const nativeNotes: Record<string, string> = {
-  lazyPipelines: noNativeEffect,
-  texturePolicy: noNativeEffect,
-  quadPrewarm: noNativeEffect,
-  rainBarriers: noNativeEffect,
-  shaderReplace: noNativeEffect,
-  prepareMode: 'Classic only. Native builds its own pipelines with Prepare Shaders or before play.',
-  // settings.ini
-  rr_mode: noNativeEffect,
-}
-
-/** Options only the native engine reads: greyed out while the classic one is chosen. */
-export const nativeOnlyFields: string[] = [
-  'steadyLight',
-  'fineHair',
-  'rtFarObjects',
-  'consoleDetail',
-  'rdna2ShadowFix',
-  'fsrFgMotion',
-  'waterSparkles',
-  'gdeflateCacheMode',
-  'scriptFixes',
-  'preinputPacing',
-  'amdAgs',
-  'fastStartup',
-  'memoryGovernor',
-  'sharper_textures',
-  'padMenu',
-  'dsPhoneCalls',
-  'dsCarFeel',
-  'smoothTurns',
-  'fgFillGaps',
-  // Upscaling / DLSS / FSR / Neural Rendering (Native)
-  'dlss_preset',
-  'fsr4_int8',
-  'cutscene_gate',
-  'nr_passes',
-  'nr_color_tone',
-  // Ray Tracing & Lighting (Native)
-  'hw_rt_host',
-  'hw_rt_positions',
-  'hw_rt_compact',
-  'distant_rt_shadows',
-  'shadow_lift',
-  'water_light',
-  'light_estimate',
-  'neutral_probe',
-  'reflection_estimate',
-  'fog_cap',
-  'mirror_light',
-  'water_steady',
-  'water_brightness',
-  'water_sharpness',
-  // HDR, Color & Effects (Native)
-  'hdr_brightness_multiplier',
-  'hdr_peak_nits',
-  'dolby_vision',
-  'color_temperature',
-  'darkening_strength',
-  'screen_overlay',
-  'lens_flare',
-  'weather',
-  // Display, Camera, Overlay & System (Native)
-  'aspect_ratio',
-  'supersampling',
-  'stretch',
-  'pause_bars',
-  'cutscene_bars',
-  'adapter',
-  'pace',
-  'dark_title',
-  'skip_intro',
-  'skip_start',
-  'keep_awake',
-  'pause_idle',
-  'record_side',
-  'screenshot_folder',
-  'photo_mode',
-  'dsp_gain',
-  'preload_workers',
-  'mip_bias',
-  'leave_out',
-  'menu_key',
-  'nvapi_cvv',
-  'hud_scale',
-  'overlay_mode',
-  'overlay_key',
-  'first_person_key',
-  'pad_first_person',
-  'camera_notice',
-  'first_person_prompt',
-  // Sound (Native)
-  'audio_device',
-  'audio_volume',
-  'audio_mute_background',
-  'audio_speakers',
-  'audio_latency',
-  'audio_cores',
-  'audio_realtime',
-]
-
-/** Keys that display a compact `Native` badge beside their label (includes those with bespoke dim hints). */
-export const nativeBadgeKeys: ReadonlySet<string> = new Set([
-  ...nativeOnlyFields,
-  'ray_tracing',
-  'path_tracing',
-  'standalone_rtao',
-  'vipt',
-  'vipt_profile',
-  'vipt_split',
-])
-
 export const launchFields: LaunchFieldMeta[] = [
-  {
-    key: 'engine',
-    label: 'Experimental: Native PC renderer',
-    description: 'Off: the classic engine, with the same shaders as 0.6.0, so nothing is rebuilt. On: a Windows program made from your own copy of the game. Its first start can take half an hour or more, and if it cannot start, the classic engine does.',
-    control: 'toggle',
-    words: ['classic', 'native'],
-    notes: [
-      'Tested for 34 minutes on one PC (RTX 4080 SUPER, 3440×1440, DLSS Quality) without an error: 42 FPS on average, against 30 with the classic engine. AMD, Intel, RTX 50 and low-memory cards are untested.',
-      'Also checked there: ultrawide, 4K HDR, Frame Generation up to 4×, Ray Reconstruction, the screen effect switches and .asi mods.',
-    ],
-  },
-  {
-    key: 'texturePolicy',
-    label: 'Texture streaming policy (experimental)',
-    description: 'vram: size the kept-mip cache from your card\'s VRAM budget, with headroom for driver, RT and swap chain. full: also lets the title request sharper mips sooner when frames are slow. No mip bias or sharpness change.',
-    control: 'select',
-    choices: [['', 'Default'], ['vram', 'vram'], ['full', 'full']],
-  },
-  {
-    key: 'prepareMode',
-    label: 'Shader Preparation',
-    description: 'Fast translates shaders and compiles pipelines during play. Balanced also checks previously used pipelines. Full checks every pipeline and takes the longest.',
-    control: 'segmented',
-    choices: [['fast', 'Fast'], ['balanced', 'Balanced'], ['full', 'Full']],
-  },
   {
     key: 'fgFillGaps',
     label: 'Fill gaps at camera cuts (experimental)',
@@ -244,22 +92,9 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
-    key: 'quadPrewarm',
-    label: 'Prepare LOD fade variants ahead (experimental)',
-    description: 'Builds the quad-mask pipeline variant used by the title\'s LOD cross-fades before the first fade, to avoid a first-time pop. Enabled by default with more than 32 GB of RAM.',
-    control: 'toggle',
-  },
-  {
-    key: 'rainBarriers',
-    label: 'Rain streak barrier fix',
-    description: 'On by default. Off restores the 0.2 barrier path (diagnostic).',
-    control: 'select',
-    choices: [['', 'Default (on)'], ['off', 'off']],
-  },
-  {
     key: 'amdFoliageFix',
     label: 'AMD Foliage Fix (RX 6000)',
-    description: '(AMD Radeon) Reduces dark, jagged outlines around trees on AMD GPUs in Classic and Native. Tested on RX6000 series, support for 7000 and 9000 series is experimental. Changing this setting can rebuild shaders, turn it off if the driver crashes.',
+    description: '(AMD Radeon) Reduces dark, jagged outlines around trees on AMD GPUs. Tested on RX6000 series, support for 7000 and 9000 series is experimental. Changing this setting can rebuild shaders, turn it off if the driver crashes.',
     control: 'toggle',
   },
   {
@@ -293,7 +128,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'fogFilter',
     label: 'Fog and Smoke Filter',
-    description: 'Native only, off by default. Evens out the grain and dither pattern in fog and smoke. Until you switch it here, the game\'s F1 menu decides; after that this switch does. Reset it to give the choice back to F1.',
+    description: 'Off by default. Evens out the grain and dither pattern in fog and smoke. Until you switch it here, the game\'s F1 menu decides; after that this switch does. Reset it to give the choice back to F1.',
     control: 'toggle',
     words: ['off', 'on'],
   },
@@ -371,7 +206,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'trophies',
     label: 'Record trophies',
-    description: 'Keeps the game\'s trophies on this PC and tells you when you unlock one, in the classic and the native version. From the next start.',
+    description: 'Keeps the game\'s trophies on this PC and tells you when you unlock one. From the next start.',
     control: 'toggle',
   },
   // The notice of an unlocked one. (The place is a click on the little screen of the Trophies page.)
@@ -599,7 +434,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'consoleDetail',
     label: 'Console-Level Detail',
-    description: 'Native draws and loads more than a console does: finer models above 1080p, finer textures for DLSS, FSR and XeSS and at driving speed, trees farther into reflections, longer fades. On keeps the game\'s own distances and fades, which is lighter on the PC and loads less. Sharper Textures and the Debug tab keep their say. Requires Native (applies on next launch).',
+    description: 'Native draws and loads more than a console does: finer models above 1080p, finer textures for DLSS, FSR and XeSS and at driving speed, trees farther into reflections, longer fades. On keeps the game\'s own distances and fades, which is lighter on the PC and loads less. Sharper Textures and the Debug tab keep their say. Applies on next launch.',
     control: 'toggle',
   },
   {
@@ -623,7 +458,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'sharpShadows',
     label: 'Sharp Sun & Night Shadows',
-    description: 'Opt-in shadow tuning by Peacerabbit: sharper 3072 sun shadows with wider range, no half-res drops, and crisper nighttime local-light shadows (Classic + Native).',
+    description: 'Opt-in shadow tuning by Peacerabbit: sharper 3072 sun shadows with wider range, no half-res drops, and crisper nighttime local-light shadows.',
     control: 'toggle',
   },
   {
@@ -642,19 +477,13 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'asyncCompute',
     label: 'Async Compute Queue',
-    description: 'Use a dedicated compute queue when the game submits async work. Choose Auto or 5 recording workers to allow it.',
-    control: 'toggle',
-  },
-  {
-    key: 'lazyPipelines',
-    label: 'Lazy Pipeline Compilation',
-    description: 'Developer/benchmark shortcut — keep Off for normal gameplay to avoid 2–8s single-threaded compile freezes.',
+    description: 'Use a dedicated compute queue when the game submits async work. In Native on discrete GPUs, this works with up to 8 Subrender Workers via context lending.',
     control: 'toggle',
   },
   {
     key: 'subrenderWorkers',
     label: 'Subrender Workers',
-    description: 'Auto keeps 5 recording workers with async compute and requests up to 8 when it is off. Manual choices above 5 disable game async compute.',
+    description: 'Auto picks 6–7 recording workers on discrete GPUs with async compute lending, or up to 8 when async compute is off. Manual choices 6–8 keep async compute active in Native on discrete GPUs.',
     control: 'select',
     choices: [['0', 'Auto'], ...pairChoices('5', '6', '7', '8')],
   },
@@ -674,7 +503,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'rrWater',
     label: 'Water in Ray Reconstruction',
-    description: 'Off by default. Tells DLSS Ray Reconstruction where water is instead of the ground below it, which can calm water that flickers at night. GeForce RTX with Ray Reconstruction only. Classic also needs Async Compute on and is untested.',
+    description: 'Off by default. Tells DLSS Ray Reconstruction where water is instead of the ground below it, which can calm water that flickers at night. GeForce RTX with Ray Reconstruction only.',
     control: 'toggle',
   },
   {
@@ -932,7 +761,7 @@ export const keybindGroups: KeybindGroupMeta[] = [
 ]
 
 // The Aspect ratio choice is adapted from VK (GPL-3.0-or-later, `launcher/src/controls.ts` of 3592afcf, by skuzadev):
-// it only picks a Resolution, which is all that is saved, so it is the same in both engines.
+// it only picks a Resolution, which is all that is saved.
 export const aspectRatios = ['16:9', '16:10', '21:9', '32:10', '32:9', '3:2', '4:3'] as const
 export type Aspect = (typeof aspectRatios)[number]
 
@@ -976,7 +805,7 @@ const titleSizes: readonly [number, number][] = [[3840, 2160], [2560, 1440], [19
  * `offered`: the sizes the Resolution option lists. The screen's own is taken where it is one of them.
  */
 export function autoResolution(
-  launch: { console: string; ultrawide: boolean; engine?: string; display?: string },
+  launch: { console: string; ultrawide: boolean; display?: string },
   display?: {
     displayWidth?: number | null
     displayHeight?: number | null
@@ -988,7 +817,7 @@ export function autoResolution(
   // (Ultrawide takes the screen's size in the place of one of the game's own.)
   if (inFile && !(launch.ultrawide && titleSizes.some(([w, h]) => `${w}x${h}` === inFile))) return inFile
   // The screen Native is told to start on (`launch_display` in hardware.rs), else the primary one.
-  const picked = launch.engine === 'native' ? display?.monitors?.find(m => String(m.index) === launch.display) : undefined
+  const picked = display?.monitors?.find(m => String(m.index) === launch.display)
   const width = picked?.width ?? display?.displayWidth
   const height = picked?.height ?? display?.displayHeight
   if (!width || !height) return undefined
@@ -1022,7 +851,7 @@ export const dualsenseFields: string[] = [
   'dsHapticsLog',
 ]
 
-/** The Sound page, after COROQ 1.5.1 (GPL-3.0-or-later). Only the native engine has it. */
+/** The Sound page, after COROQ 1.5.1 (GPL-3.0-or-later). */
 export const soundTabFields: string[] = [
   'audio_device',
   'audio_volume',
@@ -1036,7 +865,6 @@ export const soundTabFields: string[] = [
 
 /** Game & everyday paths tab (launch preference + core user directories). */
 export const gameTabLaunchFields: string[] = [
-  'engine',
   'skipIntro',
   'skip_intro',
   'fastStartup',
@@ -1064,9 +892,9 @@ export const friendlyDescriptions: Record<string, string> = {
   frame_warp_reach: 'Limits rotation per frame. Values above the default of 1.9° can smear the edges of the image.',
   ray_reconstruction: 'DLSS Ray Reconstruction cleans up ray tracing instead of the game\'s own denoisers. Requires nvngx_dlssd.dll in Runtimes. Force on keeps it and Max Ray Tracing active on cards under 10 GB, where Frame Generation or low memory would pause them. It can overfill the card\'s memory and cause stutter.',
   beer_rr: 'Beer RR reflections: sharper and cleaner on water, wet roads, glass and cars. Needs a GeForce RTX card, best with 12 GB or more. Turning it on also turns on DLSS and Ray Reconstruction (applies on next launch).',
-  ray_tracing: 'Ray-traced light, shadows and reflections. Off is faster and uses less video memory, with darker rooms and simpler reflections. The same switch as in the game\'s F10 menu. Requires Native (applies on next launch).',
-  path_tracing: 'Experimental path tracing. Lite traces contact shadows and fills reflection guides; Full adds sun shadows and diffuse bounce. Requires Native, DLSS Ray Reconstruction and DXR 1.1.',
-  sharper_textures: 'Loads textures based on screen resolution rather than the smaller DLSS/FSR render resolution, and keeps loading texture detail above ~100 km/h. Great for blurry roads at lower upscaling modes or high-speed driving. Uses more VRAM — keep off when video memory is almost full. Requires Native (takes effect immediately).',
+  ray_tracing: 'Ray-traced light, shadows and reflections. Off is faster and uses less video memory, with darker rooms and simpler reflections. The same switch as in the game\'s F10 menu. Applies on next launch.',
+  path_tracing: 'Experimental path tracing. Lite traces contact shadows and fills reflection guides; Full adds sun shadows and diffuse bounce. Requires DLSS Ray Reconstruction and DXR 1.1.',
+  sharper_textures: 'Loads textures based on screen resolution rather than the smaller DLSS/FSR render resolution, and keeps loading texture detail above ~100 km/h. Great for blurry roads at lower upscaling modes or high-speed driving. Uses more VRAM — keep off when video memory is almost full. Takes effect immediately.',
   upscaler_sharpening: 'Post-upscale sharpening strength (HDR-safe AMD RCAS/CAS for DLSS, built-in RCAS for FSR). If fabric or fine patterns show moiré or shimmer, set this to 0 (Off) and Texture Mip Bias (Advanced) to Off.',
   upscaler_sharpener: 'DLSS sharpening filter: RCAS prevents halos and damps RT grain (default); CAS adds extra micro-contrast pop.',
   frame_generation: 'Inserts generated frames between rendered frames for smoother motion (FSR is 2×; XeSS is 2× on NVIDIA/AMD and up to 4× on Intel Arc).',
@@ -1075,7 +903,7 @@ export const friendlyDescriptions: Record<string, string> = {
   texture_detail: 'Lowering texture detail saves VRAM on 8 GB GPUs.',
   full_reflections: 'Reflections in water and glass look sharper. Costs some FPS.',
   motion_blur: 'Camera and object motion blur.',
-  depth_of_field: 'Experimental. Off keeps distant scenes and backgrounds sharp. Cutscenes only blurs while a cutscene plays and not while you play (Native engine, game build 1.0.2.1).',
+  depth_of_field: 'Experimental. Off keeps distant scenes and backgrounds sharp. Cutscenes only blurs while a cutscene plays and not while you play (game build 1.0.2.1).',
   vignette: 'Experimental. Off removes corner darkening; uses translated composite shader on next launch.',
   aim_vignette: 'Experimental (build 1.0.2.1). Off removes extra dark vignette when aiming or driving fast.',
   dark_edges: 'Experimental (partial). Off removes dark top/bottom/side screen gradients; re-enable if blocky artifacts appear.',
@@ -1085,8 +913,8 @@ export const friendlyDescriptions: Record<string, string> = {
   traffic_density: 'How many road and parked vehicles spawn. Lower cuts CPU simulation and draw load; changes apply live.',
   gamma: 'Display brightness curve. Auto matches the console default (2.40).',
   f10_style: "Tequila: translucent Liquid Glass menu (default). Game: dark monochrome style matching the game's own pause and settings menu. Applies immediately.",
-  aspect_ratio: 'Native renderer INI aspect ratio for 2560x1440 (e.g. 21:9 gives 3440x1440). Applies on next launch. The Aspect ratio selector above updates Resolution for both engines.',
-  supersampling: 'Renders larger than Resolution and downsamples to fit. Up to 3840x2160 (2560x1440 on Series S). Requires Native; applies on next launch.',
+  aspect_ratio: 'Native renderer INI aspect ratio for 2560x1440 (e.g. 21:9 gives 3440x1440). Applies on next launch. The Aspect ratio selector above updates Resolution.',
+  supersampling: 'Renders larger than Resolution and downsamples to fit. Up to 3840x2160 (2560x1440 on Series S). Applies on next launch.',
   fsr_version: 'FSR 3.1 instead of the version AMD\'s library picks for this card (FSR 4 where it can). If the library does not have 3.1, Auto is used. Frame Generation keeps its own version.',
   dlss_preset: 'Native INI override for the DLSS Super Resolution model (K/J/M/L). Changes apply immediately.',
   rr_preset: 'Native INI override for the Ray Reconstruction model (D/E/F). Auto uses preset D.',

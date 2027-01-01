@@ -16,7 +16,6 @@ import { maxRtLoss } from './max-rt'
 import { askAboutMaxRt } from './max-rt-dialog'
 import { formatPlaytime, formatSessionElapsed, livePlaytime } from './playtime'
 import { rebarNotice } from './rebar-notice'
-import { shadersPrepared, warnAboutShaders } from './shader-warning'
 import { CUSTOM_RES_BOUNDS, parseCustomResolution } from './custom-resolution'
 import { createReleaseNotesPage } from './release-notes-page'
 import { askBeforeReset } from './reset-dialog'
@@ -36,7 +35,7 @@ import { MODEL_PAIRS, modelChange, modelNow } from './model-choice'
 import { tabForKey } from './tab-keys.js'
 import { foldSection, settingsLayout, tabKeys } from './settings-layout'
 import {
-  ANR_GET, ANR_NATIVE_ONLY, ANR_NOT_INT8, ANR_ONE_MODEL, ANR_ONLY_ABOVE_4X,
+  ANR_GET, ANR_NOT_INT8, ANR_ONE_MODEL, ANR_ONLY_ABOVE_4X,
   anrBlock, anrNotes, anrWanted, anrWithoutOptiscaler, runtimeNotes, settingCoupling,
 } from './anr'
 import { MAX_PERCENT, MIN_PERCENT, RENDER_SCALE_PRESETS, customScale, drawnSize, modeOfPercent, percentOfMode, scaleOfMode } from './render-scale'
@@ -60,9 +59,6 @@ import {
   choiceOrder,
   keybindGroups,
   launchFields,
-  nativeBadgeKeys,
-  nativeNotes,
-  nativeOnlyFields,
   pathFields,
   promptStyleOptions,
   autoResolution,
@@ -317,7 +313,6 @@ let pathStates: Record<keyof Paths, PathCheckState> = {
   cacheDir: { state: 'missing', detail: 'Checking…' },
   fastStreamDir: { state: 'optional', detail: 'Default' },
   bindings: { state: 'optional', detail: 'Optional' },
-  shaderReplace: { state: 'optional', detail: 'Auto' },
 }
 type NoticeAction = { label: string; action: string; primary?: boolean }
 let notice: { text: string; error: boolean; actions?: NoticeAction[]; title?: string; steps?: string[] } | undefined
@@ -363,7 +358,7 @@ let flickerScenes: FlickerScene[] = []
 let flickerSelected = storedScenes(localStorage.getItem(FLICKER_SCENES_KEY))
 const FLICKER_LENGTH_KEY = 'tequila.benchmarkLength'
 let flickerLength = storedScale(localStorage.getItem(FLICKER_LENGTH_KEY))
-/** Where the native engine would find MFGUnlocker.dll. Not looked for while the classic one is chosen. */
+/** Where the native engine would find MFGUnlocker.dll. */
 let mfgStatus: MfgStatus | undefined
 let mfgRequest = 0
 let releasesAutoLoaded = false
@@ -469,9 +464,9 @@ const nativeMfgTexts: Record<NativeMfg, string> = {
   off: 'MFG-Unlocker is off: with the native engine, an RTX 40 stays at 2×.',
 }
 
-/** That, or nothing where it is no question: the classic engine makes them without the file, an RTX 50 does by itself. */
+/** That, or nothing where it is no question: an RTX 50 makes them by itself. */
 function nativeMfg(): NativeMfg | undefined {
-  if (config.launch.engine !== 'native' || !mfgStatus) return undefined
+  if (!mfgStatus) return undefined
   if (!isNvidiaGpu() || isRtx50Gpu()) return undefined
   if (['fsr', 'xess', 'anr'].includes(settingValue('frame_generator'))) return undefined
   if (!mfgStatus.found) return 'missing'
@@ -519,7 +514,7 @@ function dlssMost(): number {
   // (Past 4× DLSS goes by itself alone, and the native engine alone asks it to: `cap` in render/unlock.rs.)
   if (isRtx50Gpu()) {
     const unlocker = config.launch.useMfgUnlocker && !config.launch.optiscalerXefg && (!mfgStatus || mfgStatus.found)
-    return config.launch.engine === 'native' && config.launch.dlssInt8 === 'off' && !unlocker ? 6 : 4
+    return config.launch.dlssInt8 === 'off' && !unlocker ? 6 : 4
   }
   // (The INT8 package makes its own with Intel's model, unlocker or not.)
   if (config.launch.dlssInt8 !== 'off' && config.launch.dlssInt8FgEngine === 'xess') return 4
@@ -529,7 +524,7 @@ function dlssMost(): number {
     (!mfgStatus || (mfgStatus.found && mfgStatus.streamline !== false))
   if (unlocked) return 4
   if (/RTX\s*[23]0\d\d/i.test(hardware?.gpu ?? '')) return 0
-  return config.launch.engine === 'native' ? 2 : 4
+  return 2
 }
 
 /** What the two tools have in their own files, once it is known. */
@@ -695,7 +690,7 @@ function frameGenerationOptions(): SegmentedOption[] {
     : maker === 'xess' ? 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'
     : 'Not in this mode on your card. Choose another mode under Settings, Frame generation.'
   // Past 4× go ANR, and DLSS by itself on an RTX 50.
-  const past4 = ['auto', 'dlss'].includes(maker) ? (state.generator === 'anr' ? ANR_NATIVE_ONLY : ANR_ONLY_ABOVE_4X) : title
+  const past4 = ['auto', 'dlss'].includes(maker) ? ANR_ONLY_ABOVE_4X : title
   return segmentedTitleControls.frame_generation.map(opt => {
     const times = timesOf(opt.value)
     return times > Math.max(most, 2) ? { ...opt, disabled: true, title: times > 4 ? past4 : title } : opt
@@ -704,13 +699,12 @@ function frameGenerationOptions(): SegmentedOption[] {
 
 /** Why ANR cannot be chosen now, or ''. */
 function anrBlocked(): string {
-  return anrBlock(config.launch.engine, runtimesChecked ? packages.find(pkg => pkg.id === 'anr')?.status : undefined)
+  return anrBlock(runtimesChecked ? packages.find(pkg => pkg.id === 'anr')?.status : undefined)
 }
 
 /** Why the next start leaves OptiScaler out because of ANR, or ''. */
 function optiscalerLeftOut(input = optiInput()): string {
   return anrWithoutOptiscaler({
-    engine: config.launch.engine,
     nvidia: isNvidiaGpu(),
     input,
     upscaler: settingValue('upscaler'),
@@ -799,7 +793,7 @@ function dlssFgStackState(): {
   const dlssReady = ok('dlss')
   const streamlineReady = ok('streamline')
   const mfgReady = ok('mfg')
-  const xessPairReady = config.launch.engine === 'native' ? (mfgStatus?.xessPair ?? ok('xess')) : ok('xess')
+  const xessPairReady = mfgStatus?.xessPair ?? ok('xess')
   const mfgCurrent = packages.some(pkg => pkg.id === 'mfg' && pkg.status === 'Verified')
   const missingIds: string[] = []
   if (!dlssReady) missingIds.push('dlss')
@@ -813,9 +807,6 @@ type DimState = { disabled: boolean; offHint?: string }
 
 /** Contextual dimming rules inspired by Downhill Revived (`when` + `offHint`). */
 function getFieldDimState(key: string): DimState {
-  // (First: with the native engine nothing else brings such a row to life.)
-  if (config.launch.engine === 'native' && nativeNotes[key]) return { disabled: true, offHint: nativeNotes[key] }
-  if (config.launch.engine !== 'native' && nativeOnlyFields.includes(key) && !(key in MODEL_PAIRS)) return { disabled: true, offHint: 'Only with the native engine.' }
   if (key === 'dsPhoneCalls' && config.launch.dsSpeaker !== 'all') {
     return { disabled: true, offHint: 'Set DualSense Speaker to All on first.' }
   }
@@ -827,7 +818,7 @@ function getFieldDimState(key: string): DimState {
   const fg = settingValue('frame_generation')
   const fgOff = fg === 'default' || fg === 'off'
   const gen = settingValue('frame_generator')
-  const anr = config.launch.engine === 'native' && up === 'anr'
+  const anr = up === 'anr'
 
   if (anr) {
     if (['dlssPreset', 'dlss_preset', 'rrPreset', 'rr_preset'].includes(key)) return { disabled: true, offHint: ANR_ONE_MODEL }
@@ -875,29 +866,11 @@ function getFieldDimState(key: string): DimState {
   if (key === 'rrWater' && (!isNvidiaGpu() || anr || ['off', 'fsr', 'xess'].includes(up) || !isRayReconstructionOn(settingValue('ray_reconstruction')))) {
     return { disabled: true, offHint: 'Only with DLSS Ray Reconstruction on a GeForce RTX card.' }
   }
-  if ((key === 'path_tracing' || key === 'standalone_rtao') && config.launch.engine !== 'native') {
-    return { disabled: true, offHint: 'Select Native to use this DXR 1.1 feature.' }
-  }
   // (VIPT turns nothing on by itself and is not reset by what it needs: these are only hints.)
   const isVipt = key === 'vipt' || key === 'vipt_profile' || key === 'vipt_split'
-  if (isVipt && config.launch.engine !== 'native') {
-    return { disabled: true, offHint: 'Select Native to use VIPT.' }
-  }
-  if (key === 'ray_tracing' && config.launch.engine !== 'native') {
-    return { disabled: true, offHint: 'Select Native to turn ray tracing off.' }
-  }
   if (['path_tracing', 'standalone_rtao', 'vipt', 'vipt_profile', 'vipt_split', 'beer_rr', 'full_reflections', 'rtFarObjects'].includes(key) &&
-      config.launch.engine === 'native' && settingValue('ray_tracing') === 'off') {
+      settingValue('ray_tracing') === 'off') {
     return { disabled: true, offHint: 'Turn on Ray Tracing first.' }
-  }
-  if (key === 'sharper_textures' && config.launch.engine !== 'native') {
-    return { disabled: true, offHint: 'Select Native to use Sharper Textures.' }
-  }
-  if (key === 'fogFilter' && config.launch.engine !== 'native') {
-    return { disabled: true, offHint: 'Select Native to use this filter.' }
-  }
-  if (key.startsWith('audio_') && config.launch.engine !== 'native') {
-    return { disabled: true, offHint: 'Select Native to use the sound options.' }
   }
   if (key === 'path_tracing' && !isNvidiaGpu()) {
     return { disabled: true, offHint: 'Requires DLSS Ray Reconstruction and DXR 1.1 hardware.' }
@@ -929,7 +902,7 @@ function getFieldDimState(key: string): DimState {
   if (key === 'frame_generator') {
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to choose DLSS, FSR, or XeSS.' }
   }
-  if (key === 'asyncCompute' && config.launch.engine === 'native' && config.launch.waterSparkles) {
+  if (key === 'asyncCompute' && config.launch.waterSparkles) {
     return { disabled: true, offHint: 'Off while the water sparkle workaround is active. Your saved preference is preserved.' }
   }
   if ((key === 'asyncCompute' || key === 'subrenderWorkers') && config.launch.cpuProfile !== 'custom') {
@@ -1110,6 +1083,24 @@ function gameFolderActions(check: SetupCheck): NoticeAction[] {
   gameFolderNear = check.folder ?? ''
   const near: NoticeAction[] = check.folder ? [{ label: 'Use the folder found', action: 'game-folder-near', primary: true }] : []
   return [...near, { label: 'Choose game folder', action: 'game-folder-pick', primary: !near.length }]
+}
+
+const CLASSIC_MIGRATION = 'This profile now uses Native. To keep playing with Classic, use Tequila 2.0.0-legacy.'
+const getLegacy: NoticeAction = { label: 'Get 2.0.0-legacy', action: 'get-legacy' }
+
+function showLaunchFailure(message: string): void {
+  if (message.startsWith('The native version cannot start:')) {
+    const actions = [getLegacy, { label: 'Open Logs Folder', action: 'open-logs' }]
+    const rebar = rebarNotice(message)
+    if (rebar) {
+      window.clearTimeout(noticeTimer)
+      notice = { ...rebar, error: true, actions }
+      renderNotice()
+    } else setNotice(message, true, actions)
+    return
+  }
+  const refined = refineFailureNotice(message)
+  setNotice(refined.text, true, refined.actions)
 }
 
 function refineFailureNotice(raw: string): { text: string; actions: NoticeAction[] } {
@@ -1428,7 +1419,6 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   }
   // (Worked out from what was saved before this change.)
   const coupled = settingCoupling(key, nextValue, settingValue, {
-    native: config.launch.engine === 'native',
     nvidia: isNvidiaGpu(),
     intel: isIntelGpu(),
     dlss: dlssMost(),
@@ -1475,25 +1465,7 @@ function scheduleColorSave(): void {
  * Live Process Log Parsing (FPS & Shader Prep Counters)
  * ============================================================================ */
 
-// Only show paths observed in the current game session. A queue can be
-// available while the title submits no work to it.
-const runtime = { told: false, workers: 0, async: 'waiting', direct: false, ahead: false, cpuDetile: false }
-/** Whether the line says any of it. (Those of the native engine do not.) */
-function observeRuntime(text: string): boolean {
-  if (!/Tequila runtime |on larp-submit-ahead|LARP_(?:REBAR_FAST_PATH|(?:HEAP|OBJECT)_DIRECT)/.test(text)) return false
-  if (text.includes('Tequila runtime ')) runtime.told = true
-  const workers = text.match(/Tequila runtime workers=([5-8])\b/)
-  if (workers) runtime.workers = Number(workers[1])
-  if (text.includes('Tequila runtime async_work=disabled')) runtime.async = 'off'
-  if (text.includes('Tequila runtime async_work=observed')) runtime.async = 'active'
-  if (text.includes('title queue calls run in order on larp-submit-ahead')) runtime.ahead = true
-  if (/LARP_REBAR_FAST_PATH:.*cpu_detile=true/.test(text)) runtime.cpuDetile = true
-  if (/LARP_(HEAP|OBJECT)_DIRECT=1.*?\b(?!0+(?:\.0+)? %)[0-9.]+ % in place/.test(text)) runtime.direct = true
-  return true
-}
-
 function resetLiveMetrics(kind: ProcessKind): void {
-  Object.assign(runtime, { told: false, workers: 0, async: 'waiting', direct: false, ahead: false, cpuDetile: false })
   telemetry = { startedAt: Date.now(), fps: null, frameMs: null }
   nativePreparation = null
   if (kind === 'shaders') {
@@ -1522,7 +1494,6 @@ function ingestLogMetrics(line: LogLine): boolean {
       nativePreparation = { step: step[1], steps: step[2], percent: Number(step[3]) }
       return true
     }
-    const told = observeRuntime(text)
     const fpsMatch = text.match(/\b(\d+(?:\.\d+)?)\s*fps(?:,\s*(\d+(?:\.\d+)?)\s*ms\/frame)?/i)
     if (fpsMatch) {
       const fps = Number.parseFloat(fpsMatch[1])
@@ -1532,7 +1503,7 @@ function ingestLogMetrics(line: LogLine): boolean {
         if (Number.isFinite(ms)) telemetry.frameMs = ms
       }
     }
-    return told || !!fpsMatch
+    return !!fpsMatch
   }
 
   if (process?.active && process.kind === 'shaders') {
@@ -1597,6 +1568,7 @@ function clockTime(at: number): string {
 
 /** When this game began. (How long it has run would need a clock that runs beside it.) */
 function playingSince(): string {
+  if (!process?.gameRunning) return NATIVE_STARTING
   return telemetry.startedAt ? `Playing since ${clockTime(telemetry.startedAt)}` : 'Game running'
 }
 
@@ -1606,11 +1578,9 @@ function playingSince(): string {
 
 /** What the runner says of a native Play (src-tauri/src/process.rs). */
 const NATIVE_STARTING = 'Starting the native version'
-const NATIVE_FELL_BACK = 'The native version did not start: playing the classic one'
 
-const PREPARE_SHADERS_HINT = 'Translate and cache the game\'s shaders ahead of play'
-const CLEAR_SHADERS_HINT = 'Delete the compiled shaders and pipelines of both engines. Saves, settings and mods are kept.'
-const PREPARE_NATIVE_SHADERS_HINT = 'Convert the game\'s shaders and build native pipelines ahead of play'
+const CLEAR_SHADERS_HINT = 'Delete the compiled shaders and pipelines. Saves, settings and mods are kept.'
+const PREPARE_SHADERS_HINT = 'Convert the game\'s shaders and build native pipelines ahead of play'
 const FAST_STREAM_HINT =
   'Streams textures straight from your SSD with DirectStorage + fast LZ4 unpacking as you play (Native PC), keeping the GPU free for rendering and path tracing. No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.'
 const PREBUILD_HINT =
@@ -1805,7 +1775,7 @@ function updateChrome(): void {
   const titleEl = el('topbar-title')
   const metaEl = el('topbar-meta')
   const engineLine = el('glass-engine')
-  if(engineLine)engineLine.textContent=rendererName()+' renderer'
+  if(engineLine)engineLine.textContent='Native renderer'
   const consoleLine=el('glass-console')
   if(consoleLine)consoleLine.textContent=config.launch.console==='series-x'?'Series X':'Series S'
   const profile = el('play-profile')
@@ -1844,7 +1814,7 @@ function updateChrome(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-process]')) {
     btn.disabled = isBusyProcess() || runtimeBusy || updateInstalling || !config.paths.larpExe
     if (btn.dataset.process === 'shaders') {
-      btn.title = config.launch.engine === 'native' ? PREPARE_NATIVE_SHADERS_HINT : PREPARE_SHADERS_HINT
+      btn.title = PREPARE_SHADERS_HINT
     }
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-action="clear-shaders-ask"]')) {
@@ -2151,7 +2121,7 @@ function choicesFor(key: string, choices: string[]): string[] {
   if (key === 'upscaler_mode') {
     const { console: profile, ultrawide } = config.launch
     const resolution = askedResolution()
-    return upscalerModeChoices(choices, settingValue(key), allowsNative(profile, resolution, settingValue('upscaler'), isNvidiaGpu(), ultrawide, config.launch.engine === 'native', isAmdGpu()))
+    return upscalerModeChoices(choices, settingValue(key), allowsNative(profile, resolution, settingValue('upscaler'), isNvidiaGpu(), ultrawide, isAmdGpu()))
   }
   const order = choiceOrder[key]
   if (!order) return choices
@@ -2177,19 +2147,16 @@ function renderScaleReadout(mode: string): { share: string; name: string; sizes:
   const output = parseResolution(config.launch.resolution) ?? parseResolution(autoResolution(config.launch, hardware, gameResolution, resolutionChoices()) ?? '')
   if (!output) return { share, name, sizes: '', note: '' }
   const nvidia = isNvidiaGpu()
-  const native = config.launch.engine === 'native'
   const drawn = drawnSize(output, scaleOfMode(mode), {
     // (Native draws whole lines for FSR and ANR at full size too.)
     dlss: nvidia && (upscaler === 'dlss' || upscaler === 'default') ||
-      native && (upscaler === 'fsr' || upscaler === 'anr' || upscaler === 'default'),
+      (upscaler === 'fsr' || upscaler === 'anr' || upscaler === 'default'),
     seriesS: profile === 'series-s',
-    nativeAllowed: allowsNative(profile, resolution, upscaler, nvidia, ultrawide, native, isAmdGpu()),
+    nativeAllowed: allowsNative(profile, resolution, upscaler, nvidia, ultrawide, isAmdGpu()),
   })
   const note = drawn.held
     ? t('The game draws less than asked here: Series S or the widest size it can light.')
-    : config.launch.engine !== 'native' && customScale(mode) !== null
-      ? t('Classic takes a custom scale at launch; its in-game mode row is locked for that session.')
-      : ''
+    : ''
   return { share, name, sizes: `${drawn.width}×${drawn.height} → ${output.width}×${output.height}`, note }
 }
 
@@ -2203,7 +2170,7 @@ function renderRenderScaleRow(dim: DimState): string {
   const view = renderScaleReadout(mode)
   const { console: profile, ultrawide } = config.launch
   const resolution = askedResolution()
-  const native = allowsNative(profile, resolution, settingValue('upscaler'), isNvidiaGpu(), ultrawide, config.launch.engine === 'native', isAmdGpu())
+  const native = allowsNative(profile, resolution, settingValue('upscaler'), isNvidiaGpu(), ultrawide, isAmdGpu())
   const ticks = RENDER_SCALE_PRESETS.map(p => {
     const unavailable = p.mode === 'native' && !native && mode !== 'native'
     return `<button type="button" class="scale-tick" style="--at:${at(p.percent)}" data-seg-kind="setting" data-seg-key="upscaler_mode" data-seg-value="${esc(p.mode)}"
@@ -2285,15 +2252,13 @@ function updateHeroFastStream(): void {
   const folderLabel = el('hero-fast-stream-folder-label')
   if (!wrap || !select) return
 
-  const native = config.launch.engine === 'native'
   const mode = config.launch.gdeflateCacheMode
-  const active = native && mode !== 'off'
+  const active = mode !== 'off'
   const busy = isBusyProcess() || runtimeBusy || updateInstalling
 
   select.value = mode
-  select.disabled = !native || busy
+  select.disabled = busy
   wrap.classList.toggle('is-active', active)
-  wrap.classList.toggle('is-dim', !native)
   if (prebuildBtn) {
     prebuildBtn.hidden = !mayPrebuild()
     prebuildBtn.disabled = prebuildDisabled()
@@ -2321,22 +2286,10 @@ function updateHeroButtons(): void {
 function updateHeroLiveReadout(): void {
   const box = el('hero-telemetry')
   if (!box) return
-  const show = !!process?.active && process.kind === 'play'
+  const show = !!process?.gameRunning && !nativeProgress
   box.hidden = !show
   if (!show) return
 
-  const effective = el('telemetry-runtime')
-  if (effective) {
-    effective.hidden = !runtime.told
-    const asyncState = runtime.workers > 5 ? 'off (worker limit)' : runtime.async
-    effective.textContent = [
-      'Workers ' + (runtime.workers || '…'),
-      'Game async ' + asyncState,
-      ...(runtime.direct ? ['ReBAR writes active'] : []),
-      ...(runtime.ahead ? ['Submit ahead active'] : []),
-      ...(runtime.cpuDetile ? ['CPU detiling requested'] : []),
-    ].join(' · ')
-  }
   const sinceEl = el('telemetry-since')
   const sessionEl = el('telemetry-session')
   const totalEl = el('telemetry-total-playtime')
@@ -2449,10 +2402,7 @@ function updateShaderDrawer(): void {
     if (hasDeterminate) {
       msgEl.textContent = `Translating shaders · ${done.toLocaleString()} / ${total.toLocaleString()}`
     } else if (!process.message || /^preparing shaders$/i.test(process.message.trim()) || /^starting/i.test(process.message.trim())) {
-      msgEl.textContent =
-        config.launch.engine === 'native'
-          ? 'Checking game files and graphics card…'
-          : 'Scanning game shader archives (~1–2 min on first pass)…'
+      msgEl.textContent = 'Checking game files and graphics card…'
     } else {
       msgEl.textContent = process.message
     }
@@ -2727,7 +2677,7 @@ function renderXessBannerOnPlay(): string {
 function renderAnrMissing(kind: 'banner' | 'callout'): string {
   if (!runtimesChecked || !packages.some(pkg => pkg.id === 'anr' && pkg.status === 'Missing')) return ''
   const fg = settingValue('frame_generation')
-  if (!anrWanted(config.launch.engine, settingValue('upscaler'), settingValue('frame_generator'), fg)) return ''
+  if (!anrWanted(settingValue('upscaler'), settingValue('frame_generator'), fg)) return ''
   const button = '<button type="button" class="btn sm primary" data-tab="Runtimes"><span>Open Runtimes</span></button>'
   return kind === 'banner'
     ? `
@@ -2895,9 +2845,7 @@ function renderTitleSettingRow(def: Definition): string {
     controlHtml = renderCapHtml('setting', def.key, current, segmentedTitleControls.frame_rate, id, def.label, dim.disabled)
   } else if (!isRes && segmentedTitleControls[def.key]) {
     const segOptions = def.key === 'frame_generation' ? frameGenerationOptions()
-      : def.key === 'depth_of_field' && config.launch.engine !== 'native'
-        ? segmentedTitleControls[def.key].map(o => o.value === 'cutscenes' ? { ...o, disabled: true, title: 'Only with the native engine.' } : o)
-        : def.key === 'upscaler' || def.key === 'frame_generator'
+      : def.key === 'upscaler' || def.key === 'frame_generator'
         ? anrChoices(segmentedTitleControls[def.key])
         : segmentedTitleControls[def.key]
     controlHtml = renderSegmentedHtml('setting', def.key, current, segOptions, dim.disabled)
@@ -2942,7 +2890,6 @@ function renderTitleSettingRow(def: Definition): string {
       <div class="setting-info">
         <div class="setting-label-row">
           <label class="setting-label" for="${id}">${esc(def.label)}</label>
-          ${nativeBadgeKeys.has(def.key) ? '<span class="native-badge">Native</span>' : ''}
           ${def.key === 'vipt' ? '<span class="exp-badge">VIPT 0.4.2 by noasden</span>' : ''}
           ${rowHasAnr(def.key) ? '<span class="exp-badge">Experimental</span>' : ''}
           <span class="mod-dot" title="Modified from default"></span>
@@ -2964,12 +2911,12 @@ function renderTitleSettingRow(def: Definition): string {
 type ModelKey = keyof typeof MODEL_PAIRS
 
 function modelState(key: ModelKey) {
-  return modelNow({ native: config.launch.engine === 'native', option: config.launch[MODEL_PAIRS[key]], setting: settingValue(key) })
+  return modelNow({ option: config.launch[MODEL_PAIRS[key]], setting: settingValue(key) })
 }
 
 function chooseModel(key: ModelKey, value: string): void {
   const inFile = segmentedTitleControls[key].map(o => o.value)
-  const change = modelChange(value, { native: config.launch.engine === 'native', inFile })
+  const change = modelChange(value, { inFile })
   const option = MODEL_PAIRS[key]
   if (config.launch[option] !== change.option) {
     Object.assign(config.launch, { [option]: change.option })
@@ -2988,7 +2935,7 @@ function renderModelRow(key: ModelKey): string {
   const label = key === 'dlss_preset' ? 'DLSS model' : 'Ray Reconstruction model'
   const id = `model-${key}`
   const desc = dim.disabled && dim.offHint ? dim.offHint : option.description
-  const fixed = now.from === 'option' && now.value !== 'default' && config.launch.engine === 'native'
+  const fixed = now.from === 'option' && now.value !== 'default'
   return `
     <div class="setting-row${now.value !== 'default' ? ' is-modified' : ''}${dim.disabled ? ' is-dimmed' : ''}" data-row-key="${key}"${dimTitle(dim)}>
       <div class="setting-info">
@@ -3021,15 +2968,14 @@ function describeCpuValues(workers: number, asyncCompute: boolean): string {
 /** Warning line + plain-English summary of what the CPU Profile will apply. */
 function cpuProfileNotes(): string {
   const id = config.launch.cpuProfile
-  const isNative = config.launch.engine === 'native'
   const isAmd = hardware?.vendorId === 0x1002
   const effectiveAsync = (workers: number, on: boolean): boolean =>
-    (isNative && !isAmd && workers > 5) ? true : on
+    (!isAmd && workers > 5) ? true : on
   let detail: string
   let asyncNote = ''
   const note = (workers: number, on: boolean): string =>
-    asyncComputeNote(workers, on, settingValue('async_compute_enabled') === 'default' ? undefined : settingValue('async_compute_enabled'), isNative)
-  if (isNative && config.launch.waterSparkles) {
+    asyncComputeNote(workers, on, settingValue('async_compute_enabled') === 'default' ? undefined : settingValue('async_compute_enabled'))
+  if (config.launch.waterSparkles) {
     detail = 'The water sparkle workaround keeps async compute off for this profile.'
   } else if (id === 'custom') {
     detail = 'Uses your manual Subrender Workers and Async Compute settings.'
@@ -3040,7 +2986,7 @@ function cpuProfileNotes(): string {
       asyncNote = note(hardware.cpuAuto.values.workers, eff)
     }
     const rawReason = hardware ? hardware.cpuAuto.reason : ''
-    const adjustedReason = (hardware && isNative && !isAmd && hardware.cpuAuto.values.workers > 5)
+    const adjustedReason = (hardware && !isAmd && hardware.cpuAuto.values.workers > 5)
       ? rawReason.replace(/, Async Compute Off(?=\.)/, '')
       : withoutAsyncOn(rawReason)
     detail = hardware ? adjustedReason : 'Detecting your CPU…'
@@ -3062,26 +3008,14 @@ function cpuProfileNotes(): string {
 
 function renderLaunchFieldRow(field: LaunchFieldMeta): string {
   const id = field.control === 'dll' ? 'path-mfgUnlocker' : 'option-' + field.key
-  const isNative = config.launch.engine === 'native'
-  const waterOverride = field.key === 'asyncCompute' && isNative && config.launch.waterSparkles
+  const waterOverride = field.key === 'asyncCompute' && config.launch.waterSparkles
   const val = waterOverride ? false : config.launch[field.key]
   const modified = isLaunchModified(field.key)
   const dim = getFieldDimState(field.key)
 
   let desc = dim.disabled && dim.offHint ? dim.offHint : field.description
   let extraAction = ''
-  if (!dim.disabled && isNative) {
-    if (field.key === 'asyncCompute') {
-      desc = 'Use a dedicated compute queue when the game submits async work. In Native on discrete GPUs, this works with up to 8 Subrender Workers via context lending.'
-    } else if (field.key === 'subrenderWorkers') {
-      desc = 'Auto picks 6–7 recording workers on discrete GPUs with async compute lending, or up to 8 when async compute is off. Manual choices 6–8 keep async compute active in Native on discrete GPUs.'
-    }
-  }
-  if (field.key === 'dlssInt8' && !dim.disabled && config.launch.engine === 'native' && settingValue('upscaler') === 'anr') desc = ANR_NOT_INT8
-
-  if (field.key === 'asyncCompute' && !dim.disabled && !isNative && config.launch.asyncCompute && config.launch.subrenderWorkers > 5) {
-    desc = 'Inactive with the selected worker count. Select Auto or 5 in Subrender Workers to enable game async compute.'
-  }
+  if (field.key === 'dlssInt8' && !dim.disabled && settingValue('upscaler') === 'anr') desc = ANR_NOT_INT8
 
   if (field.control === 'dll') {
     const strVal = String(val ?? '')
@@ -3159,19 +3093,16 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
       </div>`
   }
 
-  const engine = field.key === 'engine'
   return `
-    <div class="setting-row ${modified ? 'is-modified' : ''} ${dim.disabled ? 'is-dimmed' : ''}${engine ? ' native-switch' : ''}" data-row-key="${esc(field.key)}"${engine ? ` data-engine="${esc(val)}"` : ''}${dimTitle(dim)}>
+    <div class="setting-row ${modified ? 'is-modified' : ''} ${dim.disabled ? 'is-dimmed' : ''}" data-row-key="${esc(field.key)}"${dimTitle(dim)}>
       <div class="setting-info">
         <div class="setting-label-row">
           <label class="setting-label" for="${id}">${esc(field.label)}</label>
-          ${nativeBadgeKeys.has(field.key) ? '<span class="native-badge">Native</span>' : ''}
           ${['cpuProfile', 'rdna2ShadowFix', 'fsrFgMotion', 'waterSparkles', 'gdeflateCacheMode', 'scriptFixes', 'preinputPacing', 'amdAgs'].includes(field.key) ? '<span class="exp-badge">Experimental</span>' : ''}
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>
         ${anrNotes[field.key] && !dim.disabled ? `<p class="setting-desc">${esc(anrNotes[field.key])}</p>` : ''}
-        ${field.notes?.map(note => `<p class="setting-desc engine-note">${esc(note)}</p>`).join('') ?? ''}
         ${field.key === 'cpuProfile' ? cpuProfileNotes() : ''}
       </div>
       <div class="${cellClass}">
@@ -3183,7 +3114,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
     </div>`
 }
 
-/** Below the switch of the cache, and alive with either engine: what was kept once can always be deleted. */
+/** Below the switch of the cache: what was kept once can always be deleted. */
 function renderFastStreamRow(): string {
   return `
     <div class="setting-row" data-row-key="fastStreamCache">
@@ -3244,7 +3175,7 @@ function renderFieldByKey(key: string): string {
   if (key === 'fgMaker') return renderFgMakerRow()
   if (key === 'dlss_preset' || key === 'rr_preset') return renderModelRow(key)
   if (key === 'frame_generation') return renderFgMultiplierRow()
-  if (key === 'shaderReplace' || key === 'fastStreamDir') return renderPathSettingRow(key)
+  if (key === 'fastStreamDir') return renderPathSettingRow(key)
   if (key === 'fastStreamCache') return renderFastStreamRow()
   const def = definitions.get(key)
   if (def) return renderTitleSettingRow(def)
@@ -3393,7 +3324,7 @@ function renderUpscalingCallout(): string {
 function renderDlssRuntimeCallouts(): string {
   if (!runtimesChecked) return ''
   const dlssAvailable = !getFieldDimState('dlssInt8').disabled
-  const anrUpscales = config.launch.engine === 'native' && settingValue('upscaler') === 'anr'
+  const anrUpscales = settingValue('upscaler') === 'anr'
   const fg = settingValue('frame_generation')
   const fgActive = fg !== 'default' && fg !== 'off'
   const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
@@ -3694,10 +3625,9 @@ function renderDisplaySelectorRow(): string {
       <div class="setting-info">
         <div class="setting-label-row">
           <label class="setting-label" for="option-display">Display / Monitor</label>
-          <span class="native-badge">Native</span>
           <span class="mod-dot" title="Modified from default"></span>
         </div>
-        <p class="setting-desc">Selects which monitor the game launches on in Native mode (sets <code>LARP_DISPLAY</code>). Default uses your primary display.</p>
+        <p class="setting-desc">Selects which monitor the game launches on (sets <code>LARP_DISPLAY</code>). Default uses your primary display.</p>
         ${disconnectedNotice ? `<p class="pad-chord-warning" role="status" data-no-i18n>${esc(disconnectedNotice)}</p>` : ''}
       </div>
       <div class="setting-control-cell wide">
@@ -4337,7 +4267,14 @@ const CREDITS: [string, string][] = [
   ['Controller lights', 'PadLights (WaterFB)'],
   ['Ultrawide', 'VI-Ultrawide (outcome) · moistman7'],
   ['Performance, shadows, weather and fixes', 'Whiskey (nerofrizzy) · NEAT (clemthohere) · larp-weather-fix (sov87) · Beer (readmet3xt-lab) · DarlingLucia'],
-  ['DualSense, Photo Mode, Discord, mod order', 'Marc Mas'],
+  ['DualSense audio and lights, photo capture, Discord, mod order', 'Marc Mas'],
+  ['Liquid Glass and game profiles', 'zadyma (aspyr1g) · tested by Kole (kole07139)'],
+  ['Native rendering, VIPT, free camera and Fast-Stream Cache', 'thefrizzynero · noasden · Cobalt · Xiaohu · EngineHook'],
+  ['DualSense triggers, haptics and car feedback', 'freshdyn0 · ranyery · lagman · MochaMishu · BailufanSy'],
+  ['Mod tools, ANR, journal and performance', 'albiiced · aa-stdioh · SPIN0ZAi'],
+  ['Release notes, runtime fixes and controls', 'ranyery · napfkuchen1 · kole07139 · rx9009'],
+  ['Lighting, reflections and map fixes', 'Alfex (AlfexDev) · breakwinz · r3d (3DpCode) · PETETHEGREEK516 · itsvynys'],
+  ['Stability and compatibility', 'BadmanMassive · BUZZARDGTA · KevinParnell'],
   ['FPS caps, shader progress, launcher', 'CubanLegend · Katkat95'],
 ]
 
@@ -5038,7 +4975,6 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
   }
 
   const found = (key: string, title: string): boolean => {
-    if (key === 'shaderReplace') return matches('shader replacements folder override', key)
     if (key === 'fastStreamDir') return matches('fast-stream cache folder directstorage ssd drive', key)
     if (key === 'fastStreamCache') return matches('fast-stream cache on disk', 'clear fast-stream cache directstorage pre-build cache')
     const def = definitions.get(key)
@@ -5097,7 +5033,6 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
 const journalTab = createJournalTab({
   launch: () => config.launch,
   save: label => void saveConfig(label).catch(() => undefined),
-  native: () => config.launch.engine === 'native',
   dataDir: () => config.paths.dataDir,
   size: formatBytes,
 })
@@ -6184,7 +6119,7 @@ function wireConsoleScroll(): void {
  * ============================================================================ */
 
 async function refreshReady(): Promise<void> {
-  const allKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'fastStreamDir', 'bindings', 'shaderReplace']
+  const allKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'fastStreamDir', 'bindings']
   const requiredKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir']
   const snapshot = allKeys.map(k => config.paths[k])
 
@@ -6201,7 +6136,7 @@ async function refreshReady(): Promise<void> {
     const res = results[i]
     if (res.status === 'fulfilled') {
       if (field.optional && !raw) {
-        pathStates[key] = { state: 'optional', detail: key === 'shaderReplace' ? 'Auto' : key === 'fastStreamDir' ? 'Default' : 'Optional' }
+        pathStates[key] = { state: 'optional', detail: key === 'fastStreamDir' ? 'Default' : 'Optional' }
       } else {
         pathStates[key] = { state: 'ok', detail: field.optional ? 'Active' : 'Ready' }
       }
@@ -6233,10 +6168,9 @@ async function refreshReady(): Promise<void> {
   }
 }
 
-/** Looks for MFGUnlocker.dll where a start does. The classic engine does not need it. */
+/** Looks for MFGUnlocker.dll where a start does. */
 async function refreshMfgStatus(): Promise<void> {
   void refreshExternal()
-  if (config.launch.engine !== 'native') return
   const request = ++mfgRequest
   const next = await invoke<MfgStatus>('mfg_status', { config }).catch(() => undefined)
   if (!next || request !== mfgRequest || JSON.stringify(next) === JSON.stringify(mfgStatus)) return
@@ -6376,11 +6310,9 @@ async function mayPlayWithoutMaxRt(): Promise<boolean> {
     // (Asked for at the start already. An answer that does not come must not hold the game.)
     await Promise.race([detectHardware(), new Promise(resolve => window.setTimeout(resolve, 5000))])
     const loss = maxRtLoss({
-      engine: config.launch.engine,
       maxRt: settingValue('beer_rr'),
       rayReconstruction: settingValue('ray_reconstruction'),
       upscaler: settingValue('upscaler'),
-      frameGeneration: settingValue('frame_generation'),
       forced: config.launch.rrForce,
       nvidia: isNvidiaGpu(),
       budgetBytes: hardware?.vramBudgetBytes,
@@ -6409,26 +6341,6 @@ async function mayPlayWithoutMaxRt(): Promise<boolean> {
   }
 }
 
-const SHADERS_READY_KEY = 'tequila.shadersReadyFor'
-
-function shadersReadyFor(): string | null {
-  try {
-    return localStorage.getItem(SHADERS_READY_KEY)
-  } catch {
-    // No storage: nothing could be remembered, so it is not asked at every start.
-    return boot?.appVersion ?? null
-  }
-}
-
-/** The shaders are prepared for this version (or the player knows they are not). Off: they were cleared. */
-function setShadersReady(on: boolean): void {
-  try {
-    if (on) localStorage.setItem(SHADERS_READY_KEY, boot?.appVersion ?? '')
-    else localStorage.removeItem(SHADERS_READY_KEY)
-  } catch {
-    // (As above.)
-  }
-}
 
 /** A closed test asks for its password before the first start of the game. Everything else, and the way back to another version, stays open. */
 async function mayPlayTest(): Promise<boolean> {
@@ -6449,13 +6361,6 @@ async function launchProcess(kind: ProcessKind, benchmark = false, flicker = fal
   if (isBusyProcess() || runtimeBusy) return
   if (kind === 'play' && !ready) return
   if (kind === 'play' && !await mayPlayTest()) return
-  if (kind === 'play' && !benchmark && !flicker && warnAboutShaders(config.launch.engine, boot?.appVersion ?? '', shadersReadyFor())) {
-    setNotice('The shaders may not be prepared for this version yet. If you play now, the start will be very slow and can look frozen. Prepare Shaders is much faster.', false, [
-      { label: 'Prepare Shaders', action: 'prepare-shaders', primary: true },
-      { label: 'Play anyway', action: 'play-unprepared' },
-    ])
-    return
-  }
   if (kind === 'play' && !await mayPlayWithoutMaxRt()) return
   starting = true
   resetLiveMetrics(kind)
@@ -6528,7 +6433,6 @@ async function clearShaders(): Promise<void> {
   try {
     await configQueue
     const { removedFiles, freedBytes, failedFiles } = await invoke<ClearedShaders>('clear_shader_cache', { config })
-    if (removedFiles) setShadersReady(false)
     const files = removedFiles.toLocaleString()
     if (failedFiles) {
       setNotice(`Shader cache partly cleared. Files removed: ${files}. Space freed: ${formatBytes(freedBytes)}. Files still in use: ${failedFiles.toLocaleString()}.`, true)
@@ -6566,7 +6470,7 @@ function mayPrebuild(): boolean {
 }
 
 function prebuildDisabled(): boolean {
-  return config.launch.engine !== 'native' || clearShadersDisabled() || !config.paths.larpExe || !config.paths.gameDir
+  return clearShadersDisabled() || !config.paths.larpExe || !config.paths.gameDir
 }
 
 /** Looks at the cache and its drive now. Goes on without an answer after a while. */
@@ -6833,10 +6737,6 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
   if (key === 'xemfgStandalone' && value === true && !config.launch.useMfgUnlocker) {
     config.launch.useMfgUnlocker = true
   }
-  // (Classic has no 5× and 6×. What ANR had is kept for the way back.)
-  if (key === 'engine' && value !== 'native' && settingValue('frame_generator') !== 'anr' && timesOf(settingValue('frame_generation')) > 4) {
-    saveTitleSetting('frame_generation', '4x')
-  }
   // The switch counts again, and not the mode the game kept from the last time.
   if (key === 'perfOverlay' && config.paths.dataDir) {
     delete values.overlay_mode
@@ -6852,9 +6752,7 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
       ? 'Resolution'
       : key === 'display'
         ? 'Display / Monitor'
-        : key === 'engine'
-          ? 'Native PC renderer'
-          : field?.label ?? key
+        : field?.label ?? key
   const choiceLabel = field?.choices?.find(([v]) => v === value)?.[1]
   const on = field?.words ? value === field.words[1] : value
   const valStr =
@@ -6877,7 +6775,6 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
   settleFrameCounts()
   refreshSettingsViewPreservingFocus()
   updateHeroFastStream()
-  if (key === 'engine') void refreshMfgStatus()
   if (key === 'allowDevUpdates') recheckUpdates()
   if (key.startsWith('troph') && tab === 'Trophies') trophiesPage.changed(key)
   if (key === 'resolution' || key === 'console') scheduleSetupRefresh()
@@ -7473,7 +7370,7 @@ function renderSetupRow(check: SetupCheck): string {
 /** What the native version made from the game's files, how large it is, and a way to delete it. */
 function renderNative(): string {
   const n = nativeState
-  if (!n || (config.launch.engine !== 'native' && n.missing.length && !n.madeBytes && !n.pipelineBytes)) return ''
+  if (!n) return ''
   const status = n.running ? 'Game running' : n.made && !n.missing.length ? 'Ready' : 'Not made yet'
   const dot = n.running || (n.made && !n.missing.length) ? 'ok' : 'hollow'
   const nothing = !n.madeBytes && !n.pipelineBytes
@@ -7951,13 +7848,6 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'open-version-rollback':
       openVersionRollback()
       break
-    case 'prepare-shaders':
-      await launchProcess('shaders')
-      break
-    case 'play-unprepared':
-      setShadersReady(true)
-      await launchProcess('play')
-      break
     case 'clear-shaders-ask':
       askClearShaders()
       break
@@ -8228,6 +8118,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       updateFlickerTest()
       break
     }
+    case 'get-legacy':
+      await invoke<void>('open_link', { name: 'legacy' })
+      break
     case 'open-logs':
       await invoke<void>('open_logs')
       break
@@ -8406,9 +8299,12 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         trophiesPage.reset()
         await Promise.all([refreshSettings(), refreshBindings(), refreshReady()])
         updateChrome()
-        setNotice(
-          `Imported from previous TEQUILA (${report.filesCopied} file${report.filesCopied === 1 ? '' : 's'}). Backup saved in ${report.backupPath}.`,
-        )
+        const imported = `Imported from previous TEQUILA (${report.filesCopied} file${report.filesCopied === 1 ? '' : 's'}). Backup saved in ${report.backupPath}.`
+        if (config.launch.leftClassic) {
+          config.launch.leftClassic = false
+          await saveConfig()
+          setNotice(imported + ' ' + t(CLASSIC_MIGRATION), false, [getLegacy])
+        } else setNotice(imported)
       } catch (error) {
         tequilaError = String(error)
         setNotice(error, true)
@@ -9584,9 +9480,8 @@ async function main(): Promise<void> {
   await Promise.all([
     listen<ProcessStatus>('process-status', ({ payload }) => {
       const wasActive = !!process?.active
-      const wasStarting = wasActive && process?.message === NATIVE_STARTING
+      const wasPlaying = process?.gameRunning
       process = payload
-      if (config.launch.engine !== 'native' && shadersPrepared(process)) setShadersReady(true)
       if (process.kind === 'play') {
         outsideGame = false
         if (!process.active && wasActive) void modsPage.refresh()
@@ -9595,16 +9490,7 @@ async function main(): Promise<void> {
       syncGameRunning()
       if (process.active && !wasActive) resetLiveMetrics(process.kind)
       // (A first native start makes its files for a long time before there is a game.)
-      else if (process.active && wasStarting && process.message !== NATIVE_STARTING) telemetry.startedAt = Date.now()
-      if (process.active && process.message.startsWith(NATIVE_FELL_BACK)) {
-        const actions = [{ label: 'Open Logs Folder', action: 'open-logs' }]
-        const rebar = rebarNotice(process.message)
-        if (rebar) {
-          window.clearTimeout(noticeTimer)
-          notice = { ...rebar, error: true, actions }
-          renderNotice()
-        } else setNotice(process.message, true, actions)
-      }
+      if (process.gameRunning && !wasPlaying) telemetry.startedAt = Date.now()
       if (!process.active) {
         stopping = false
         nativeProgress = null
@@ -9613,8 +9499,7 @@ async function main(): Promise<void> {
         syncGameRunning()
         updateNativePrepDrawer()
         if (process.failed && process.message) {
-          const refined = refineFailureNotice(process.message)
-          setNotice(refined.text, true, refined.actions)
+          showLaunchFailure(process.message)
         } else {
           setNotice(process.message, process.failed)
         }
@@ -9709,6 +9594,10 @@ async function main(): Promise<void> {
     setNotice(t('TEQUILA v{0} did not start, so v{1} is back with its settings.', boot.failedVersion, boot.appVersion), true)
   }
 
+  if (!notice && boot.leftClassic) {
+    setNotice(CLASSIC_MIGRATION, false, [getLegacy])
+  }
+
   void refreshReady()
   void refreshSettings()
   void refreshBindings()
@@ -9743,7 +9632,7 @@ async function main(): Promise<void> {
 // The live game files are authoritative for the active profile. Capture them
 // before leaving it, including changes made by F10 during the last session.
 // (Not in it: the session journal and the Fast-Stream Cache, which are about this PC.)
-const gameLaunchKeys = ["dsTriggerStyle","dsRoadFeel","triggerFullLeft","triggerFullRight","dsKnocks","dsCarFeel","scriptFixes","preinputPacing","amdAgs","fgWithOptiscaler","optiscalerF5","optiscalerFgInput","optiscalerFgOutput","engine","console","resolution","display","skipIntro","fastStartup","streamBudget","cardBudget","keptMipsMb","texturePolicy","quadPrewarm","rainBarriers","amdFoliageFix","fineHair","rdna2ShadowFix","memoryGovernor","fsrFgMotion","waterSparkles","ultimateEdition","viceCityPack","dlssPreset","rrPreset","dlssInt8","rrWater","dlssInt8FgEngine","rt","rrForce","smoothTurns","fgFillGaps","mipBias","subrenderWorkers","cpuProfile","lazyPipelines","perfOverlay","hidePipelineBanner","trophies","trophySize","trophyPlace","trophyVolume","keyboardMouse","padMenu","padMenuChord","ultrawide","allowTearing","vsync","asyncCompute","weatherFix","steadyLight","debugVars","rtFarObjects","consoleDetail","sharpShadows","dsTriggers","dsTriggerStrength","dsLightbar","xboxLed","xboxTriggers","dsHaptics","dsSpeaker","dsPhoneCalls","dsPs5Feel","dsHapticsGainDb","dsSpeakerGainDb","dsHapticsLog","dstorageCacheGb","useMfgUnlocker","xemfgStandalone","fgBeforeXemfg","optiscalerXefg","optiscalerXefgMultiplier","fgCamera","frameCap","fogFilter"] as const
+const gameLaunchKeys = ["dsTriggerStyle","dsRoadFeel","triggerFullLeft","triggerFullRight","dsKnocks","dsCarFeel","scriptFixes","preinputPacing","amdAgs","fgWithOptiscaler","optiscalerF5","optiscalerFgInput","optiscalerFgOutput","console","resolution","display","skipIntro","fastStartup","streamBudget","cardBudget","keptMipsMb","amdFoliageFix","fineHair","rdna2ShadowFix","memoryGovernor","fsrFgMotion","waterSparkles","ultimateEdition","viceCityPack","dlssPreset","rrPreset","dlssInt8","rrWater","dlssInt8FgEngine","rt","rrForce","smoothTurns","fgFillGaps","mipBias","subrenderWorkers","cpuProfile","perfOverlay","hidePipelineBanner","trophies","trophySize","trophyPlace","trophyVolume","keyboardMouse","padMenu","padMenuChord","ultrawide","allowTearing","vsync","asyncCompute","weatherFix","steadyLight","debugVars","rtFarObjects","consoleDetail","sharpShadows","dsTriggers","dsTriggerStrength","dsLightbar","xboxLed","xboxTriggers","dsHaptics","dsSpeaker","dsPhoneCalls","dsPs5Feel","dsHapticsGainDb","dsSpeakerGainDb","dsHapticsLog","dstorageCacheGb","useMfgUnlocker","xemfgStandalone","fgBeforeXemfg","optiscalerXefg","optiscalerXefgMultiplier","fgCamera","frameCap","fogFilter"] as const
 const bindingKeys = ['sensitivity','nativeAim','aimSensitivity','invertY','menuMouse','prompts','keyboardDriving','vehicleAutoCenter','nativeActions','wheelWeaponSwitch','sprintMode','keys'] as const
 type GameProfile = { name:string; launch:Partial<LaunchOptions>; game:Values; keys:Partial<Bindings> }
 type ProfileLibrary = { selected:number; items:GameProfile[] }
@@ -9757,9 +9646,8 @@ function activeName(){return library().items[library().selected].name}
 function profileTrigger(play=false) {
   return '<button class="profile-button" data-glass="profiles" aria-haspopup="dialog" title="Manage settings profiles">'+(play?I('cube'):'<span>Profile</span>')+'<strong>'+esc(activeName())+'</strong>'+I('down')+'</button>'
 }
-function rendererName(){return config.launch.engine==='native'?'Native':'Classic'}
 function deviceCard(){
-  return '<div class="device-id">'+I('gpu')+'<div><strong>'+esc(compactGpuName(hardware?.gpu)||'Graphics adapter')+'</strong><small>'+captionHtml([rendererName()+' renderer',hardware?.vramBytes?Math.round(hardware.vramBytes/2**30)+' GB':'']).replaceAll('  ',' ')+'</small></div></div>'
+  return '<div class="device-id">'+I('gpu')+'<div><strong>'+esc(compactGpuName(hardware?.gpu)||'Graphics adapter')+'</strong><small>'+captionHtml(['Native renderer',hardware?.vramBytes?Math.round(hardware.vramBytes/2**30)+' GB':'']).replaceAll('  ',' ')+'</small></div></div>'
 }
 function refreshOverview(){
   const target=el('play-setup-state')
@@ -9767,7 +9655,7 @@ function refreshOverview(){
   const n=setupChecks.filter(c=>['bad','warn'].includes(c.status)).length
   target.textContent=setupChecks.length?(n?n+' recommendation'+(n===1?'':'s'):'All checks passed'):'View checks'
   const shader=el('play-shader-state')
-  if(shader)shader.textContent=process?.active&&process.kind==='shaders'?'Preparing shaders':config.launch.engine==='native'&&nativeState?.pipelineBytes?formatBytes(nativeState.pipelineBytes)+' of pipelines':'View log'
+  if(shader)shader.textContent=process?.active&&process.kind==='shaders'?'Preparing shaders':nativeState?.pipelineBytes?formatBytes(nativeState.pipelineBytes)+' of pipelines':'View log'
 }
 function pickGame<T extends object>(obj:T,keys:readonly (keyof T)[]) {
   return Object.fromEntries(keys.filter(k=>Object.hasOwn(obj,k)).map(k=>[k,obj[k]])) as Partial<T>
@@ -9808,7 +9696,7 @@ async function openProfiles() {
     const buttons='<button type="button" class="btn sm" data-op="copy">Duplicate</button><button type="button" class="btn sm" data-op="share">Share</button><button type="button" class="btn sm" data-op="import">Import</button>'
     function show(message=''){
       box.innerHTML='<header><h2>Game profiles</h2><button class="btn sm" data-op="new">+ New profile</button></header><p>Graphics, AMD fixes, controls, sound and debug variables follow the profile.</p><div class="game-list">'+
-        lib.items.map((p,i)=>'<div class="profile-row"><button type="button" data-edit-name="'+i+'" aria-label="Edit profile name, '+esc(p.name)+'">'+esc(p.name)+'</button><button type="button" data-profile-id="'+i+'" aria-label="Select profile '+esc(p.name)+'" aria-pressed="'+(i===lib.selected)+'"><span>'+esc([p.launch.engine,p.launch.resolution,p.game.upscaler].filter(x=>x&&x!=='default').join(' · '))+'</span></button></div>').join('')+
+        lib.items.map((p,i)=>'<div class="profile-row"><button type="button" data-edit-name="'+i+'" aria-label="Edit profile name, '+esc(p.name)+'">'+esc(p.name)+'</button><button type="button" data-profile-id="'+i+'" aria-label="Select profile '+esc(p.name)+'" aria-pressed="'+(i===lib.selected)+'"><span>'+esc([p.launch.resolution,p.game.upscaler].filter(x=>x&&x!=='default').join(' · '))+'</span></button></div>').join('')+
         '</div><footer>'+buttons+(lib.items.length>1?'<button class="btn sm" data-op="delete">Delete</button>':'')+'<button class="btn primary sm" data-op="done">Done</button></footer><p role="status" aria-live="polite"></p>'
       status(message)
       box.querySelector('[aria-pressed=true]')?.parentElement?.scrollIntoView({block:'nearest'})
@@ -9984,12 +9872,10 @@ async function openProfiles() {
     show()
   }catch(error){box.close();setNotice(plainError(error),true)}
 }
-const favorites=new Set<string>(JSON.parse(localStorage.getItem('glass.quick')||'["engine","resolution","console","upscaler","frame_generation","frame_rate"]'))
+const favorites = new Set<string>(JSON.parse(localStorage.getItem('glass.quick') || '["resolution","console","upscaler","frame_generation","frame_rate"]'))
+// Old favorites can include rows that no longer exist. They must not count towards the pin limit.
+for (const key of ['engine', 'texturePolicy', 'quadPrewarm', 'rainBarriers', 'lazyPipelines', 'prepareMode', 'shaderReplace', 'rr_mode']) favorites.delete(key)
 function quickField(k:string){
-  if(k==='engine'&&tab==='Play'){
-    const opts=renderSegmentedHtml('option','engine',config.launch.engine,[{label:'Classic',value:'classic'},{label:'Native',value:'native'}],getFieldDimState(k).disabled)
-    return '<div class="setting-row" data-row-key="engine"><div class="setting-info"><div class="setting-label-row"><span class="setting-label">Experimental: Native PC renderer</span></div></div><div class="setting-control-cell">'+opts+'</div></div>'
-  }
   if(k==='frame_generation'&&tab==='Play'){
     // (In the settings the mode above it says what the multiplier is for, and has the Off.)
     const now=settingValue(k)
@@ -10008,7 +9894,7 @@ function groupRows(name:string,keys:string[]){
 function canPin(key:string){
   if(['showPlaytime','allowDevUpdates','mfgUnlocker'].includes(key))return false
   return definitions.has(key)||launchFields.some(f=>f.key===key)||
-    ['aspectRatio','fgMaker','shaderReplace','fastStreamDir','fastStreamCache','display','renderScale','padMenuChord'].includes(key)
+    ['aspectRatio','fgMaker','fastStreamDir','fastStreamCache','display','renderScale','padMenuChord'].includes(key)
 }
 function addStars(host:HTMLElement){
   for(const row of host.querySelectorAll<HTMLElement>('[data-row-key]')){
@@ -10537,7 +10423,6 @@ function livePanelHtml(): string {
           <span class="live-stat-label">Total played</span>
           <span class="live-stat-val" id="telemetry-total-playtime" data-no-i18n>—</span>
         </div>
-        <div class="live-runtime" id="telemetry-runtime" hidden></div>
       </section>`
 }
 
@@ -10672,7 +10557,6 @@ function classicQuickGraphics(): string {
   const fg = settingValue('frame_generation')
   const fgOff = fg === 'default' || fg === 'off'
   const gen = settingValue('frame_generator')
-  const native = config.launch.engine === 'native'
   const mfg = fg === '3x' || fg === '4x' ? nativeMfg() : undefined
 
   const experimental = (key: string): string => rowHasAnr(key) ? ' <span class="exp-badge">Experimental</span>' : ''
@@ -10688,20 +10572,6 @@ function classicQuickGraphics(): string {
 
   return `
     <div class="quick-grid">
-      <div class="quick-item native-switch" data-engine="${native ? 'native' : 'classic'}">
-        <div class="quick-copy">
-          <label class="quick-label" for="quick-engine">Experimental: Native PC renderer</label>
-          <small class="quick-hint">A Windows program made from your own copy of the game. Its first start can take half an hour or more.</small>
-        </div>
-        <div class="quick-pair">
-          <label class="switch">
-            <input id="quick-engine" type="checkbox" data-option="engine"${native ? ' checked' : ''}>
-            <span class="switch-track"></span>
-          </label>
-          <small class="quick-hint engine-state">${native ? 'Native' : 'Classic'}</small>
-        </div>
-      </div>
-      ${row(
         'Console profile',
         'Which Xbox the game runs as. Series S asks less of the GPU. PS5 Pro applies a tuned 60 FPS RTX preset. With 12 GB of VRAM or more it turns on Max Ray Tracing.',
         renderSegmentedHtml('option', 'console', activeConsolePreset(), [
@@ -10719,7 +10589,7 @@ function classicQuickGraphics(): string {
       )}
       ${row(
         'Frame generation',
-        !fgOff && gen === 'anr' && native
+        !fgOff && gen === 'anr'
           ? 'ANR generates the extra frames, 2× to 6×.'
           : !fgOff && gen === 'xess' && !isIntelGpu()
           ? 'Intel XeSS runs at 2× on NVIDIA/AMD (3×/4× require Intel Arc).'

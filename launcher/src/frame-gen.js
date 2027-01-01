@@ -98,8 +98,7 @@ export function fgMakers(mode, nvidia, input) {
 /** What makes the frames with the choices made now, wanted in this mode or not (`fgConflict`). */
 export function fgMaker({ launch, frameGeneration, generator, nvidia, input }) {
   const mode = fgMode(launch)
-  // (Classic has no ANR: it does as with Auto.)
-  const own = isOff(frameGeneration) ? 'off' : ['dlss', 'fsr', 'xess', ...(launch.engine === 'classic' ? [] : ['anr'])].includes(generator) ? generator : 'auto'
+  const own = isOff(frameGeneration) ? 'off' : ['dlss', 'fsr', 'xess', 'anr'].includes(generator) ? generator : 'auto'
   if (own !== 'off' && isOther(generator) && mode !== 'normal') return generator
   // On a GeForce card both take the place of DLSS's pictures, so the game has to make some. Elsewhere it must not.
   if (mode === 'optiscaler') return takesGameFrames({ nvidia, input }) && own === 'off' ? 'off' : 'optiscaler'
@@ -149,7 +148,7 @@ export function mostFrames(maker, { nvidia, intel, dlss }) {
 }
 
 /**
- * On a GeForce card OptiScaler puts its count into what either engine asks of Streamline. Without Streamline's files
+ * On a GeForce card OptiScaler puts its count into what the game asks of Streamline. Without Streamline's files
  * DLSS is asked directly, for no more than the game's own setting has. FSR makes one frame for a drawn one, and DLSS
  * too on an RTX 40. Intel's library by itself has 2x on a GeForce, and more with OptiScaler-F5 (`f5`): `Pair::most`.
  */

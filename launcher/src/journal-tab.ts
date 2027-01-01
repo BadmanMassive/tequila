@@ -9,7 +9,6 @@ import './journal-words'
 interface Host {
   launch(): LaunchOptions
   save(label: string): void
-  native(): boolean
   dataDir(): string
   size(bytes: number): string
 }
@@ -79,25 +78,24 @@ export function createJournalTab(host: Host) {
 
   function rows(): string {
     const { level, every, without, before, frames, take } = host.launch().journal
-    const native = host.native()
-    const off = !native || level === 0
-    const chosen = native ? (LEVELS.find(l => l[0] === level)?.[2] ?? []) : ['Only with the native engine.']
+    const off = level === 0
+    const chosen = LEVELS.find(l => l[0] === level)?.[2] ?? []
     // (Each text by itself, or it is not found in the other languages.)
     return [
       row(
         'level',
         'Level',
         ['Writes down what the game does while you play, with a summary in plain words. It counts from the next start.', ...chosen, ...(off ? [] : ['While you play, Insert marks a moment and takes a picture, so that it is easy to find afterwards.'])],
-        `<div class="segmented" role="group" aria-label="Level">${LEVELS.map(([n, label]) => button('seg-btn', 'level', n, n === level, label, !native)).join('')}</div>`,
-        !native,
+        `<div class="segmented" role="group" aria-label="Level">${LEVELS.map(([n, label]) => button('seg-btn', 'level', n, n === level, label, false)).join('')}</div>`,
+        false,
       ),
-      native && level >= 4 ? row(
+      level >= 4 ? row(
         'before',
         'Before the press',
         ['Keeps the last seconds of every draw in RAM and saves them with a press of Insert. 10 seconds take roughly 90 to 180 MB of RAM.'],
         `<div class="segmented" role="group" aria-label="Before the press">${BEFORE.map(n => button('seg-btn', 'before', n, n === before, n ? `${n} seconds` : 'Off')).join('')}</div>`,
       ) : '',
-      native && level === 5 ? row(
+      level === 5 ? row(
         'frames',
         'Frames per press',
         ['Each frame is a list of about 7 MB. Pictures are saved for two of them only.'],

@@ -151,17 +151,15 @@ pub fn resolve(id: &str, cpu: &CpuInfo) -> Option<Values> {
     }
 }
 
-/// Adjusts a resolved CPU profile for the selected engine and GPU vendor.
+/// Adjusts a resolved CPU profile for the GPU vendor.
 ///
-/// In Classic, >5 workers exceed the title's 12 context slots (`1 + 2n > 12`),
-/// so the 8-worker `x3d` and `hybrid` profiles keep async compute off.
-/// In Native on discrete non-AMD GPUs, `engine/beside.rs` dynamically lends the
+/// On discrete non-AMD GPUs, `engine/beside.rs` dynamically lends the
 /// remaining async compute contexts alongside 8 recording workers (and enables
 /// 4-way lighting split), so keeping async compute enabled improves both CPU-bound
 /// and 4K GPU-bound frame times. AMD GPUs stay off until RDNA async-compute water
 /// flicker is fully resolved.
-pub fn for_engine(values: Values, native: bool, amd_gpu: bool) -> Values {
-    if native && !amd_gpu && values.workers > 5 {
+pub fn for_card(values: Values, amd_gpu: bool) -> Values {
+    if !amd_gpu && values.workers > 5 {
         Values { workers: values.workers, async_compute: true }
     } else {
         values
@@ -352,10 +350,9 @@ mod tests {
     #[test]
     fn native_non_amd_keeps_async_compute_on_for_8_worker_profiles() {
         let eight_off = Values { workers: 8, async_compute: false };
-        assert_eq!(for_engine(eight_off, true, false), Values { workers: 8, async_compute: true });
-        assert_eq!(for_engine(eight_off, false, false), eight_off);
-        assert_eq!(for_engine(eight_off, true, true), eight_off);
-        assert_eq!(for_engine(SAFE.values(), true, false), SAFE.values());
+        assert_eq!(for_card(eight_off, false), Values { workers: 8, async_compute: true });
+        assert_eq!(for_card(eight_off, true), eight_off);
+        assert_eq!(for_card(SAFE.values(), false), SAFE.values());
     }
 
     #[test]
