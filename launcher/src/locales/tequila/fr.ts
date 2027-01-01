@@ -1048,6 +1048,7 @@ export default {
   "New": "Nouveau",
   "New conflicts": "Nouveaux conflits",
   "Newer versions could not be looked up. These are the notes this launcher has already.": "Impossible de rechercher des versions plus récentes. Voici les notes dont le launcher dispose déjà.",
+  "Newer versions could not be looked up. These are the versions this launcher knows.": "Impossible de rechercher des versions plus récentes. Voici les versions que le launcher connaît.",
   "Newest": "Les plus récents",
   "Night Local Lights": "Éclairages locaux nocturnes",
   "Night flythrough: reflections, local lights and streaming.": "Survol nocturne : reflets, lumières locales et streaming.",

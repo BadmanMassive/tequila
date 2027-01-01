@@ -1048,6 +1048,7 @@ export default {
   "New": "新規",
   "New conflicts": "新しい競合",
   "Newer versions could not be looked up. These are the notes this launcher has already.": "新しいバージョンを確認できませんでした。表示しているのは、ランチャーがすでに持っているリリースノートです。",
+  "Newer versions could not be looked up. These are the versions this launcher knows.": "新しいバージョンを確認できませんでした。表示しているのは、ランチャーが把握しているバージョンです。",
   "Newest": "新着",
   "Night Local Lights": "夜のローカルライト",
   "Night flythrough: reflections, local lights and streaming.": "夜間フライスルー：反射、ローカルライト、ストリーミング。",

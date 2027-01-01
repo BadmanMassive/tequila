@@ -122,6 +122,7 @@ import type {
   ProcessStatus,
   PromptStyle,
   ReleaseEntry,
+  ReleaseList,
   RuntimeProgress,
   SaveSource,
   SetupCheck,
@@ -162,7 +163,7 @@ import './glass-type.css'
 import './glass.css'
 import './sidebar.css'
 import { createDebugTab } from './debug-tab'
-import { createVersionMenu, versionMenuHtml } from './version-menu'
+import { createVersionMenu, STALE_VERSIONS, versionMenuHtml } from './version-menu'
 
 type Config = Omit<BaseConfig, 'launch'> & { launch: LaunchOptions }
 type Bootstrap = Omit<BaseBootstrap, 'config' | 'defaultLaunch'> & { config: Config; defaultLaunch: LaunchOptions }
@@ -260,6 +261,13 @@ let updateDismissed = false
 let releasesList: ReleaseEntry[] | null = null
 let releasesLoading = false
 let releasesError = ''
+/** The list is the last known one, as GitHub did not answer. */
+let releasesStale = false
+/** The newer version of a list for which the updates were looked up once more. */
+let recheckedFor = ''
+let recheckedAt = 0
+/** So often the launcher sees whether there is something new, and a check that failed is made again at most. */
+const RENEW_MS = 5 * 60 * 1000
 let selectedReleaseTag = ''
 const versionMenu = createVersionMenu({
   installed: () => boot?.appVersion || packageVersion,
@@ -268,6 +276,7 @@ const versionMenu = createVersionMenu({
   locked: () => updateInstalling,
   pick: entry => void switchRelease(entry, true),
   showAll: () => void showAllVersions(),
+  listed: list => onReleasesListed(list),
 })
 let autoPlayTriggered = false
 let customResOpen = false
@@ -1007,12 +1016,34 @@ function syncGameRunning(): void {
   const running = gameRuns()
   document.documentElement.dataset.gameRunning = String(running && !nativeProgress)
   keepTimer('idle', !running, idleTick, 2500)
+  keepTimer('releases', !running, renewReleases, RENEW_MS)
   keepTimer('outside-game', outsideGame, () => void lookForGame(), 5000)
   keepTimer('shader-clock', !!process?.active && process.kind === 'shaders', updateShaderDrawer, 1000)
   if (running) return
   const waiting = [...postponed.values()]
   postponed.clear()
   for (const work of waiting) work()
+}
+
+/**
+ * A release that comes out while the launcher is open shows up by itself. This may be called often: the list is kept
+ * by src-tauri/src/notes_cache.rs, which knows when GitHub is to be asked again.
+ */
+function renewReleases(): void {
+  if (document.hidden || gameRuns() || !boot) return
+  void versionMenu.look()
+}
+
+function onReleasesListed(list: ReleaseList): void {
+  if (releasesList && !releasesLoading) void loadReleases(false, true)
+  if (!list.complete || updateChecking || updateInstalling || !config) return
+  // The list tells of a newer version that the last check did not: the banner is for the check to show.
+  const newer = list.releases.find(r => r.isNewer && (!r.candidate || config.launch.allowDevUpdates))
+  if (!newer || newer.version === updateInfo?.latestVersion) return
+  if (newer.version === recheckedFor && (updateInfo || Date.now() - recheckedAt < RENEW_MS)) return
+  recheckedFor = newer.version
+  recheckedAt = Date.now()
+  void checkForUpdates(false)
 }
 
 let idleTicks = 0
@@ -4488,6 +4519,7 @@ function renderVersionRollbackSection(): string {
               </div>
               <p class="setting-desc">Switch to an earlier or newer verified release from GitHub. Downloads are verified with SHA-256 and keep your saves, settings, and mods intact.</p>
               ${releasesError ? `<p class="pad-chord-warning" role="alert">${esc(releasesError)}</p>` : ''}
+              ${releasesStale && !releasesError ? `<p class="pad-chord-warning" role="status">${esc(t(STALE_VERSIONS))}</p>` : ''}
             </div>
             <div class="setting-control-cell wide">
               ${bodyControls}
@@ -4644,7 +4676,7 @@ function drawSettingsTabContent(): void {
   if (settingsTab === 'keybinds' && controllerStatus === undefined) void refreshControllerStatus()
   if (settingsTab === 'sound') void refreshAudioOutputs()
   if (settingsTab === 'advanced') void measureFastStream()
-  if (settingsTab === 'game' && !releasesList && !releasesLoading && !releasesAutoLoaded && navigator.onLine !== false) {
+  if (settingsTab === 'game' && !releasesList && !releasesLoading && !releasesAutoLoaded) {
     releasesAutoLoaded = true
     void runAction('load-releases')
   }
@@ -8517,24 +8549,8 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     }
     case 'load-releases': {
-      if (releasesLoading) break
-      releasesLoading = true
-      releasesError = ''
-      if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
-      try {
-        await configQueue
-        const list = await invoke<ReleaseEntry[]>('list_releases')
-        releasesList = list
-        if (!selectedReleaseTag || !list.some(r => r.tag === selectedReleaseTag)) {
-          selectedReleaseTag = list.find(r => !r.isCurrent)?.tag ?? list[0]?.tag ?? ''
-        }
-      } catch (error) {
-        releasesError = String(error)
-        setNotice(error, true)
-      } finally {
-        releasesLoading = false
-        if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
-      }
+      // (With a list there, the button is "Refresh".)
+      await loadReleases(releasesList !== null, false)
       break
     }
     case 'switch-release': {
@@ -8542,6 +8558,37 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       if (entry) await switchRelease(entry, false)
       break
     }
+  }
+}
+
+/** `again`: the player asks for a new list. `quiet`: the page only changes if the list has. */
+async function loadReleases(again: boolean, quiet: boolean): Promise<void> {
+  if (releasesLoading) return
+  const draw = () => {
+    if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
+  }
+  const before = JSON.stringify([releasesList, releasesStale])
+  releasesLoading = !quiet
+  if (!quiet) {
+    releasesError = ''
+    draw()
+  }
+  try {
+    await configQueue
+    const { releases, complete } = await invoke<ReleaseList>('list_releases', { again })
+    releasesList = releases
+    releasesStale = !complete
+    releasesError = ''
+    if (!selectedReleaseTag || !releases.some(r => r.tag === selectedReleaseTag)) {
+      selectedReleaseTag = releases.find(r => !r.isCurrent)?.tag ?? releases[0]?.tag ?? ''
+    }
+  } catch (error) {
+    if (quiet) return
+    releasesError = String(error)
+    setNotice(error, true)
+  } finally {
+    if (!quiet) releasesLoading = false
+    if (!quiet || JSON.stringify([releasesList, releasesStale]) !== before) draw()
   }
 }
 
@@ -8692,8 +8739,6 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     const info = await invoke<UpdateInfo>('check_update')
     if (updateOutdated) return
     updateInfo = info
-    // An update tells of a release candidate only with "Allow dev updates" on. Without it the version menu does.
-    if (!config.launch.allowDevUpdates) void versionMenu.look()
     if (info.updateAvailable) {
       // Who went back to this version is not asked at each start. The version at the bottom left still tells of it.
       updateDismissed = !manual && boot.chosenVersion
@@ -8707,6 +8752,8 @@ async function checkForUpdates(manual: boolean): Promise<void> {
   } finally {
     updateChecking = false
     drawUpdateUi()
+    // (Also for the mark: without "Allow dev updates" only the version menu tells of a release candidate.)
+    void versionMenu.look()
     if (updateOutdated) {
       updateOutdated = false
       void checkForUpdates(manual)
@@ -9239,6 +9286,7 @@ function wireEvents(): void {
     void refreshMfgStatus()
     void refreshDevModeTip()
     void lookForGame()
+    renewReleases()
     if (el('discord-rpc-status-line')) void refreshDiscordStatus()
   })
   window.addEventListener('blur', () => {

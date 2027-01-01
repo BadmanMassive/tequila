@@ -1048,6 +1048,7 @@ export default {
   "New": "Новое",
   "New conflicts": "Новые конфликты",
   "Newer versions could not be looked up. These are the notes this launcher has already.": "Не удалось проверить наличие новых версий. Показаны описания, которые уже есть в лаунчере.",
+  "Newer versions could not be looked up. These are the versions this launcher knows.": "Не удалось проверить наличие новых версий. Показаны версии, известные лаунчеру.",
   "Newest": "Новые",
   "Night Local Lights": "Ночной локальный свет",
   "Night flythrough: reflections, local lights and streaming.": "Ночной пролёт: отражения, локальный свет и стриминг.",

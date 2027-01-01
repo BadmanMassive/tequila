@@ -1048,6 +1048,7 @@ export default {
   "New": "새 항목",
   "New conflicts": "새 충돌",
   "Newer versions could not be looked up. These are the notes this launcher has already.": "새 버전을 확인할 수 없습니다. 런처에 이미 있는 릴리스 노트를 표시합니다.",
+  "Newer versions could not be looked up. These are the versions this launcher knows.": "새 버전을 확인할 수 없습니다. 런처가 알고 있는 버전을 표시합니다.",
   "Newest": "최신",
   "Night Local Lights": "야간 국소 조명",
   "Night flythrough: reflections, local lights and streaming.": "야간 비행: 반사, 국소 조명 및 스트리밍.",

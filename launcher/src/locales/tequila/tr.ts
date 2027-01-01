@@ -1048,6 +1048,7 @@ export default {
   "New": "Yeni",
   "New conflicts": "Yeni çakışmalar",
   "Newer versions could not be looked up. These are the notes this launcher has already.": "Daha yeni sürümler aranamadı. Bunlar başlatıcıda zaten bulunan notlar.",
+  "Newer versions could not be looked up. These are the versions this launcher knows.": "Daha yeni sürümler aranamadı. Bunlar başlatıcının bildiği sürümler.",
   "Newest": "En yeni",
   "Night Local Lights": "Gece Yerel Işıkları",
   "Night flythrough: reflections, local lights and streaming.": "Gece uçuşu: yansımalar, yerel ışıklar ve akış.",

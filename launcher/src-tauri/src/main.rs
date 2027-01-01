@@ -758,12 +758,19 @@ async fn install_update(
 }
 
 #[tauri::command]
-async fn list_releases(state: State<'_, Launcher>, for_menu: Option<bool>) -> Reply<Vec<updater::ReleaseEntry>> {
+async fn list_releases(
+    state: State<'_, Launcher>,
+    for_menu: Option<bool>,
+    again: Option<bool>,
+) -> Reply<updater::ReleaseList> {
     let state = state.inner().clone();
-    let for_menu = for_menu.unwrap_or(false);
-    async_runtime::spawn_blocking(move || reply(updater::list_releases(allow_dev_updates(&state), for_menu)))
-        .await
-        .map_err(|error| error.to_string())?
+    let look = updater::Look::new(true, again.unwrap_or(false));
+    async_runtime::spawn_blocking(move || {
+        let allow = allow_dev_updates(&state);
+        updater::list_releases(allow, for_menu.unwrap_or(false), look, || release_notes::known_releases(allow))
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -1048,6 +1048,7 @@ export default {
   "New": "新增",
   "New conflicts": "新衝突",
   "Newer versions could not be looked up. These are the notes this launcher has already.": "無法查詢更新的版本。這些是啟動器已有的更新日誌。",
+  "Newer versions could not be looked up. These are the versions this launcher knows.": "無法查詢更新的版本。這些是啟動器已知的版本。",
   "Newest": "最新",
   "Night Local Lights": "夜間局部光源",
   "Night flythrough: reflections, local lights and streaming.": "夜間飛行：反射、局部光源與串流載入。",

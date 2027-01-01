@@ -12,11 +12,13 @@ use tauri::{State, async_runtime};
 
 use crate::{
     Launcher, Reply, allow_dev_updates, marketplace, reply,
-    updater::{self, CURRENT_VERSION, Look, OFFICIAL_REPO, ReleaseFiles, SemVer, parse_semver},
+    updater::{self, CURRENT_VERSION, KnownRelease, Look, OFFICIAL_REPO, ReleaseFiles, SemVer, parse_semver},
     version_switch,
 };
 
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+/// Versions of the changelog that never had a release of their own.
+const NOT_PUBLISHED: [&str; 1] = ["1.0.1"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,7 +113,7 @@ fn sections(changelog: &str) -> Vec<(SemVer, ReleaseNote)> {
         let Some((version, date, title)) = heading(text) else { continue };
         // Full versions are on the official page, but for one that was skipped ([`merge`]). Candidates may be elsewhere:
         // GitHub's own list says where.
-        let url = match version.contains('-') {
+        let url = match version.contains('-') || NOT_PUBLISHED.contains(&version) {
             true => String::new(),
             false => format!("https://github.com/{OFFICIAL_REPO}/releases/tag/v{version}"),
         };
@@ -191,6 +193,17 @@ fn notes(look: Look, allow_dev_updates: bool, seen: Option<&str>) -> ReleaseNote
     ReleaseNotes { notes, complete }
 }
 
+/// The versions this launcher can change to as far as it knows them by itself. Asks nothing of the internet.
+pub(crate) fn known_releases(allow_dev_updates: bool) -> Vec<KnownRelease> {
+    let known = notes(Look::Kept, allow_dev_updates, None).notes.into_iter();
+    known
+        .filter_map(|note| {
+            let files = note.files.or_else(|| updater::release_files(&note.url, allow_dev_updates))?;
+            Some(KnownRelease { date: note.date, files })
+        })
+        .collect()
+}
+
 /// `online`: GitHub may be asked, if it was not lately. `again`: the player asks for it after it had failed.
 /// `seen`: the version whose notes the player last saw, None if there is none yet.
 #[tauri::command]
@@ -201,11 +214,7 @@ pub async fn release_notes(
     seen: Option<String>,
 ) -> Reply<ReleaseNotes> {
     let state = state.inner().clone();
-    let look = match (online, again) {
-        (false, _) => Look::Kept,
-        (true, false) => Look::Online,
-        (true, true) => Look::Again,
-    };
+    let look = Look::new(online, again);
     async_runtime::spawn_blocking(move || notes(look, allow_dev_updates(&state), seen.as_deref()))
         .await
         .map_err(|error| error.to_string())
@@ -233,6 +242,15 @@ pub fn open_release_link(address: String) -> Reply<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn this_launcher_knows_versions_to_change_to_by_itself() {
+        let known: Vec<String> = known_releases(false).into_iter().map(|known| known.files.tag().to_owned()).collect();
+        for tag in ["v1.0.0", "v0.8.2", "v0.7.0"] {
+            assert!(known.iter().any(|there| there == tag), "{tag}");
+        }
+        assert!(["v1.0.1", "v0.6.0"].iter().all(|tag| known.iter().all(|there| there != tag)));
+    }
+
     use super::*;
 
     fn release(tag: &str, body: &str) -> (SemVer, ReleaseNote) {
@@ -280,7 +298,8 @@ mod tests {
         assert!(notes.notes.iter().any(|n| n.is_current && n.is_new), "CHANGELOG.md has no section for {CURRENT_VERSION}");
         // Every version but this one can be changed to, down to the oldest that knows today's files.
         for note in notes.notes.iter().filter(|n| !n.candidate) {
-            assert_eq!(note.files.is_some(), !note.is_current && !note.is_too_old, "{}", note.version);
+            let published = !NOT_PUBLISHED.contains(&note.version.as_str());
+            assert_eq!(note.files.is_some(), published && !note.is_current && !note.is_too_old, "{}", note.version);
         }
         let oldest = notes.notes.iter().rfind(|n| n.files.is_some()).unwrap();
         assert_eq!(oldest.version, version_switch::OLDEST);

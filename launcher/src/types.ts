@@ -240,6 +240,13 @@ export interface ReleaseEntry {
   candidate: boolean
 }
 
+/** The versions to choose from (src-tauri/src/updater.rs, which keeps them and asks GitHub only now and then). */
+export interface ReleaseList {
+  releases: ReleaseEntry[]
+  /** False: GitHub did not answer. These are the last known ones. */
+  complete: boolean
+}
+
 export interface LaunchCommandPreview {
   executable: string
   args: string[]

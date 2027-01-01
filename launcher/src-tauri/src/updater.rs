@@ -128,13 +128,13 @@ fn null_as_empty<'de, D: serde::Deserializer<'de>>(value: D) -> std::result::Res
     Ok(Option::deserialize(value)?.unwrap_or_default())
 }
 
-#[derive(Deserialize)]
-struct GitHubRelease {
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct GitHubRelease {
     tag_name: String,
     #[serde(default, deserialize_with = "null_as_empty")]
     name: String,
     #[serde(default, deserialize_with = "null_as_empty")]
-    body: String,
+    pub(crate) body: String,
     #[serde(default)]
     html_url: String,
     #[serde(default, deserialize_with = "null_as_empty")]
@@ -174,7 +174,7 @@ fn experimental_updates_allowed() -> bool {
     std::env::var("TEQUILA_EXPERIMENTAL_UPDATES").is_ok_and(|v| v.trim() == "1")
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct GitHubAsset {
     name: String,
     browser_download_url: String,
@@ -646,6 +646,23 @@ fn fetch_github_releases(source: Source, timeout: Duration) -> Result<Vec<GitHub
     read_github_releases(source, response)
 }
 
+/// GitHub gives no more answers for now.
+#[derive(Debug)]
+struct Limited {
+    name: &'static str,
+    status: StatusCode,
+    /// When it does again, in seconds since 1970, or 0 where it did not say.
+    until: u64,
+}
+
+impl std::fmt::Display for Limited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} API rate limit reached (HTTP {}) — try again in a few minutes", self.name, self.status)
+    }
+}
+
+impl std::error::Error for Limited {}
+
 fn read_github_releases(source: Source, response: Response) -> Result<Vec<GitHubRelease>> {
     let status = response.status();
     if !status.is_success() {
@@ -655,10 +672,10 @@ fn read_github_releases(source: Source, response: Response) -> Result<Vec<GitHub
                 .get("x-ratelimit-remaining")
                 .is_some_and(|v| v == "0")
         {
-            bail!(
-                "{} API rate limit reached (HTTP {status}) — try again in a few minutes",
-                source.name
-            );
+            let number = |name: &str| response.headers().get(name)?.to_str().ok()?.trim().parse::<u64>().ok();
+            let wait = number("retry-after").map(|secs| crate::game_state::now_unix_secs().saturating_add(secs));
+            let until = wait.or_else(|| number("x-ratelimit-reset")).unwrap_or(0);
+            return Err(Limited { name: source.name, status, until }.into());
         }
         bail!("{} returned HTTP {status}", source.name);
     }
@@ -691,13 +708,15 @@ pub(crate) struct PublishedNotes {
     pub published_at: String,
 }
 
-/// The page has the notes that came with the launcher meanwhile: a GitHub that is this slow is as good as none.
+/// There is what is kept or came with the launcher instead: a GitHub that is this slow is as good as none.
 const NOTES_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// The update that is offered, with the text the check for updates got anyway.
 static OFFERED: Mutex<Option<PublishedNotes>> = Mutex::new(None);
 /// What each repository last gave.
 static NOTES: Mutex<NotesCache> = Mutex::new(NotesCache::new());
+/// Held while GitHub is asked: who comes meanwhile waits for that answer and does not ask for the same.
+static ASKING: Mutex<()> = Mutex::new(());
 
 /// Says once, at the start, where the notes are kept.
 pub fn open_notes_cache(file: PathBuf) {
@@ -713,15 +732,34 @@ pub(crate) fn offered_notes() -> Option<PublishedNotes> {
     lock(&OFFERED).clone()
 }
 
-/// How far the notes may be looked for.
+/// How far the releases may be looked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Look {
     /// In what is here already.
     Kept,
     /// Also on GitHub, if it was not asked lately.
     Online,
-    /// The same after it failed, without waiting.
+    /// The same because the player asks for it: after it failed, or if the answer is not from just now.
     Again,
+}
+
+impl Look {
+    /// `online`: GitHub may be asked. `again`: the player asks for it.
+    pub(crate) fn new(online: bool, again: bool) -> Self {
+        match (online, again) {
+            (false, _) => Self::Kept,
+            (true, false) => Self::Online,
+            (true, true) => Self::Again,
+        }
+    }
+}
+
+/// [`ask_due`] for real.
+fn ask_github(sources: &[Source], look: Look) {
+    if look != Look::Kept {
+        let _one = lock(&ASKING);
+        ask_due(sources, look, crate::game_state::now_unix_secs(), &NOTES, |s| fetch_github_releases(s, NOTES_TIMEOUT));
+    }
 }
 
 /// The texts of the recent releases, and whether nothing is missing of what was asked for. `dev_builds`: also of the
@@ -730,21 +768,32 @@ pub(crate) fn published_notes(dev_builds: bool, look: Look) -> (Vec<PublishedNot
     if REPO.is_empty() {
         return (Vec::new(), true);
     }
-    let fetch = |source| fetch_github_releases(source, NOTES_TIMEOUT);
-    let now = crate::game_state::now_unix_secs();
-    collect_notes(dev_builds && PINNED_REPO.is_none(), experimental_updates_allowed(), look, now, &NOTES, fetch)
+    let sources = sources(dev_builds);
+    ask_github(&sources, look);
+    let cache = lock(&NOTES);
+    (kept_notes(&sources, &cache, experimental_updates_allowed()), look == Look::Kept || !sources.iter().any(|s| cache.failed(s.repo)))
 }
 
-/// Asks the repositories at the same time, so that a slow one holds the page's answer up once and not twice.
-fn collect_notes(
-    dev_builds: bool,
-    experimental: bool,
+fn sources(dev_builds: bool) -> Vec<Source> {
+    [Some(MAIN), (dev_builds && PINNED_REPO.is_none()).then_some(DEV)].into_iter().flatten().collect()
+}
+
+fn kept_notes(sources: &[Source], cache: &NotesCache, experimental: bool) -> Vec<PublishedNotes> {
+    let kept = sources.iter().flat_map(|s| cache.releases(s.repo)).filter(|r| !r.draft && (experimental || !r.experimental()));
+    kept.cloned()
+        .map(|r| PublishedNotes { tag: r.tag_name, body: r.body, url: r.html_url, published_at: r.published_at })
+        .collect()
+}
+
+/// Asks those of `sources` that were not asked lately, at the same time, so that a slow one holds the answer up once
+/// and not twice.
+fn ask_due(
+    sources: &[Source],
     look: Look,
     now: u64,
     cache: &Mutex<NotesCache>,
     fetch: impl Fn(Source) -> Result<Vec<GitHubRelease>> + Sync,
-) -> (Vec<PublishedNotes>, bool) {
-    let sources: Vec<Source> = [Some(MAIN), dev_builds.then_some(DEV)].into_iter().flatten().collect();
+) {
     let due: Vec<Source> = {
         let cache = lock(cache);
         let asks = |s: &Source| look != Look::Kept && cache.is_due(s.repo, now, look == Look::Again);
@@ -757,34 +806,20 @@ fn collect_notes(
     });
     let mut cache = lock(cache);
     for (source, answer) in due.iter().zip(answers) {
-        let notes = answer.map(|releases| {
-            releases
-                .into_iter()
-                .filter(|r| !r.draft && (experimental || !r.experimental()))
-                .map(|r| PublishedNotes { tag: r.tag_name, body: r.body, url: r.html_url, published_at: r.published_at })
-                .collect()
-        });
-        if let Err(error) = &notes {
-            eprintln!("release notes: {} could not be asked: {error:#}", source.repo);
+        if let Err(error) = &answer {
+            eprintln!("releases: {} could not be asked: {error:#}", source.repo);
         }
-        cache.keep(source.repo, now, notes.ok());
+        let until = answer.as_ref().err().and_then(|error| error.downcast_ref::<Limited>()).map(|limit| limit.until);
+        cache.keep(source.repo, now, answer.ok());
+        if let Some(until) = until {
+            cache.limited(source.repo, until);
+        }
     }
     if !due.is_empty()
         && let Err(error) = cache.save()
     {
-        eprintln!("release notes: they could not be kept: {error:#}");
+        eprintln!("releases: they could not be kept: {error:#}");
     }
-    let found = sources.iter().flat_map(|s| cache.notes(s.repo)).cloned().collect();
-    (found, look == Look::Kept || !sources.iter().any(|s| cache.failed(s.repo)))
-}
-
-fn fetch_releases_for(source: Source) -> Result<Vec<ReleaseEntry>> {
-    Ok(filter_releases(
-        source,
-        fetch_github_releases(source, Duration::from_secs(20))?,
-        CURRENT_VERSION,
-        experimental_updates_allowed(),
-    ))
 }
 
 /// Whether a release `tag` may come from [`DEV_REPO`]: with "Allow dev updates" on, or because the player picked that
@@ -793,42 +828,74 @@ fn dev_builds_open(tag: &str, allow_dev_updates: bool, from_menu: bool) -> bool 
     allow_dev_updates || (from_menu && (!experimental_tag(tag) || experimental_updates_allowed()))
 }
 
-/// Lists recent verifiable releases from `recompdev/tequila` (and `Ememas07/tequila` when dev updates are allowed, or
-/// for the version menu) that include both `tequila-win64.zip` and `SHA256SUMS.txt`.
-pub fn list_releases(allow_dev_updates: bool, for_menu: bool) -> Result<Vec<ReleaseEntry>> {
-    if REPO.is_empty() {
-        return Ok(Vec::new());
-    }
-    list_sources((allow_dev_updates || for_menu) && PINNED_REPO.is_none(), fetch_releases_for)
+/// The versions to choose from.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseList {
+    releases: Vec<ReleaseEntry>,
+    /// False: GitHub did not answer, so newer ones may be missing.
+    complete: bool,
 }
 
-fn list_sources(
-    dev_builds: bool,
-    mut fetch: impl FnMut(Source) -> Result<Vec<ReleaseEntry>>,
-) -> Result<Vec<ReleaseEntry>> {
-    let main_res = fetch(MAIN);
-    let mut combined = Vec::new();
-    let main_err = match main_res {
-        Ok(list) => {
-            combined.extend(list);
-            None
-        }
-        Err(err) => Some(err),
+/// Lists recent verifiable releases from `recompdev/tequila` (and `Ememas07/tequila` when dev updates are allowed, or
+/// for the version menu) that include both `tequila-win64.zip` and `SHA256SUMS.txt`. Without an answer from GitHub
+/// these are the ones it gave last, and the `known` ones.
+pub(crate) fn list_releases(
+    allow_dev_updates: bool,
+    for_menu: bool,
+    look: Look,
+    known: impl FnOnce() -> Vec<KnownRelease>,
+) -> ReleaseList {
+    if REPO.is_empty() {
+        return ReleaseList { complete: true, ..ReleaseList::default() };
+    }
+    let sources = sources(allow_dev_updates || for_menu);
+    // (Each on its own line: asking and `known` read what is kept as well.)
+    let look = look_past(&sources, look, &lock(&NOTES), offered_notes().as_ref());
+    ask_github(&sources, look);
+    let known = if lock(&NOTES).failed(MAIN.repo) { known() } else { Vec::new() };
+    listed(&sources, &lock(&NOTES), known, CURRENT_VERSION, experimental_updates_allowed())
+}
+
+/// A list without the update that is offered is an old one, however short a time ago it came.
+fn look_past(sources: &[Source], look: Look, cache: &NotesCache, offered: Option<&PublishedNotes>) -> Look {
+    let version = |tag: &str| tag.trim_start_matches(['v', 'V']).to_owned();
+    let misses = |offered: &PublishedNotes| {
+        let mut listed = sources.iter().flat_map(|s| cache.releases(s.repo));
+        !sources.iter().any(|s| cache.failed(s.repo)) && listed.all(|r| version(&r.tag_name) != version(&offered.tag))
     };
-    if dev_builds {
-        match fetch(DEV) {
-            Ok(list) => combined.extend(list),
-            Err(err) => {
-                eprintln!("updater: {} releases could not be listed: {err:#}", DEV.repo);
-            }
-        }
+    if look == Look::Online && offered.is_some_and(misses) { Look::Again } else { look }
+}
+
+/// A release this launcher knows of without GitHub's list (release_notes.rs).
+pub(crate) struct KnownRelease {
+    pub date: String,
+    pub files: ReleaseFiles,
+}
+
+fn listed(sources: &[Source], cache: &NotesCache, known: Vec<KnownRelease>, current: &str, experimental: bool) -> ReleaseList {
+    let mut entries: Vec<ReleaseEntry> = Vec::new();
+    for &source in sources {
+        entries.extend(filter_releases(source, cache.releases(source.repo).to_vec(), current, experimental));
     }
-    if combined.is_empty()
-        && let Some(err) = main_err
-    {
-        return Err(err);
+    // As GitHub would give them, so that they go through the same checks.
+    for KnownRelease { date, files } in known {
+        let Some(source) = sources.iter().find(|source| source.name == files.source) else { continue };
+        let asset = |name: &str, url| GitHubAsset { name: name.to_owned(), browser_download_url: url, size: 0 };
+        let release = GitHubRelease {
+            tag_name: files.tag,
+            name: String::new(),
+            body: String::new(),
+            html_url: String::new(),
+            published_at: date,
+            draft: false,
+            prerelease: false,
+            assets: vec![asset(ASSET_NAME, files.asset_url), asset(CHECKSUMS_NAME, files.checksums_url)],
+        };
+        entries.extend(filter_releases(*source, vec![release], current, experimental));
     }
-    Ok(merge_release_entries(combined))
+    // (Without the dev repository there are no candidates, and nothing else is missing.)
+    ReleaseList { releases: merge_release_entries(entries), complete: !cache.failed(MAIN.repo) }
 }
 
 fn validate_release_request(
@@ -882,6 +949,13 @@ pub struct ReleaseFiles {
     asset_url: String,
     checksums_url: String,
     source: String,
+}
+
+#[cfg(test)]
+impl ReleaseFiles {
+    pub(crate) fn tag(&self) -> &str {
+        &self.tag
+    }
 }
 
 /// The files of the release whose page is `page`, if it can be installed from here. Asks nothing of the internet: a
@@ -1917,7 +1991,8 @@ mod tests {
         });
         let collect = |dev_builds: bool, experimental: bool, main_up: bool| {
             let asked = std::sync::atomic::AtomicUsize::new(0);
-            let (notes, complete) = collect_notes(dev_builds, experimental, Look::Online, 1, &Mutex::default(), |source| {
+            let (sources, cache) = (sources(dev_builds), Mutex::default());
+            ask_due(&sources, Look::Online, 1, &cache, |source| {
                 asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let list = match source == MAIN {
                     true if !main_up => bail!("offline"),
@@ -1926,6 +2001,8 @@ mod tests {
                 };
                 Ok(serde_json::from_value(list).unwrap())
             });
+            let cache = lock(&cache);
+            let (notes, complete) = (kept_notes(&sources, &cache, experimental), !sources.iter().any(|s| cache.failed(s.repo)));
             (notes.into_iter().map(|n| n.tag).collect::<Vec<_>>().join(" "), complete, asked.into_inner())
         };
         assert_eq!(collect(false, false, true), ("v1.0.0".to_owned(), true, 1));
@@ -1973,6 +2050,15 @@ mod tests {
         ] {
             assert!(ask(answer.clone()).is_err(), "{answer}");
         }
+        // When it answers again is taken from what GitHub says.
+        let until = |head: &str| {
+            let error = ask(format!("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n{head}\r\n")).unwrap_err();
+            error.downcast_ref::<Limited>().unwrap().until
+        };
+        assert_eq!(until("x-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1798742234\r\n"), 1_798_742_234);
+        assert_eq!((until(""), until("x-ratelimit-reset: soon\r\n")), (0, 0));
+        let now = crate::game_state::now_unix_secs();
+        assert!((now + 90..now + 100).contains(&until("retry-after: 90\r\nx-ratelimit-reset: 1\r\n")));
     }
 
     #[test]
@@ -1980,7 +2066,8 @@ mod tests {
         let cache = Mutex::default();
         let collect = |look: Look, now: u64, up: bool| {
             let asked = std::sync::atomic::AtomicUsize::new(0);
-            let (notes, complete) = collect_notes(true, false, look, now, &cache, |source| {
+            let sources = [MAIN, DEV];
+            ask_due(&sources, look, now, &cache, |source| {
                 asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 match (up, source == MAIN) {
                     (true, main) => {
@@ -1991,7 +2078,9 @@ mod tests {
                     (false, false) => panic!("a request that breaks off"),
                 }
             });
-            (notes.into_iter().map(|n| n.tag).collect::<Vec<_>>().join(" "), complete, asked.into_inner())
+            let cache = lock(&cache);
+            let tags: Vec<_> = kept_notes(&sources, &cache, false).into_iter().map(|n| n.tag).collect();
+            (tags.join(" "), !cache.failed(MAIN.repo) && !cache.failed(DEV.repo), asked.into_inner())
         };
         let both = || "v1.0.0 v1.0.1-rc1".to_owned();
         assert_eq!(collect(Look::Kept, 1000, true), (String::new(), true, 0));
@@ -1999,8 +2088,10 @@ mod tests {
         assert_eq!(collect(Look::Online, 1001, true), (String::new(), false, 0));
         assert_eq!(collect(Look::Again, 1002, true), (both(), true, 2));
         assert_eq!(collect(Look::Online, 1003, true), (both(), true, 0));
+        assert_eq!(collect(Look::Again, 1003, true), (both(), true, 0));
+        assert_eq!(collect(Look::Again, 1100, true), (both(), true, 2));
         assert_eq!(collect(Look::Online, 90_000, false), (both(), false, 2));
-        assert_eq!(collect(Look::Kept, 90_001, false), (both(), true, 0));
+        assert_eq!(collect(Look::Kept, 90_001, false), (both(), false, 0));
     }
 
     #[test]
@@ -3137,32 +3228,103 @@ mod tests {
         assert_eq!(list("0.9.0"), [(true, true, false), (true, true, false), (false, true, false), (false, false, false)]);
     }
 
+    /// What `source` answers with `tags`.
+    fn answer(source: Source, tags: &[&str]) -> Vec<GitHubRelease> {
+        serde_json::from_value(tags.iter().map(|tag| release(source, tag)).collect::<Vec<_>>().into()).unwrap()
+    }
+
+    fn tags_of(list: &ReleaseList) -> String {
+        list.releases.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
     #[test]
     fn only_the_menu_lists_dev_builds_without_dev_updates() {
-        let entries = |source, tags: &[&str]| {
-            let raw = tags.iter().map(|tag| release(source, tag)).collect::<Vec<_>>();
-            filter_releases(source, serde_json::from_value(raw.into()).unwrap(), "1.0.0", false)
-        };
-        let listed = |dev_builds: bool, main_up: bool, dev_up: bool| {
-            let mut asked = Vec::new();
-            let list = list_sources(dev_builds, |source| {
-                asked.push(source.repo);
-                match (source == MAIN, main_up, dev_up) {
-                    (true, true, _) => Ok(entries(MAIN, &["v1.0.0"])),
-                    (false, _, true) => Ok(entries(DEV, &["v1.0.1-rc2"])),
-                    _ => bail!("offline"),
-                }
+        let listing = |dev_builds: bool, main_up: bool, dev_up: bool| {
+            let cache = Mutex::default();
+            let sources = sources(dev_builds);
+            ask_due(&sources, Look::Online, 1000, &cache, |source| match (source == MAIN, main_up, dev_up) {
+                (true, true, _) => Ok(answer(MAIN, &["v1.0.0"])),
+                (false, _, true) => Ok(answer(DEV, &["v1.0.1-rc2"])),
+                _ => bail!("offline"),
             });
-            (list.map(|list| list.into_iter().map(|r| r.tag).collect::<Vec<_>>()).ok(), asked)
+            let list = listed(&sources, &lock(&cache), Vec::new(), "1.0.0", false);
+            (tags_of(&list), list.complete)
         };
-        let tags = |tags: &[&str]| Some(tags.iter().map(|tag| (*tag).to_owned()).collect::<Vec<_>>());
-        assert_eq!(listed(false, true, true), (tags(&["v1.0.0"]), vec![MAIN.repo]));
-        assert_eq!(listed(true, true, true), (tags(&["v1.0.1-rc2", "v1.0.0"]), vec![MAIN.repo, DEV.repo]));
-        // One of the two is enough; without both it is an error and not an empty list.
-        assert_eq!(listed(true, true, false).0, tags(&["v1.0.0"]));
-        assert_eq!(listed(true, false, true).0, tags(&["v1.0.1-rc2"]));
-        assert_eq!(listed(true, false, false).0, None);
-        assert_eq!(listed(false, false, true), (None, vec![MAIN.repo]));
+        let is = |tags: &str, complete: bool| (tags.to_owned(), complete);
+        assert_eq!(listing(false, true, true), is("v1.0.0", true));
+        assert_eq!(listing(true, true, true), is("v1.0.1-rc2 v1.0.0", true));
+        assert_eq!(listing(true, true, false), is("v1.0.0", true));
+        assert_eq!(listing(true, false, true), is("v1.0.1-rc2", false));
+        assert_eq!(listing(true, false, false), is("", false));
+    }
+
+    #[test]
+    fn versions_are_listed_without_an_answer_from_github() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("release-notes.json");
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let known = || {
+            let file = |name: &str| format!("https://github.com/{REPO}/releases/download/v0.8.0/{name}");
+            let files = |tag: &str, source: Source| ReleaseFiles {
+                tag: tag.into(),
+                asset_url: file(ASSET_NAME),
+                checksums_url: file(CHECKSUMS_NAME),
+                source: source.name.into(),
+            };
+            // (The second one's addresses are not its own, and the third one's repository was not asked for.)
+            [files("v0.8.0", MAIN), files("v0.8.1", MAIN), files("v0.8.0", DEV)].map(|files| KnownRelease { date: "2026-12-28".into(), files }).into()
+        };
+        // Each time as if the launcher had been started again.
+        let start = |look: Look, now: u64, reply: Option<&[&str]>, current: &str| {
+            let cache = Mutex::new(NotesCache::open(file.clone()));
+            ask_due(&[MAIN], look, now, &cache, |source| {
+                asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                reply.map(|tags| answer(source, tags)).context("limited")
+            });
+            let cache = lock(&cache);
+            let known = if cache.failed(MAIN.repo) { known() } else { Vec::new() };
+            let list = listed(&[MAIN], &cache, known, current, false);
+            (tags_of(&list), list.complete, asked.swap(0, std::sync::atomic::Ordering::Relaxed), list)
+        };
+        // Limited from the first start on: the versions this launcher knows.
+        let (tags, complete, count, list) = start(Look::Online, 1000, None, "1.0.0");
+        assert_eq!((tags.as_str(), complete, count), ("v0.8.0", false, 1));
+        assert_eq!((list.releases[0].published_at.as_str(), list.releases[0].is_newer), ("2026-12-28", false));
+        // One answer, and it is good for all starts of half an hour and for the time GitHub is away after that.
+        assert_eq!(start(Look::Again, 1010, Some(&["v1.0.0", "v0.8.2"]), "1.0.0").2, 1);
+        for (now, count, complete) in [(1011, 0, true), (2800, 0, true), (2811, 1, false), (2900, 0, false), (9000, 1, false)] {
+            let (tags, came, times, list) = start(Look::Online, now, None, "0.8.2");
+            let expected = if complete { "v1.0.0 v0.8.2" } else { "v1.0.0 v0.8.2 v0.8.0" };
+            assert_eq!((tags.as_str(), came, times), (expected, complete, count), "{now}");
+            // What is newer or installed is of the version that asks, not of the one that kept the list.
+            assert!(list.releases[0].is_newer && list.releases[1].is_current);
+            let entry = &list.releases[0];
+            assert!(validate_release_request(&entry.tag, &entry.asset_url, &entry.checksums_url, false).is_ok());
+        }
+        // A list that was changed on the disk has no other addresses.
+        let text = fs::read_to_string(&file).unwrap().replace(&format!("{REPO}/releases/download/v1.0.0"), "someone/else/releases/download/v1.0.0");
+        fs::write(&file, text).unwrap();
+        assert_eq!(start(Look::Kept, 9001, None, "0.8.2").0, "v0.8.2 v0.8.0");
+        fs::write(&file, "{ damaged").unwrap();
+        assert_eq!(start(Look::Online, 9002, None, "0.8.2").0, "v0.8.0");
+    }
+
+    #[test]
+    fn a_list_without_the_offered_update_is_asked_for_again() {
+        let mut cache = NotesCache::new();
+        let offered = |tag: &str| PublishedNotes { tag: tag.into(), body: String::new(), url: String::new(), published_at: String::new() };
+        let mut check = |failed: bool, look: Look, tag: Option<&str>| {
+            cache.keep(MAIN.repo, 1000, Some(answer(MAIN, &["v1.0.0"])));
+            if failed {
+                cache.keep(MAIN.repo, 1001, None);
+            }
+            look_past(&[MAIN], look, &cache, tag.map(offered).as_ref()) == Look::Again
+        };
+        assert!(check(false, Look::Online, Some("1.1.0")));
+        assert!(!check(false, Look::Online, Some("1.0.0")) && !check(false, Look::Online, None));
+        assert!(!check(false, Look::Kept, Some("1.1.0")));
+        // (Without an answer the pause counts.)
+        assert!(!check(true, Look::Online, Some("1.1.0")));
     }
 
     #[test]

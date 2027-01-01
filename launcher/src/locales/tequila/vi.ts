@@ -1050,6 +1050,7 @@ export default {
   "New": "Mới",
   "New conflicts": "Xung đột mới",
   "Newer versions could not be looked up. These are the notes this launcher has already.": "Không thể tìm phiên bản mới hơn. Đây là các ghi chú trình khởi chạy đã có.",
+  "Newer versions could not be looked up. These are the versions this launcher knows.": "Không thể tìm phiên bản mới hơn. Đây là các phiên bản mà trình khởi chạy biết.",
   "Newest": "Mới nhất",
   "Night Local Lights": "Đèn cục bộ ban đêm",
   "Night flythrough: reflections, local lights and streaming.": "Bay ban đêm: phản chiếu, đèn cục bộ và streaming.",
