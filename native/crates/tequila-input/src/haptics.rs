@@ -1918,6 +1918,7 @@ mod player {
             let mut mixed = vec![0f32; size as usize * channels];
             let mut hum = Hum::default();
             let mut road = larp_triggers::road::Road::default();
+            let mut knocks = larp_triggers::knocks::Knocks::default();
             let mut band = Band::new();
             // GIN TONIC AMERICA / VODKA 0.9.2's chain (`crate::gin_feel`), unless LARP_DS_GIN_FEEL=0.
             let gin = crate::gin_feel::enabled();
@@ -2009,7 +2010,7 @@ mod player {
                 let humming = motors != (0.0, 0.0);
                 // GIN: the filter and the limit play out after the last sound.
                 let draining = gin && gin_band.busy([motors.0, motors.1]);
-                let got = got_haptics.max(got_speaker).max(if humming || draining || feels && road.plays() { want } else { 0 });
+                let got = got_haptics.max(got_speaker).max(if humming || draining || feels && (road.plays() || knocks.plays()) { want } else { 0 });
                 // Nothing to play: let the endpoint run dry (it plays silence)
                 // rather than add latency ahead of the next haptic sound.
                 if got > 0 {
@@ -2023,6 +2024,7 @@ mod player {
                     frames[got_haptics..got].fill([0.0; 2]);
                     at_strength(&mut frames[..got_haptics], crate::vibration::haptics_scale());
                     if feels {
+                        knocks.add(&mut frames[..got], 1.0 / gain);
                         road.add(&mut frames[..got], 1.0 / gain);
                     }
                     if gin {
@@ -2264,6 +2266,7 @@ mod player {
         let mut band = Band::new();
         let mut hum = Hum::default();
         let mut road = larp_triggers::road::Road::default();
+        let mut knocks = larp_triggers::knocks::Knocks::default();
         let gin = crate::gin_feel::enabled();
         let mut gin_band = crate::gin_feel::Band::new();
         let (mut rise, mut settle) = (crate::gin_feel::Rise::default(), crate::gin_feel::Rise::default());
@@ -2351,6 +2354,7 @@ mod player {
             at_strength(&mut frames[..got], crate::vibration::haptics_scale());
             let mut gain = f32::from_bits(GAIN.load(Ordering::Relaxed));
             if enabled {
+                knocks.add(&mut frames, 1.0 / gain);
                 road.add(&mut frames, 1.0 / gain);
             }
             let samples = if gin {

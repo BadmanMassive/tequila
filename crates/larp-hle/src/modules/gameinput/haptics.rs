@@ -1677,6 +1677,7 @@ mod player {
             let mut mixed = vec![0f32; size as usize * channels];
             let mut hum = Hum::default();
             let mut road = larp_triggers::road::Road::default();
+            let mut knocks = larp_triggers::knocks::Knocks::default();
             let mut band = Band::new();
             let mut logged = Instant::now();
             let (mut played, mut starved) = (0u64, 0u64);
@@ -1757,7 +1758,7 @@ mod player {
                 let feels = applied.enabled();
                 let motors = if feels { motors() } else { (0.0, 0.0) };
                 let humming = motors != (0.0, 0.0);
-                let got = got_haptics.max(got_speaker).max(if humming || feels && road.plays() { want } else { 0 });
+                let got = got_haptics.max(got_speaker).max(if humming || feels && (road.plays() || knocks.plays()) { want } else { 0 });
                 // Nothing to play: let the endpoint run dry (it plays silence)
                 // rather than add latency ahead of the next haptic sound.
                 if got > 0 {
@@ -1770,6 +1771,7 @@ mod player {
                     };
                     frames[got_haptics..got].fill([0.0; 2]);
                     if feels {
+                        knocks.add(&mut frames[..got], 1.0 / gain);
                         road.add(&mut frames[..got], 1.0 / gain);
                     }
                     hum.add(&mut frames[..got], motors, 1.0 / gain);
@@ -1878,6 +1880,7 @@ mod player {
         let mut band = Band::new();
         let mut hum = Hum::default();
         let mut road = larp_triggers::road::Road::default();
+        let mut knocks = larp_triggers::knocks::Knocks::default();
         let mut resampler = SpeakerResampler::default();
         let mut frames = [[0f32; 2]; BT_BLOCK];
         let mut speaker_frames = [[0f32; 2]; BT_BLOCK];
@@ -1960,6 +1963,7 @@ mod player {
             frames[got..].fill([0.0; 2]);
             let gain = f32::from_bits(GAIN.load(Ordering::Relaxed));
             if enabled {
+                knocks.add(&mut frames, 1.0 / gain);
                 road.add(&mut frames, 1.0 / gain);
             }
             hum.add(&mut frames, if enabled { motors() } else { (0.0, 0.0) }, 1.0 / gain);

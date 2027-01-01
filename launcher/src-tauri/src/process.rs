@@ -709,6 +709,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_TRIGGER_STRENGTH",
     "LARP_DS_TRIGGER_STYLE",
     "LARP_DS_ROAD_FEEL",
+    "LARP_DS_KNOCKS",
     "LARP_TRIGGER_FULL_AT",
     "LARP_DS_LIGHTBAR",
     "LARP_XBOX_LED",
@@ -1612,6 +1613,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     // (Both are on in the engine unless it is told otherwise.)
     if matches!(launch.ds_road_feel.as_str(), "off" | "strong") {
         child.env("LARP_DS_ROAD_FEEL", &launch.ds_road_feel);
+    }
+    if !launch.ds_knocks {
+        child.env("LARP_DS_KNOCKS", "0");
     }
     if launch.ds_trigger_style == "ps5" {
         child.env("LARP_DS_TRIGGER_STYLE", "ps5");
@@ -4993,6 +4997,9 @@ mod tests {
             config.launch.ds_road_feel = feel.into();
             assert_eq!(sets(&config, "LARP_DS_ROAD_FEEL").as_deref(), expected, "{feel}");
         }
+        assert_eq!(sets(&config, "LARP_DS_KNOCKS"), None, "on in the engine by itself");
+        config.launch.ds_knocks = false;
+        assert_eq!(sets(&config, "LARP_DS_KNOCKS").as_deref(), Some("0"));
         assert_eq!(sets(&config, "LARP_TRIGGER_FULL_AT"), None, "as the pad says");
         config.launch.trigger_full_right = "70".into();
         assert_eq!(sets(&config, "LARP_TRIGGER_FULL_AT").as_deref(), Some("100,70"));

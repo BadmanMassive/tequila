@@ -397,6 +397,12 @@ export const launchFields: LaunchFieldMeta[] = [
     choices: [['off', 'Off'], ['normal', 'Normal'], ['strong', 'Strong']],
   },
   {
+    key: 'dsKnocks',
+    label: 'Hits and Doors',
+    description: 'Feel it in the grips when you are hit on foot, and when the door of the car you just left falls shut. The game has no vibration for that door. Needs DualSense haptics. From the next start.',
+    control: 'toggle',
+  },
+  {
     key: 'dsTriggerStyle',
     label: 'Trigger Style',
     description: 'Enhanced gives each kind of gun its own trigger pull, makes the brake pulse when the wheels lock, and lets you feel gear changes. Made from the mod by lagman. From the next start.',
@@ -974,6 +980,7 @@ export const dualsenseFields: string[] = [
   'triggerFullRight',
   'dsHaptics',
   'dsRoadFeel',
+  'dsKnocks',
   'dsHapticsGainDb',
   'dsSpeaker',
   'dsPhoneCalls',

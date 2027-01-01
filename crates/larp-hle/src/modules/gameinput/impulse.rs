@@ -281,6 +281,17 @@ const GET_VEHICLE_ENGINE_HEALTH: Native = Native { rva: 0x4a8_65d0, hash: 0xbc4d
 const NATIVES: [Native; 6] =
     [PLAYER_PED_ID, GET_VEHICLE_PED_IS_IN, GET_ENTITY_SPEED, GET_ENTITY_SPEED_VECTOR, IS_ENTITY_IN_AIR, GET_VEHICLE_ENGINE_HEALTH];
 
+/// The script functions that tell of hits and doors ([`larp_triggers::knocks`]).
+const KNOCKS: [Native; larp_triggers::knocks::NATIVES.len()] = {
+    let mut all = [Native { rva: 0, hash: 0 }; larp_triggers::knocks::NATIVES.len()];
+    let mut n = 0;
+    while n < all.len() {
+        (all[n].rva, all[n].hash) = larp_triggers::knocks::NATIVES[n];
+        n += 1;
+    }
+    all
+};
+
 /// Has the vehicle read after each of the game's script updates, in build 1.0.2.1.
 ///
 /// # Safety
@@ -296,12 +307,15 @@ pub(super) unsafe fn install(blake3_hex: &str, base: usize) {
         tracing::warn!("impulse triggers: the script update is not hooked or a script function is not where it should be; no feedback of the vehicle");
         return;
     }
+    larp_triggers::knocks::known(larp_triggers::knocks::on() && scripthook::check(&KNOCKS));
     tracing::info!("impulse triggers: the vehicle is read after each script update");
 }
 
 fn turn() {
     // SAFETY: on the script thread, after its update.
     unsafe { for_trigger_style(scripthook::base()) };
+    // SAFETY: on the script thread, after its update; it asks only if the functions were found.
+    larp_triggers::knocks::turn(|what, asked| unsafe { scripthook::call(KNOCKS[what], asked) });
     if wants_vehicle() {
         // SAFETY: on the script thread, after its update; the functions were checked in `install`.
         unsafe { vehicle(scripthook::base(), read_vehicle()) };

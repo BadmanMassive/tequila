@@ -265,9 +265,9 @@ pub fn effects(title: [Effect; 2]) -> [Effect; 2] {
     styled(title, &now)
 }
 
-/// Whether anything here is asked for: the Enhanced style, or the road in the grips ([`road`]).
+/// Whether anything here is asked for: the Enhanced style, the road in the grips ([`road`]), or hits and doors ([`knocks`]).
 pub fn asked() -> bool {
-    enhanced() || road::strength() > 0.0
+    enhanced() || road::strength() > 0.0 || knocks::on()
 }
 
 /// A DualSense that can feel any of this is there: without one nothing is read of the title.
@@ -337,6 +337,9 @@ pub unsafe fn install(base: usize, size: usize, place: impl FnOnce(usize, &[u8; 
     if road::strength() > 0.0 {
         tracing::info!("road feel: on (LARP_DS_ROAD_FEEL)");
     }
+    if knocks::on() {
+        tracing::info!("hits and the car's door in the grips: on (LARP_DS_KNOCKS)");
+    }
     if !enhanced() {
         return true;
     }
@@ -385,6 +388,7 @@ pub unsafe fn vehicle(vehicle: usize) {
     drives(class, gear);
 }
 
+pub mod knocks;
 pub mod range;
 pub mod road;
 pub mod twin;

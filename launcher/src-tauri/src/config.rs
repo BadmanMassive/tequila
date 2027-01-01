@@ -230,6 +230,8 @@ pub struct LaunchOptions {
     pub xbox_led: String,
     /// Off stops the Xbox trigger motors alone (`LARP_IMPULSE_TRIGGERS=0`); grip rumble stays.
     pub xbox_triggers: bool,
+    /// Hits taken and the car's door in the grips; off is `LARP_DS_KNOCKS=0`.
+    pub ds_knocks: bool,
     pub ds_haptics: bool,
     /// What plays on the DualSense's own speaker: "off", "police" (the police radio alone) or "all".
     #[serde(deserialize_with = "ds_speaker_choice")]
@@ -431,6 +433,7 @@ impl Default for LaunchOptions {
             ds_lightbar: "dynamic".into(),
             xbox_led: "auto".into(),
             xbox_triggers: true,
+            ds_knocks: true,
             ds_haptics: true,
             ds_speaker: "off".into(),
             ds_speaker_reviewed: true,
