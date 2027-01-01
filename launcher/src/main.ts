@@ -2362,7 +2362,7 @@ function renderQuickGraphicsInner(): string {
       )}
       ${row(
         'FPS cap',
-        'Highest frame rate the game runs at.',
+        'Highest frame rate the game runs at. Auto keeps the 30 FPS of the console.',
         renderSegmentedHtml('setting', 'frame_rate', settingValue('frame_rate'), segmentedTitleControls.frame_rate),
       )}
       <div class="quick-item quick-item-engine">
