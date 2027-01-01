@@ -53,6 +53,13 @@ fn off_changes_no_name() {
     assert_ne!(named_with(base, true), base);
 }
 
+/// VIPT reads corners, and its key turns it on long after the structures are built.
+#[test]
+fn corners_stay_where_vipt_can_be_turned_on() {
+    assert!(may_trace_paths(0x10de, true));
+    assert!(!may_trace_paths(0x10de, false) && !may_trace_paths(0x1002, true) && !may_trace_paths(0x8086, true) && !may_trace_paths(0, true));
+}
+
 /// Nobody has settled it here: corners, as before.
 #[test]
 fn corners_are_kept_until_it_is_settled() {

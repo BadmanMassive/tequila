@@ -187,6 +187,9 @@ export const nativeBadgeKeys: ReadonlySet<string> = new Set([
   'ray_tracing',
   'path_tracing',
   'standalone_rtao',
+  'vipt',
+  'vipt_profile',
+  'vipt_split',
 ])
 
 export const launchFields: LaunchFieldMeta[] = [
@@ -1103,6 +1106,20 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'full', label: 'Full' },
   ],
   standalone_rtao: [
+    { value: 'off', label: 'Off', matches: ['default', 'off'] },
+    { value: 'on', label: 'On' },
+  ],
+  vipt: [
+    { value: 'off', label: 'Off', matches: ['default', 'off'] },
+    { value: 'on', label: 'On' },
+  ],
+  vipt_profile: [
+    { value: 'light', label: 'Light' },
+    { value: 'normal', label: 'Normal', matches: ['default', 'normal'] },
+    { value: 'high', label: 'High' },
+    { value: 'max', label: 'Max' },
+  ],
+  vipt_split: [
     { value: 'off', label: 'Off', matches: ['default', 'off'] },
     { value: 'on', label: 'On' },
   ],

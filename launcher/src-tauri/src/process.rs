@@ -754,6 +754,7 @@ const YIELDING: &[&str] = &[
     "LARP_PC_FG_FILL_GAPS",
     "LARP_MEMORY_GOVERNOR",
     "LARP_PC_GDEFLATE_CACHE",
+    "LARP_PC_GDEFLATE_ENCODE",
     "LARP_PC_GDEFLATE_GB",
     "LARP_PC_SCRIPT_FIXES",
     "LARP_PC_SCRIPT_TIME_FIX",
@@ -776,6 +777,7 @@ fn enginehook_options(launch: &config::LaunchOptions, amd: bool) -> Vec<(&'stati
     let cache = config::gdeflate_cache_gb(&launch.gdeflate_cache_mode);
     let mut all = vec![
         ("LARP_PC_GDEFLATE_CACHE", said(cache.is_some())),
+        ("LARP_PC_GDEFLATE_ENCODE", said(cache.is_some())),
         ("LARP_PC_SCRIPT_FIXES", said(launch.script_fixes)),
         ("LARP_PC_SCRIPT_TIME_FIX", said(launch.script_fixes)),
         ("LARP_PC_PREINPUT_PACE", said(launch.preinput_pacing)),
@@ -4268,8 +4270,9 @@ mod tests {
             },
             ..Default::default()
         };
-        const NAMES: [&str; 6] = [
+        const NAMES: [&str; 7] = [
             "LARP_PC_GDEFLATE_CACHE",
+            "LARP_PC_GDEFLATE_ENCODE",
             "LARP_PC_GDEFLATE_GB",
             "LARP_PC_SCRIPT_FIXES",
             "LARP_PC_SCRIPT_TIME_FIX",
@@ -4280,25 +4283,25 @@ mod tests {
             let child = prepare_command(config, &root, kind).unwrap();
             NAMES.map(|name| child.get_envs().find(|(key, _)| *key == name).and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned())))
         };
-        let same = |got: [Option<String>; 6], wanted: [Option<&str>; 6]| assert_eq!(got, wanted.map(|v| v.map(str::to_owned)));
+        let same = |got: [Option<String>; 7], wanted: [Option<&str>; 7]| assert_eq!(got, wanted.map(|v| v.map(str::to_owned)));
         let ags = if settings::amd_gpu() { "1" } else { "0" };
 
         config.launch.engine = config::ENGINE_NATIVE.into();
-        same(values(&config, Kind::Play), [Some("0"), None, Some("0"), Some("0"), Some("0"), Some("0")]);
+        same(values(&config, Kind::Play), [Some("0"), Some("0"), None, Some("0"), Some("0"), Some("0"), Some("0")]);
         (config.launch.script_fixes, config.launch.preinput_pacing, config.launch.amd_ags) = (true, true, true);
         for (mode, gb) in [("8gb", "8"), ("16gb", "16"), ("32gb", "32"), ("full", "full")] {
             config.launch.gdeflate_cache_mode = mode.into();
-            same(values(&config, Kind::Play), [Some("1"), Some(gb), Some("1"), Some("1"), Some("1"), Some(ags)]);
-            same(values(&config, Kind::Shaders), [None; 6]);
+            same(values(&config, Kind::Play), [Some("1"), Some("1"), Some(gb), Some("1"), Some("1"), Some("1"), Some(ags)]);
+            same(values(&config, Kind::Shaders), [None; 7]);
         }
         // The Debug tab has the last word.
         config.launch.debug_vars = NAMES.map(|name| format!("{name}=0")).join("\n");
-        same(values(&config, Kind::Play), [Some("0"); 6]);
+        same(values(&config, Kind::Play), [Some("0"); 7]);
         config.launch.debug_vars.clear();
         // Classic is told nothing, whatever is chosen.
         config.launch.engine = config::ENGINE_CLASSIC.into();
         for kind in [Kind::Play, Kind::Shaders] {
-            same(values(&config, kind), [None; 6]);
+            same(values(&config, kind), [None; 7]);
         }
     }
 

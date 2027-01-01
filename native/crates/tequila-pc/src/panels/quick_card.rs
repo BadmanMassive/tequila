@@ -198,7 +198,7 @@ const ITEMS_PRO_RT: [(&str, &str); 13] = [
     ("full_reflections", "Full Reflections"),
     ("ray_reconstruction", "Ray Reconst."),
     ("beer_rr", "Beer RR"),
-    ("path_tracing", "Path Tracing"),
+    ("vipt", "Path Tracing (VIPT)"),
     ("standalone_rtao", "Standalone RTAO"),
     ("frame_rate", "Frame Rate Cap"),
     ("reflex", "NVIDIA Reflex"),

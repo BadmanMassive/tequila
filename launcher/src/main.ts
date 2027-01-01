@@ -742,10 +742,15 @@ function getFieldDimState(key: string): DimState {
   if ((key === 'path_tracing' || key === 'standalone_rtao') && config.launch.engine !== 'native') {
     return { disabled: true, offHint: 'Select Native to use this DXR 1.1 feature.' }
   }
+  // (VIPT turns nothing on by itself and is not reset by what it needs: these are only hints.)
+  const isVipt = key === 'vipt' || key === 'vipt_profile' || key === 'vipt_split'
+  if (isVipt && config.launch.engine !== 'native') {
+    return { disabled: true, offHint: 'Select Native to use VIPT.' }
+  }
   if (key === 'ray_tracing' && config.launch.engine !== 'native') {
     return { disabled: true, offHint: 'Select Native to turn ray tracing off.' }
   }
-  if (['path_tracing', 'standalone_rtao', 'beer_rr', 'full_reflections', 'rtFarObjects'].includes(key) &&
+  if (['path_tracing', 'standalone_rtao', 'vipt', 'vipt_profile', 'vipt_split', 'beer_rr', 'full_reflections', 'rtFarObjects'].includes(key) &&
       config.launch.engine === 'native' && settingValue('ray_tracing') === 'off') {
     return { disabled: true, offHint: 'Turn on Ray Tracing first.' }
   }
@@ -761,7 +766,7 @@ function getFieldDimState(key: string): DimState {
   if (key === 'path_tracing' && !isNvidiaGpu()) {
     return { disabled: true, offHint: 'Requires DLSS Ray Reconstruction and DXR 1.1 hardware.' }
   }
-  if (key === 'beer_rr' && !isNvidiaGpu()) {
+  if ((key === 'beer_rr' || isVipt) && !isNvidiaGpu()) {
     return { disabled: true, offHint: 'Needs a GeForce RTX card: it runs on DLSS Ray Reconstruction.' }
   }
   if (notForThisGpu(key)) {
@@ -1242,7 +1247,11 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   else values[key] = nextValue
   pendingSettingWrites[key] = nextValue
 
-  // Adapted from larp-more-better v0.9.0, GPL-3.0-or-later
+  // VIPT 0.4.2 by noasden replaces legacy Native Path Tracing in v1.2.
+  const enableVipt = key === 'vipt' && nextValue === 'on'
+  if (enableVipt) {
+    values.path_tracing = pendingSettingWrites.path_tracing = 'off'
+  }
   const ptMode: PathTracing = nextValue === 'lite' || nextValue === 'full' ? nextValue : 'off'
   const enablePT = key === 'path_tracing' && ptMode !== 'off'
   if (enablePT) values.standalone_rtao = pendingSettingWrites.standalone_rtao = 'off'
@@ -1252,7 +1261,10 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
       (config.launch.engine === 'native' && losesRR && ['lite', 'full'].includes(settingValue('path_tracing')))) {
     values.path_tracing = pendingSettingWrites.path_tracing = 'off'
   }
-  if (enablePT || (key === 'beer_rr' && nextValue === 'on')) {
+  if (config.launch.engine === 'native' && losesRR && settingValue('vipt') === 'on') {
+    values.vipt = pendingSettingWrites.vipt = 'off'
+  }
+  if (enableVipt || enablePT || (key === 'beer_rr' && nextValue === 'on')) {
     const up = settingValue('upscaler')
     if (up !== 'default' && up !== 'dlss') values.upscaler = pendingSettingWrites.upscaler = 'dlss'
     if (!isRayReconstructionOn(settingValue('ray_reconstruction'))) {
@@ -2776,7 +2788,7 @@ function renderTitleSettingRow(def: Definition): string {
         <div class="setting-label-row">
           <label class="setting-label" for="${id}">${esc(def.label)}</label>
           ${nativeBadgeKeys.has(def.key) ? '<span class="native-badge">Native</span>' : ''}
-          ${def.key === 'path_tracing' ? '<span class="exp-badge">Experimental Path Tracing</span>' : ''}
+          ${def.key === 'vipt' ? '<span class="exp-badge">VIPT 0.4.2 by noasden</span>' : ''}
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>
@@ -3101,7 +3113,7 @@ function presetActive(presetValues: Values | null): boolean {
   // A PS5 Pro file from before Beer RR has no line for it: that is off.
   return preset.length > 0 && preset.every(([key, value]) =>
     values[key] === value || (key === 'ray_reconstruction' && value === 'on' && isRayReconstructionOn(values[key])) ||
-    (['beer_rr', 'path_tracing', 'standalone_rtao', 'sharper_textures'].includes(key) && value === 'off' && (values[key] ?? 'default') === 'default'))
+    (['beer_rr', 'path_tracing', 'standalone_rtao', 'vipt', 'sharper_textures'].includes(key) && value === 'off' && (values[key] ?? 'default') === 'default'))
 }
 
 function renderPs5ProPills(): string {

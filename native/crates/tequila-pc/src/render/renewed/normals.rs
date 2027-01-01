@@ -8,7 +8,8 @@
 //!
 //! They read both forms, and the first word of what is kept says which it is. So the corners stay where any of the six is somebody else's (the
 //! title's own, a shader mod's), where one of the shaders they are made from was changed since (`build_normals.rs`), and where path tracing is on,
-//! whose programs read corners. `LARP_PC_RT_NORMALS=0` keeps them everywhere.
+//! whose programs read corners. They also stay on every NVIDIA card that traces rays: VIPT (`../vipt.rs`) reads corners too, and can be turned on at any
+//! time, when the structures are long built. `LARP_PC_RT_NORMALS=0` keeps them everywhere.
 use super::super::pack::Pack;
 use super::*;
 
@@ -70,9 +71,15 @@ static KEPT: OnceLock<bool> = OnceLock::new();
 /// Says for this run which is kept. Call it when the pack is whole, and before the first structure.
 pub(in super::super) fn settle(pack: &Pack) {
     let traced = super::super::pt::boot_override().is_some_and(|mode| mode as u8 != 0) || super::super::pt::gi_only_asked();
-    let kept = asked() && !traced && all_ours(pack);
+    let vendor = super::super::card::get().map_or(0, |card| card.vendor);
+    let kept = asked() && !traced && !may_trace_paths(vendor, super::super::card::traces()) && all_ours(pack);
     let _ = KEPT.set(kept);
     tracing::info!("PC renderer: beside structures for rays {} is kept of each triangle ({SWITCH})", if kept { "the direction" } else { "every corner" });
+}
+
+/// Whether VIPT could be turned on while the game runs: it needs Ray Reconstruction, so an NVIDIA card. (Whether that is there is not known yet.)
+fn may_trace_paths(vendor: u32, traces: bool) -> bool {
+    vendor == super::super::driver_profile::NVIDIA && traces
 }
 
 fn all_ours(pack: &Pack) -> bool {

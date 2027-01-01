@@ -383,8 +383,26 @@ pub(crate) fn beside() -> bool {
     BESIDE.load(Relaxed)
 }
 
-/// Of so many bytes that there are, those the game may have.
+/// Bytes that something of ours is about to take in one piece, and is to find free ([`ask`]).
+static ASKED: AtomicU64 = AtomicU64::new(0);
+
+/// So much is to become free soon, on top of the usual (0: no more). Whoever fills the card leaves it alone, and textures nobody shows make room.
+pub(super) fn ask(bytes: u64) {
+    ASKED.store(bytes, Relaxed);
+}
+
+/// What is asked for now, for those to whom a card that is to make room is not a full one ([`super::pressure`]).
+pub(super) fn asked() -> u64 {
+    ASKED.load(Relaxed)
+}
+
+/// Of so many bytes that there are, those the game may have now: [`whole`], less what is asked for.
 pub(crate) fn of(bytes: u64) -> u64 {
+    whole(bytes).saturating_sub(ASKED.load(Relaxed))
+}
+
+/// Of so many bytes that there are, those the game may have.
+pub(super) fn whole(bytes: u64) -> u64 {
     let active = tier();
     let whole = raised(bytes, active);
     if whole > bytes {

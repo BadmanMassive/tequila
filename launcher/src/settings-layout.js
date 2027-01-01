@@ -38,7 +38,9 @@ export const settingsLayout = {
   raytracing: [
     {
       title: 'Ray Tracing & Path Tracing',
-      keys: ['ray_tracing', 'path_tracing', 'full_reflections', 'rtFarObjects', 'distant_rt_shadows', 'steadyLight', 'standalone_rtao'],
+      // (VIPT takes the place of `path_tracing`, and its row puts that off.)
+      keys: ['ray_tracing', 'vipt', 'vipt_profile', 'vipt_split', 'full_reflections', 'rtFarObjects', 'distant_rt_shadows', 'steadyLight', 'standalone_rtao'],
+      owns: ['path_tracing'],
     },
     { title: 'Ray Reconstruction', keys: ['ray_reconstruction', 'rr_preset', 'beer_rr', 'rrWater'], owns: ['rrPreset'] },
     {
@@ -90,7 +92,12 @@ export const settingsLayout = {
   advanced: [
     { title: 'Performance', keys: ['cpuProfile', 'asyncCompute', 'subrenderWorkers', 'preinputPacing'] },
     { title: 'Shaders', keys: ['prepareMode', 'preload_workers', 'lazyPipelines', 'quadPrewarm'] },
-    { title: 'Memory', keys: ['memoryGovernor', 'cardBudget', 'streamBudget', 'keptMipsMb', 'texturePolicy', 'dstorageCacheGb', 'gdeflateCacheMode', 'fastStreamCache'] },
+    {
+      title: 'Memory',
+      keys: ['memoryGovernor', 'cardBudget', 'streamBudget', 'keptMipsMb', 'texturePolicy', 'dstorageCacheGb'],
+      // (No row: nothing in the game fills this cache yet, so the choice would do nothing. A saved one stays in the config.)
+      owns: ['gdeflateCacheMode'],
+    },
     { title: 'AMD Radeon fixes', keys: ['amdFoliageFix', 'rdna2ShadowFix', 'waterSparkles', 'amdAgs'] },
     { title: 'Compatibility & developer', keys: ['record_side', 'nvapi_cvv', 'leave_out', 'rainBarriers', 'scriptFixes'] },
     { title: 'Overrides & Entitlements', keys: ['ultimateEdition', 'viceCityPack', 'shaderReplace'] },

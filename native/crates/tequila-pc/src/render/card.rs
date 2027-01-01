@@ -158,6 +158,15 @@ pub(super) fn memory_used() -> Option<[u64; 2]> {
     local.map(limited)
 }
 
+/// The same without what is asked for just now ([`super::limit::ask`]): for whoever asked.
+pub(super) fn given() -> Option<[u64; 2]> {
+    let local = match polling() {
+        Some(budget) => budget.read()[0],
+        None => query_memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL),
+    };
+    local.map(|[used, room]| [used, super::limit::whole(room)])
+}
+
 fn limited([used, room]: [u64; 2]) -> [u64; 2] {
     [used, super::limit::of(room)]
 }
@@ -628,13 +637,14 @@ pub(super) fn make() -> Result<(), String> {
             device, graphics, memory: said.DedicatedVideoMemory as u64, vendor: said.VendorId, pci_device: said.DeviceId,
             radeon, traces: can.traces(), ags, polling, _samplers: samplers,
         };
-        if CARD.set(selected).is_ok()
-            && let Some(card) = get()
-            && let Some(budget) = &card.polling
-        {
-            budget.start(card, || segments_with(query_memory));
+        if CARD.set(selected).is_ok() {
+            amd_ags::keep(session);
+            if let Some(card) = get()
+                && let Some(budget) = &card.polling
+            {
+                budget.start(card, || segments_with(query_memory));
+            }
         }
-        amd_ags::keep(session);
         return Ok(());
     }
     Err(if refused.is_empty() { "this PC has no graphics card".into() } else { refused.join("; ") })

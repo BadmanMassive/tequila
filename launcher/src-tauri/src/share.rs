@@ -44,6 +44,8 @@ const LOCAL_LAUNCH: &[&str] = &[
     "weatherFixReviewed",
     "consoleReviewed",
     "devUpdatesReviewed",
+    "gdeflateCacheMode",
+    "amdAgs",
 ];
 
 /// `settings.ini` keys tied to the monitor.

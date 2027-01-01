@@ -110,6 +110,7 @@ pub(super) struct Menu {
     limiter_seen: u64,
     raw_seen: &'static str,
     rr_paused: bool,
+    vipt_seen: String,
     exit_pending: bool,
     pub(super) mods: ModsPage,
 }
@@ -134,7 +135,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
 
         // 4. Ray Tracing
         "ray_tracing" | "ray_reconstruction" | "rr_preset" | "beer_rr" | "path_tracing"
-        | "standalone_rtao" | "distant_rt_shadows" | "hw_rt_host" | "hw_rt_positions"
+        | "standalone_rtao" | "vipt" | "vipt_profile" | "vipt_split" | "distant_rt_shadows" | "hw_rt_host" | "hw_rt_positions"
         | "hw_rt_compact" | "full_reflections" | "reflection_estimate" | "light_estimate"
         | "mirror_light" | "water_light" | "neutral_probe" | "fog_cap" | "shadow_lift"
         | "rt_directional_shadows" | "rt_local_shadows" | "rt_lod_light_shadows"
@@ -220,8 +221,8 @@ const UPSCALING_ORDER: &[&str] = &[
 /// Who makes them, how many, when they rest, then the delay.
 const FRAME_GEN_ORDER: &[&str] = &["frame_generator", "frame_generation", "cutscene_gate", "reflex", "amd_anti_lag2", "frame_warp", "frame_warp_reach"];
 const RAY_TRACING_ORDER: &[&str] = &[
-    "ray_tracing", "ray_reconstruction", "rr_preset", "beer_rr", "path_tracing",
-    "standalone_rtao", "distant_rt_shadows", "hw_rt_host", "hw_rt_positions",
+    "ray_tracing", "ray_reconstruction", "rr_preset", "beer_rr",
+    "vipt", "vipt_profile", "vipt_split", "standalone_rtao", "path_tracing", "distant_rt_shadows", "hw_rt_host", "hw_rt_positions",
     "hw_rt_compact", "full_reflections", "reflection_estimate", "light_estimate",
     "mirror_light", "water_light", "neutral_probe", "fog_cap", "shadow_lift",
     "rt_directional_shadows", "rt_local_shadows", "rt_lod_light_shadows", "rt_dynamic_shadows",
@@ -280,6 +281,9 @@ fn on_page(page: usize) -> PageRows {
     if page == FRAME_GEN_PAGE && render::antilag::requested().is_none() {
         all.retain(|o| o.def.target != Target::Ours(Ours::AntiLag2));
     }
+    if page == RAY_TRACING_PAGE && std::env::var("LARP_LEGACY_PT").ok().as_deref() != Some("1") {
+        all.retain(|o| o.def.key != "path_tracing");
+    }
     if page == HDR_FX_PAGE && render::hdr::is_renodx() {
         all.retain(|o| !matches!(o.def.key, "hdr_brightness_multiplier" | "hdr_peak_nits"));
     }
@@ -328,7 +332,7 @@ fn about_text(def: &Setting) -> &'static str {
 }
 
 fn default_is_off(def: &Setting) -> bool {
-    matches!(def.key, "pad_first_person" | "amd_anti_lag2") || matches!(def.target, Target::SharperTextures | Target::PathTracing | Target::StandaloneRtao)
+    matches!(def.key, "pad_first_person" | "amd_anti_lag2") || matches!(def.target, Target::SharperTextures | Target::PathTracing | Target::StandaloneRtao | Target::Vipt | Target::ViptSplit)
 }
 
 /// The choice a row's list is opened at.
@@ -385,7 +389,7 @@ fn text(o: &Shown, pick: Pick) -> String {
     if target == Target::PathTracing {
         return ["Off", "Lite", "Full"][pick.unwrap_or(0)].into();
     }
-    if target == Target::StandaloneRtao {
+    if matches!(target, Target::StandaloneRtao | Target::Vipt | Target::ViptSplit) {
         return if pick == Some(1) { "On" } else { "Off" }.into();
     }
     if o.def.key == "pad_first_person" {
@@ -419,6 +423,8 @@ fn text(o: &Shown, pick: Pick) -> String {
         None if target == Target::NrStyle => "default (Standard)".into(),
         Some(i) if target == Target::NrPreset => larp_game::settings::NR_PRESET_NAMES.get(i).copied().unwrap_or(o.def.choices[i].text).into(),
         None if target == Target::NrPreset => "default (Auto)".into(),
+        Some(i) if target == Target::ViptProfile => ["Normal", "Light", "High", "Max"][i].into(),
+        None if target == Target::ViptProfile => "default (Normal)".into(),
         Some(i) => o.def.choices[i].text.into(),
         None if o.usual.is_empty() => "title".into(),
         None if target.in_block() => format!("title ({})", o.usual),
@@ -709,7 +715,8 @@ impl Menu {
                 self.show();
             }
         } else if self.limiter_seen != advisor::generation()
-            || (self.page == RAY_TRACING_PAGE && (self.rr_paused != render::raw::rr_paused() || render::raw::armed() && self.raw_seen != render::raw::status()))
+            || (self.page == RAY_TRACING_PAGE
+                && (self.rr_paused != render::raw::rr_paused() || render::raw::armed() && self.raw_seen != render::raw::status() || self.vipt_seen != render::vipt::status()))
         {
             self.show();
         }
@@ -1022,6 +1029,7 @@ impl Menu {
         self.limiter_seen = advisor::generation();
         self.rr_paused = self.page == RAY_TRACING_PAGE && render::raw::rr_paused();
         self.raw_seen = if self.page == RAY_TRACING_PAGE { render::raw::status() } else { "" };
+        self.vipt_seen = if self.page == RAY_TRACING_PAGE { render::vipt::status() } else { String::new() };
         overlay::show(match self.page {
             CONTROLS_PAGE => self.controls_panel(),
             MODS_PAGE => self.mods_panel(),
@@ -1112,6 +1120,15 @@ impl Menu {
                     reason.unwrap_or_else(|| larp_core::i18n::text("menu.f10.pt_next_reset"))
                 };
                 (detail.to_owned(), if reason.is_some() { Tone::Later } else { Tone::Now }, status(o))
+            }
+            Some(o) if matches!(o.def.target, Target::Vipt | Target::ViptProfile | Target::ViptSplit) => {
+                // (What it still needs is said and never turned on here: those options are the player's.)
+                let tone = match (render::vipt::on(), render::vipt::runs()) {
+                    (false, _) => Tone::Dim,
+                    (true, true) => Tone::Now,
+                    (true, false) => Tone::Later,
+                };
+                (render::vipt::status(), tone, status(o))
             }
             Some(o) if o.def.target == Target::RayReconstruction && paused => (
                 larp_core::i18n::text("menu.f10.rr_paused").to_owned(), Tone::Later, render::raw::LOW_VRAM.into()

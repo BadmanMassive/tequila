@@ -68,6 +68,10 @@ pub enum Target {
     RayReconstruction,
     PathTracing,
     StandaloneRtao,
+    /// VIPT's path traced light, which of its profiles, and whether the left half of the picture keeps the game's own.
+    Vipt,
+    ViptProfile,
+    ViptSplit,
     /// DLSS's model, as NGX's number for it (11 K, 13 M); not chosen: M, and K at the full size.
     DlssPreset,
     /// Ray Reconstruction's (4 D, 5 E); not chosen: the library's own choice.
@@ -275,7 +279,8 @@ impl Target {
             Target::NrColorTone => Some("100%"),
             Target::HudPlacement => Some("centered"),
             Target::HudScale => Some("100%"),
-            Target::RayReconstruction | Target::PathTracing | Target::StandaloneRtao | Target::Fsr4Int8 => Some("off"),
+            Target::RayReconstruction | Target::PathTracing | Target::StandaloneRtao | Target::Vipt | Target::ViptSplit | Target::Fsr4Int8 => Some("off"),
+            Target::ViptProfile => Some("normal"),
             Target::DlssPreset => Some("m, k on RTX 20 and 30"),
             Target::RrPreset => Some("auto"),
             Target::NeuralRendering => Some("off"),
@@ -344,6 +349,9 @@ impl Target {
             | Target::RayReconstruction
             | Target::PathTracing
             | Target::StandaloneRtao
+            | Target::Vipt
+            | Target::ViptProfile
+            | Target::ViptSplit
             | Target::DlssPreset
             | Target::RrPreset
             | Target::Fsr4Int8
@@ -1801,6 +1809,37 @@ pub const SETTINGS: &[Setting] = &[
         choices: SWITCH,
         when: When::Reset,
         env: Some("LARP_STANDALONE_RTAO"),
+    },
+    // VIPT 0.4.2 by noasden (https://github.com/noasden/VIPT), GPL-3.0-or-later
+    Setting {
+        key: "vipt",
+        page: Page::Picture,
+        label: "VIPT Path Tracing",
+        about: "VIPT 0.4.2 by noasden. Path traced sun, lamps, bounced light and reflections. Requires ray tracing, DLSS and Ray Reconstruction. The first start takes a minute or more.",
+        target: Target::Vipt,
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vipt_profile",
+        page: Page::Picture,
+        label: "VIPT profile",
+        about: "How many rays VIPT may use. Normal is meant for most cards, light is the fastest, high and max cost much more.",
+        target: Target::ViptProfile,
+        choices: &[c("normal", 0.0), c("light", 1.0), c("high", 2.0), c("max", 3.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vipt_split",
+        page: Page::Picture,
+        label: "VIPT comparison",
+        about: "The left half of the picture keeps the game's own light, the right half has VIPT's.",
+        target: Target::ViptSplit,
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "rr_preset",

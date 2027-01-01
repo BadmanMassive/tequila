@@ -717,7 +717,13 @@ fn tell(o: &Opt) {
         Target::Fsr4Int8 => crate::render::fsr::ask_own(value == Some(1.0)),
         Target::FsrVersion => crate::render::fsr::ask_3_1(value == Some(3.1)),
         Target::PathTracing => {
-            let mode = crate::render::pt::ProfileMode::from_u8(value.unwrap_or_default() as u8);
+            // VIPT 0.4.2 by noasden replaces legacy Native Path Tracing unless LARP_LEGACY_PT=1.
+            let legacy = std::env::var("LARP_LEGACY_PT").ok().as_deref() == Some("1");
+            let mode = if legacy {
+                crate::render::pt::ProfileMode::from_u8(value.unwrap_or_default() as u8)
+            } else {
+                crate::render::pt::ProfileMode::Off
+            };
             if let Err(why) = crate::render::pt::ask_mode(mode as u8) {
                 tracing::warn!(why, ?mode, "Path Tracing unavailable");
             }
@@ -727,6 +733,9 @@ fn tell(o: &Opt) {
                 tracing::warn!(why, "Standalone RTAO unavailable");
             }
         }
+        Target::Vipt => crate::render::vipt::ask(value == Some(1.0)),
+        Target::ViptProfile => crate::render::vipt::ask_profile(["normal", "light", "high", "max"][value.map_or(0, |v| v as usize).min(3)]),
+        Target::ViptSplit => crate::render::vipt::ask_split(value == Some(1.0)),
         Target::RayReconstruction => {
             crate::render::rr::ask_force(value == Some(2.0));
             crate::render::rr::ask(value.is_some_and(|v| v != 0.0));
@@ -1134,6 +1143,42 @@ fn keep_later_value(path: PathBuf, def: &'static Setting, value: &'static str) -
         .spawn(written)
         .inspect_err(|e| tracing::warn!("settings: what was changed is not kept: {e}"))
         .ok()
+}
+
+/// End: VIPT's light on or off until the game ends; the file keeps what the menu says. (That it is on is said when it is seen: `render::vipt::owe`.)
+pub(crate) fn turn_vipt() {
+    use crate::render::vipt;
+    if !vipt::on() {
+        return begin_vipt();
+    }
+    vipt::off_for_now();
+    let said = try_out("vipt", "off");
+    crate::panels::brief(said.as_ref().err().map_or("VIPT off", String::as_str));
+}
+
+fn begin_vipt() {
+    use crate::render::vipt;
+    if let Err(why) = try_out("vipt", "on") {
+        return crate::panels::brief(&format!("VIPT: {why}"));
+    }
+    vipt::owe();
+    if !vipt::ready() {
+        crate::panels::brief("VIPT is starting: a few seconds, the first time a minute or more");
+    }
+}
+
+/// Shift and End: that light beside the game's own, or over the whole picture. While it is off this turns it on, to be compared.
+pub(crate) fn turn_vipt_split() {
+    use crate::render::vipt;
+    let on = vipt::on();
+    let both = !on || !vipt::split();
+    if let Err(why) = try_out("vipt_split", if both { "on" } else { "off" }) {
+        return crate::panels::brief(&format!("VIPT: {why}"));
+    }
+    if !on || !vipt::runs() {
+        return begin_vipt();
+    }
+    crate::panels::brief(if both { vipt::BOTH } else { vipt::WHOLE });
 }
 
 /// Its key: neural rendering on or off, at once; the file keeps it, as the menu's row does.

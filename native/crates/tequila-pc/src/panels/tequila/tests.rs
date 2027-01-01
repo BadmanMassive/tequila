@@ -486,9 +486,11 @@ fn tracing_cycles_from_off_without_duplicate_defaults() {
     let page = menu::RAY_TRACING_PAGE;
     m.page = page;
     assert_eq!(m.page, page);
+    assert!(!m.rows().contains(&"path_tracing"), "legacy path_tracing is replaced by VIPT");
     for (key, values) in [
-        ("path_tracing", &["lite", "full", "off"][..]),
         ("standalone_rtao", &["on", "off"][..]),
+        // (Not "vipt" itself: once on it counts as seen, and its own tests look at it as nobody asked for it.)
+        ("vipt_split", &["on", "off"][..]),
     ] {
         assert_eq!(pick(key), None);
         m.cursor[page] = m.rows().iter().position(|&k| k == key).unwrap();
@@ -510,6 +512,31 @@ fn tracing_cycles_from_off_without_duplicate_defaults() {
     }
     press(&mut m, f1::TOGGLE);
     std::fs::write(&file, original).unwrap();
+    settings::load(file);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// VIPT's three rows say in their card what it does now, in the renderer's own words, and its profiles are written as the other names are.
+#[test]
+fn the_rows_of_vipt_say_what_it_does() {
+    let _one = settings::alone();
+    let folder = folder("vipt");
+    let file = folder.join("settings.ini");
+    std::fs::write(&file, "[picture]\nvipt_profile = high\n").unwrap();
+    settings::load(file.clone());
+    for (key, value) in [("vipt", "Off"), ("vipt_profile", "High"), ("vipt_split", "Off")] {
+        let mut menu = menu::Menu::default();
+        menu.page = menu::RAY_TRACING_PAGE;
+        menu.cursor[menu::RAY_TRACING_PAGE] = menu.rows().iter().position(|&k| k == key).unwrap();
+        menu.scroll();
+        let panel = menu.panel("");
+        let selected = panel.rows.iter().find(|r| r.band == overlay::Band::Selected).unwrap();
+        assert_eq!(selected.spans[1].text, value, "{key}");
+        let details = &panel.rows[panel.rows.len() - 5..];
+        assert_eq!(details[0].spans[0].text, render::vipt::status(), "{key}");
+        assert_eq!(details[0].spans[0].tone, overlay::Tone::Dim, "{key}");
+    }
+    std::fs::write(&file, "[picture]\n").unwrap();
     settings::load(file);
     std::fs::remove_dir_all(folder).unwrap();
 }

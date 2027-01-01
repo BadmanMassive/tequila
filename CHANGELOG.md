@@ -1,6 +1,29 @@
 # Changelog — Tequila
 
-## Unreleased
+## v1.2.0-rc1 (2026-12-31)
+
+### New Path Tracing — VIPT 0.4.2 (by noasden)
+- **VIPT 0.4.2 replaces legacy Native Path Tracing:** Built directly into Tequila Native (no extra loader, DLL, or `render.pack` change) from **[noasden/VIPT](https://github.com/noasden/VIPT)** (v0.4.2, `ae459e87`, GPL-3.0-or-later with author permission).
+- **Profiles & live controls:** Adds **VIPT Path Tracing**, **VIPT profile** (`Light`, `Normal`, `High`, `Max`), and **VIPT comparison** split-screen rows in F10, F1, Quick Card, and the Launcher Ray Tracing tab (all 13 Native and 15 Launcher languages), with **`End`** live toggle and **`Shift + End`** split comparison. Requires NVIDIA RTX + DLSS + Ray Reconstruction; off by default. Legacy `path_tracing` entries in `settings.ini` remain harmlessly readable and no longer block VIPT (`LARP_LEGACY_PT=1` restores the legacy backend if needed).
+
+### Native 8-Worker + Async Compute Fix
+- **Async Compute active with 6–8 Subrender Workers in Native (#353):** Keeps Async Compute ON for 8-worker profiles on Native discrete non-AMD GPUs (including AMD X3D / Intel hybrid profiles), treats `LARP_SUBRENDER_WORKERS=0` as `auto`, scopes the 5-worker lockout and migration warning strictly to Classic, and updates Launcher CPU Profile notes.
+
+### EngineHook & EngineHook-Revamped 4-Pillar Integration
+*(Credits: **EngineHook**, **SavageCore**, **Volteone**, **Gamerviciado**, and **Darner**, GPL-3.0-or-later — see `ATTRIBUTION.md`.)*
+- **Pillar 1 — Frame Pacing, True Native, Shader Cache & Visuals (#354, #355, #356, #357, #359):**
+  - **Windows shader cache persistence fix + one-shot PSO protection:** Eliminates the `4,096 B` Windows shader cache wipe on subsequent boots (keeping fast 13 ms startup checks after first preparation) and holds one-shot engine draws until their pipeline is ready (`LARP_PC_NO_DROP_ONCE=0`, `LARP_PC_PREPARE_GROWTH=0`, `LARP_PC_PREPARE_PROBE_DEV=1`).
+  - **True Native `Upscaler = Off`:** Locks scene and resolve scales to 1.0 when Upscaler is Off so no hidden internal upscale runs (`LARP_PC_TRUE_NATIVE_OFF=0`).
+  - **Pre-input frame pacing & V-Sync DLSS FG tick hold:** Waits before input is polled under frame limits and accounts for generated frames under V-Sync (`LARP_PC_PREINPUT_PACE`, `LARP_PC_REFLEX_VSYNC_HOLD=0`).
+  - **Tile-mean local lamp shadows & linear BT.2020 HDR10 HUD blending:** Adapts Gamerviciado's EngineHook `5d3fec2` and `857db75` visual fixes (`LARP_PC_LAMP_TILE_MEAN=0`, `LARP_PC_HDR_LINEAR_UI=0`).
+- **Pillar 2 — In-Memory `.ysc` Script Repairs, High-FPS Timers, AMD AGS & Linux/Proton Parity (#358, #360, #361, #363):**
+  - **In-memory `.ysc` script repairs & high-FPS frame-time scaling:** Byte-verified script link-time patches (6 default, 12 opt-in) and 42 verified frame-time timer scaling rows (`LARP_PC_SCRIPT_FIXES`, `LARP_PC_SCRIPT_TIME_FIX`).
+  - **Dynamic AMD AGS runtime:** Dynamically loads `amd_ags_x64.dll` beside the executable on AMD GPUs when opted in (`LARP_PC_AMD_AGS`).
+  - **Linux / Proton / vkd3d-proton & RADV parity:** Guards translated D3D12 descriptor layouts and polls Wine DXGI VRAM budgets off the render thread (`LARP_PC_PROTON_OPT=0`).
+- **Pillar 3 — Structured SSA Shader Decompiler, 11 Verified DXIL Passes & Differential Prover (#362, #364, #365, #366, #367, #369):**
+  - Imports `tequila-ssa-decompiler` as a runtime-targetable workspace crate, adds 11 opt-in DXIL optimization passes (`LARP_PACK_SSA_SAVINGS`, validated across 3,464 live `render.pack` shaders on NVIDIA/AMD/RADV/Intel), adds root-ABI bridge (`eh_abi_bridge`), shader tuning catalog (`eh_tuning_rows`), content-deduped prepare (`LARP_PC_PREPARE_BY_CONTENT=0`, omitting unused packed forms), and offline WARP differential shader prover (`tools/ssa_diff_prover`).
+- **Pillar 4 — Groundwork for a DirectStorage texture cache, Mod Guard & Batch Contexts (#368, #370, #371, #372, #373):**
+  - The store, the DirectStorage 1.4 GPU-decompression loader, the encoder and the mod-aware bypass (Mod Manager V2 / RPF9) of a **Fast-Stream Cache** are in the code, but nothing fills the cache yet, so it has no effect and the launcher does not offer it. Textures are read from the game's files as before. Also adds headroom for 16 retail batch contexts.
 
 ### Menus
 - **Graphics and frame generation have menus of their own (Launcher and Native):** the launcher has the graphics settings in new tabs, and frame generation in three modes of which one is on: the game's own, OptiScaler or MFG Unlocker. F10 in Native has a page for frame generation, its rest in cutscenes, Reflex, Anti-Lag 2 and Frame Warp, apart from the upscalers.
@@ -31,9 +54,7 @@
 - **Softer rain (Classic and Native):** a raindrop is thinner than a pixel, so it was drawn as a broken line of hard dots. Long, falling drops are at least a pixel and a half wide now, and fainter by as much, so the rain is not heavier. Splashes on the road stay as they were. `LARP_RAIN_WIDTH=0` turns this off.
 - **Lit windows in far towers flicker less (Classic and Native):** slats and curtains finer than a pixel were read once, so they were there in one picture and gone in the next. They are read at four places of the pixel. `LARP_TOWER_WINDOWS=0` turns this off. (After **LarpSandwich Native**.)
 
-## v1.1.0-rc1 (2026-12-31)
-
-The release candidate of Tequila v1.1.0, made by **recompdev** from v1.0.1-rc1. It brings the fork's work since v1.0.1-rc2 together with fixes from other projects. Native renderer changes from `Ememas07#121` and `#124` that are not named here (among them a new way of clearing card memory and larger texture reserves) are not in it. No published version had them.
+## v1.1.0 (2026-12-31)
 
 - **Shader compatibility:** Native rebuilds `render.pack` automatically once at the next start, and Classic refreshes changed programs automatically (#502, `tequila-dev#349`). No reinstall is required.
 
