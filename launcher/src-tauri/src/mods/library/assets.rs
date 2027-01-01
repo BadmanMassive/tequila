@@ -11,8 +11,28 @@ const STREAM: &[&str] = &[
 const DATA: &[&str] = &["panim", "wav", "ogg", "json", "bin", "xml", "meta"];
 /// Also found in the folders that have no format of their own.
 const MEDIA: &[&str] = &[
-    "dgtex", "mp3", "flac", "opus", "awc", "rel", "dat", "png", "jpg", "jpeg", "webp", "dds",
-    "ttf", "otf", "rpf", "ytd", "ydr", "ymt", "yft",
+    "dgtex",
+    "mp3",
+    "flac",
+    "opus",
+    "awc",
+    "rel",
+    "dat",
+    "png",
+    "jpg",
+    "jpeg",
+    "webp",
+    "dds",
+    "ttf",
+    "otf",
+    "rpf",
+    "ytd",
+    "ydr",
+    "ymt",
+    "yft",
+    "ttpf",
+    "costume",
+    "character",
 ];
 
 pub(super) fn recognized(rel: &str) -> bool {
@@ -30,14 +50,16 @@ pub(super) fn recognized(rel: &str) -> bool {
             "audio" | "fonts" | "intimacy" | "rpf" | "common" => {
                 is(STREAM) || is(DATA) || is(MEDIA)
             }
-            _ => false,
+            _ => is(&["ttpf", "costume", "character"]),
         }
 }
 
 /// A file name that only a mod's content has, wherever an archive puts it.
 pub(super) fn content(file: &str) -> bool {
-    install::has_extension(file, &["asi", "dll", "lua", "luau", "dxbc", "dgtex", "panim", "rpf"])
-        || install::has_extension(file, STREAM)
+    const CONTENT: &[&str] = &[
+        "asi", "dll", "lua", "luau", "dxbc", "dgtex", "panim", "rpf", "ttpf", "costume",
+    ];
+    install::has_extension(file, CONTENT) || install::has_extension(file, STREAM)
 }
 
 pub(super) fn active_file(rel: &str) -> bool {
@@ -335,12 +357,18 @@ mod tests {
     fn only_vise_data_in_the_expected_directories_is_mirrored() {
         assert!(recognized("mods/Stream/A/B.ZMAP"));
         assert!(recognized("mods/Textures/Name.DGTEX"));
+        assert!(content("doom_body.TTPF") && content("doom.costume"));
         for rel in [
             "mods/audio/a.wav",
             "mods/fonts/a.ttf",
             "mods/intimacy/x/a.panim",
             "mods/rpf/a.rpf",
             "mods/common/a.meta",
+            "mods/common/a.ttpf",
+            "mods/common/a.costume",
+            "mods/doom/doom.costume",
+            "mods/doom/doom_body.ttpf",
+            "mods/doom/hero.character",
             "mods/stream/a.panim",
             "mods/textures/a.json",
         ] {
