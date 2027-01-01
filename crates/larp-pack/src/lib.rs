@@ -18,6 +18,7 @@ use larp_shader::{Container, FourCC, HwStage, NativeProgram};
 mod ballots;
 mod strands;
 pub mod bindings;
+pub mod eh_abi_bridge;
 mod handed;
 mod ours;
 /// The passes that only make a program cheaper (`LARP_PACK_SSA_SAVINGS`).
@@ -381,7 +382,8 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     let calibration = emit::hdr_join::needs_layer_constants(hash);
     let titles = |stage: Stage, form: u8, note: Option<String>| -> Result<Made, String> {
         let (host, _) = chosen(container, stage == Stage::Quad)?;
-        Ok(Made { hash, stage, bindings: bindings::written_for(&host, &native, Some(hash))?, code: with_whole_ballots(host.dxil, stage, native.wave64), ours: false, form, note })
+        let stock = Made { hash, stage, bindings: bindings::written_for(&host, &native, Some(hash))?, code: with_whole_ballots(host.dxil, stage, native.wave64), ours: false, form, note };
+        Ok(eh_abi_bridge::translate_or_stock(stock, container))
     };
     let missing = |why: String| Missing { hash, stage: Some(stage), why };
     // Darner f45d664 (GPL-3.0-or-later). The regular translation and raw RT forms
