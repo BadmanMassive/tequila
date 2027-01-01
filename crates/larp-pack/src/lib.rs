@@ -18,6 +18,7 @@ use larp_shader::{Container, FourCC, HwStage, NativeProgram};
 mod ballots;
 mod strands;
 pub mod bindings;
+pub mod eh_abi_bridge;
 mod handed;
 mod ours;
 
@@ -368,7 +369,8 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     let calibration = emit::hdr_join::needs_layer_constants(hash);
     let titles = |stage: Stage, form: u8, note: Option<String>| -> Result<Made, String> {
         let (host, _) = chosen(container, stage == Stage::Quad)?;
-        Ok(Made { hash, stage, bindings: bindings::written_for(&host, &native, Some(hash))?, code: with_whole_ballots(host.dxil, stage, native.wave64), ours: false, form, note })
+        let stock = Made { hash, stage, bindings: bindings::written_for(&host, &native, Some(hash))?, code: with_whole_ballots(host.dxil, stage, native.wave64), ours: false, form, note };
+        Ok(eh_abi_bridge::translate_or_stock(stock, container))
     };
     let missing = |why: String| Missing { hash, stage: Some(stage), why };
     // Darner f45d664 (GPL-3.0-or-later). The regular translation and raw RT forms
@@ -989,7 +991,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "1652c645d0c1b416";
+        const LOOKED_AT: &str = "40c6560f1f63b47d";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));

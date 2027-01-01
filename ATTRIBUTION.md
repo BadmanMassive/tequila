@@ -343,3 +343,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Native shader binding bridge
+
+The binding comparison in `docs/EH_DECOMPILER_ABI_MAP.md` and the register mapping in `crates/larp-pack/src/eh_abi_bridge.rs` draw on **EngineHook** (`SavageCore/EngineHook`, `a0f91fc` and `d20f72b`) and **EngineHook-Revamped** (`Volteone/EngineHook-Revamped`, `8246067`), GPL-3.0-or-later. Credit also goes to **Gamerviciado** and to **Darner** (Leila and the Native pack lineage), GPL-3.0-or-later. The bridge uses Tequila's existing pack writer and renderer conventions.
