@@ -478,6 +478,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_WDDM_BATCH",
     "LARP_NATIVE_FENCE_WAIT",
     "LARP_NODE_WAIT_S",
+    "LARP_NODE_WAIT_BREAK",
     "LARP_V2_DESC_FAST",
     "LARP_DESC_LEND",
     "LARP_DESC_WAIT_MS",
@@ -1760,7 +1761,7 @@ mod tests {
             "LARP_DIV4_PATCH", "LARP_FAST_TANF", "LARP_ANIM_LPT_PRIO", "LARP_STREAM_BIT_TEST_OR",
             "LARP_RECORD_POOL",
             "LARP_PARALLEL_HEAP_PASS", "LARP_HEAP_PASS_TRACE_MS", "LARP_DESC_LEND", "LARP_DESC_WAIT_MS",
-            "LARP_DESC_HOLD", "LARP_SCRIPT_NULL",
+            "LARP_DESC_HOLD", "LARP_SCRIPT_NULL", "LARP_NODE_WAIT_BREAK",
         ] {
             let entries = with(key).unwrap_or_else(|| panic!("{key} invalidated the manifest"));
             assert_eq!(entries.get(&name(1)), Some(&name(2)));
@@ -1826,7 +1827,7 @@ mod tests {
             "LARP_AUDIO_PACER_HIRES", "LARP_JOB_FUTEX", "LARP_TTAS_SPINFIX", "LARP_JOIN_WAKE",
             "LARP_JOINWAKE_5DF640", "LARP_PHASE_AWARE_SPIN", "LARP_SYSDEP_LINKED_RECHECK",
             "LARP_PARALLEL_HEAP_PASS", "LARP_HEAP_PASS_TRACE_MS", "LARP_DESC_LEND", "LARP_DESC_WAIT_MS",
-            "LARP_DESC_HOLD", "LARP_SCRIPT_NULL",
+            "LARP_DESC_HOLD", "LARP_SCRIPT_NULL", "LARP_NODE_WAIT_BREAK",
         ] {
             assert!(RUNTIME_ONLY.contains(&knob), "{knob} must be runtime-only");
         }
