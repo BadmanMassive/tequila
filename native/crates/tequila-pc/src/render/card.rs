@@ -149,7 +149,11 @@ pub(super) fn memory_used() -> Option<[u64; 2]> {
 
 /// The same without what is asked for just now ([`super::limit::ask`]): for whoever asked.
 pub(super) fn given() -> Option<[u64; 2]> {
-    memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL).map(|[used, room]| [used, super::limit::whole(room)])
+    let local = match polling() {
+        Some(budget) => budget.read()[0],
+        None => query_memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL),
+    };
+    local.map(|[used, room]| [used, super::limit::whole(room)])
 }
 
 fn limited([used, room]: [u64; 2]) -> [u64; 2] {
