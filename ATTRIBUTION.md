@@ -304,6 +304,8 @@ In addition to Tequila's own development (**recompdev**, **Xmarc**), Tequila bui
   - **kole07139** (`Ememas07/tequila` #128): the radar's corner grows with what lies across its edge (`native/crates/tequila-pc/shaders/screen.hlsl`, `render/screen.rs`).
   - **Sebastiannnnnnnnnnnnnnnn** (`Ememas07/tequila` #110, #111): padded shards for `keeps` and `shows` (`render/views.rs`) and the AVX-512 and VAES sum of a texture's bytes (`render/files.rs`).
   - **napfkuchen1** (#552): a scene's camera is destroyed only once no frame reads it (`scene/camera.rs`). **ranyery** (#532): the benchmark's cameras (`scene/bench.rs`).
+  - **napfkuchen1** (#615): the scale of the exposure that DLSS finds itself (`render/dlss.rs`).
+  - **BUZZARDGTA** (#620, #621, #622, #624, #625, #626, #628, #630, #631, #632, GPL-3.0-or-later): Classic fixes for barriers, memory, uploads, fences, saves, locks and crashes, adapted from **ClemEsBot1**'s `vodka-continued` and the projects named in each file.
   - **MagdalenaBaie** (#572): the update profile's sync, job bodies and mixer (`engine/update_profile.rs`). **Ayu889900** (#562): hair in the lamps' ray tracing scene (`engine/hair.rs`).
   - **jackgragas** (#547): more unused textures kept on cards with room (`render/files.rs`). **BadmanMassive** (#541): the limit's free part for file textures (`render/limit.rs`).
 - **Tequila v1.1.0** community and upstream contributions (all GPL-3.0-or-later):

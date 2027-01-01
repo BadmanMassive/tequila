@@ -5,6 +5,16 @@
 ### New
 - **Neural Rendering by OptiScaler-F5 (Launcher, experimental, off by default):** DLSS 5 from **janblade**'s fork of OptiScaler instead of Tequila's own, which stays off meanwhile. Works in the OptiScaler mode under Frame generation, on GeForce RTX cards. The Runtimes page downloads it from the project's own release, and Insert opens its menu while you play. `LARP_NEURAL_RENDERING=0` is set for such a start.
 
+### Fixes
+- **Thin leaves and light ropes stay clear with DLSS (Native, `recompdev#615`):** DLSS took the picture for brighter than it is when it found the exposure itself. Not with Ray Reconstruction. `LARP_DLSS_EXPOSURE_SCALE=1` brings the old picture back. By **napfkuchen1**.
+- **Classic, all by BUZZARDGTA:**
+  - Saves that are still being written are finished before a graphics card failure ends the game (`recompdev#625`).
+  - The picture no longer flashes when the phone is opened or closed; `LARP_PHONE_EXPOSURE=0` turns that off (`recompdev#632`).
+  - Guards for a crash on the title screen (`LARP_KIND_LOOKUP_GUARD=0` turns it off, `recompdev#630`) and for a missing object in the game's scripts (`LARP_SCRIPT_NULL=0`, also safer in Native, `recompdev#626`).
+  - Room for more world objects, as Native has (`LARP_OBJECT_ROOM=0`, `recompdev#631`).
+  - A wait for the graphics card that could last for ever, memory that could be read before it was renewed, split texture barriers and large uploads (`recompdev#624`, `recompdev#621`, `recompdev#620`, `recompdev#622`).
+  - A lock that looks stuck is only reported now, not broken; `LARP_NODE_WAIT_BREAK=1` breaks it as before (`recompdev#628`).
+
 ## v1.2.0-rc2 (2027-01-01)
 
 **A closed test:** the launcher asks for the test's password at the first Play. Without it, a released version can be chosen again from the same window.
