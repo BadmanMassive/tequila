@@ -45,9 +45,9 @@ use super::driver::Place;
 use super::filling::{self, Memory};
 use super::finished::{self, Finished, Mark, repairs};
 use super::pack::Pack;
-use super::pipelines::{Missing, Pipelines, Scan, pair_key};
+use super::pipelines::{Missing, PairKey, Pipelines, Scan, pair_key};
 use super::start::{Places, broken as known_broken, folder, kept, known};
-use super::{card, created, driver, raw, raw_shadows, theirs, trial};
+use super::{card, created, driver, prepare_dedup, raw, raw_shadows, theirs, trial};
 use crate::panels::waiting::{self, Wish};
 use crate::system::ending::Bound;
 use crate::system::{gone, roomy};
@@ -1365,7 +1365,8 @@ fn all(
             super::pipelines::shader_bytes(pack, of, *quad)
         };
         let lpt = lpt().then_some(&bytes as &dyn Fn(usize) -> usize);
-        let (costs, gate) = PairGate::new(&wanted, &missing, threads, &|of| pipelines.work(of), lpt);
+        let families = prepare_dedup::families(pack, &wanted, &missing);
+        let (costs, gate) = PairGate::of(&wanted, &missing, &families, threads, &|of| pipelines.work(of), lpt);
         let mut jobs = missing.into_iter().zip(costs).enumerate().peekable();
         let mut turn: Vec<(Wanted, u32, Option<usize>, Option<usize>)> = wanted.into_iter().enumerate().filter_map(|(i, (_, of))| {
             jobs.next_if(|(_, ((index, _), _))| *index == i).map(|(k, (_, work))| (of, work, suspected.get(&i).copied(), Some(k)))
@@ -1540,17 +1541,27 @@ struct PairQueues {
 }
 
 impl PairGate {
+    /// With families by the hashes of the programs.
+    #[cfg(test)]
     fn new(
         wanted: &[(u8, Wanted)], missing: &[(usize, Missing)], threads: usize, work: &dyn Fn(&Pipeline) -> u32,
+        shader_bytes: Option<&dyn Fn(usize) -> usize>,
+    ) -> (Vec<u32>, Self) {
+        let families: Vec<_> = missing.iter().map(|&(i, _)| pair_key(&wanted[i].1.0, wanted[i].1.1)).collect();
+        Self::of(wanted, missing, &families, threads, work, shader_bytes)
+    }
+
+    /// `families`: for each of `missing`, which programs it has ([`prepare_dedup::families`]).
+    fn of(
+        wanted: &[(u8, Wanted)], missing: &[(usize, Missing)], families: &[PairKey], threads: usize, work: &dyn Fn(&Pipeline) -> u32,
         shader_bytes: Option<&dyn Fn(usize) -> usize>,
     ) -> (Vec<u32>, Self) {
         let mut groups = HashMap::new();
         let mut costs = vec![AGAIN; missing.len()];
         let mut queues = PairQueues::default();
         let mut seeds = Vec::new();
-        for (k, &(i, what)) in missing.iter().enumerate() {
-            let (of, quad) = &wanted[i].1;
-            let (seed, others) = groups.entry(pair_key(of, *quad)).or_insert_with(|| (k, Vec::new()));
+        for (k, (&(_, what), family)) in missing.iter().zip(families).enumerate() {
+            let (seed, others) = groups.entry(*family).or_insert_with(|| (k, Vec::new()));
             if k != *seed {
                 // A whole compile warms the shaders even when the first
                 // description encountered only needs its driver half restored.
@@ -1593,16 +1604,16 @@ impl PairGate {
         let (mut mesh, mut pixel, mut occupied) = (HashMap::new(), HashMap::new(), HashSet::new());
         let (mut next, mut spread) = (0, Vec::new());
         for seed in seeds {
-            let p = &of(seed).1.0;
-            if first(p) {
+            let ([_, mesh_of, _, pixel_of], ..) = families[seed];
+            if first(&of(seed).1.0) {
                 queues.compute_seeds.push_back(seed);
                 continue;
             }
             let mut slot = next;
-            if let Some(until) = p.mesh.and_then(|h| mesh.get(&h)) {
+            if let Some(until) = mesh_of.and_then(|h| mesh.get(&h)) {
                 slot = slot.max(*until);
             }
-            if let Some(until) = p.pixel.and_then(|h| pixel.get(&h)) {
+            if let Some(until) = pixel_of.and_then(|h| pixel.get(&h)) {
                 slot = slot.max(*until);
             }
             while !occupied.insert(slot) {
@@ -1611,10 +1622,10 @@ impl PairGate {
             while occupied.contains(&next) {
                 next += 1;
             }
-            if let Some(h) = p.mesh {
+            if let Some(h) = mesh_of {
                 mesh.insert(h, slot + width);
             }
-            if let Some(h) = p.pixel {
+            if let Some(h) = pixel_of {
                 pixel.insert(h, slot + width);
             }
             spread.push((slot, seed));
@@ -1947,6 +1958,35 @@ mod memory_tests {
         assert!(dispatch(1000, 4, None, &mut |n| { progress = n; true }, &run, &mut limit).unwrap());
         assert_eq!(progress, 1000);
         assert_eq!(*lock(&completed), (0..1000).collect::<Vec<_>>());
+    }
+}
+
+#[cfg(test)]
+mod family_tests {
+    use super::*;
+
+    /// Twins under other hashes wait for the first of them, and nothing is made in the place of another: every pipeline has its own turn.
+    #[test]
+    fn twins_go_behind_the_first_of_their_family() {
+        let draw = |mesh, pixel| (0, (Pipeline { mesh: Some(mesh), pixel: Some(pixel), compute: None, vertex: None, graphics: None, form: 0 }, false));
+        let wanted = [draw(1, 11), draw(2, 12), draw(3, 13), draw(2, 12)];
+        let missing: Vec<_> = (0..wanted.len()).map(|i| (i, Missing::Whole)).collect();
+        let key = |i: usize| pair_key(&wanted[i].1.0, false);
+        for spread in [false, true] {
+            let bytes = |k: usize| 100 - k;
+            let bytes = (!spread).then_some(&bytes as &dyn Fn(usize) -> usize);
+            let (costs, gate) = PairGate::of(&wanted, &missing, &[key(0), key(0), key(2), key(0)], 4, &|_| 100, bytes);
+            assert_eq!(costs, [100, AGAIN, 100, AGAIN]);
+            assert_eq!([gate.take(), gate.take(), gate.take()], [Some((0, true)), Some((2, true)), None]);
+            gate.finished(0);
+            let mut rest = [gate.take(), gate.take()];
+            rest.sort();
+            assert_eq!((rest, gate.take()), ([Some((1, false)), Some((3, false))], None));
+            // By their hashes alone two threads have the twins at once.
+            let (costs, gate) = PairGate::new(&wanted, &missing, 4, &|_| 100, bytes);
+            assert_eq!(costs, [100, 100, 100, AGAIN]);
+            assert!([gate.take(), gate.take()].contains(&Some((1, true))));
+        }
     }
 }
 
