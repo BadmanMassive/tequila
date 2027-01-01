@@ -101,6 +101,7 @@ mod repairguard;
 mod requests;
 mod rt_gather;
 mod script_fixes;
+mod script_time;
 pub mod shapes;
 mod shared_pages;
 mod slots;
@@ -286,6 +287,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         // Verify the constructor bytes before any entry-point hook on `+0x3e091c0`, e.g. `script_time`.)
         script_fixes::install(base);
         at_speed::install(base);
+        script_time::install(crate::title::BUILD, base)?;
         first_person::install(base, hooks)?;
         view_angle::install(base)?;
         crowds::install(base, hooks)?;
