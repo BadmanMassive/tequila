@@ -113,7 +113,7 @@ impl Limits {
     }
 }
 
-fn free_space(dir: &Path) -> Option<u64> {
+pub(super) fn free_space(dir: &Path) -> Option<u64> {
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let mut free = 0;
     // SAFETY: the name ends in a zero and the number outlives the call.
@@ -167,6 +167,7 @@ pub(crate) enum Refused {
 pub(crate) struct Store {
     shared: Arc<Shared>,
     largest: u64,
+    cap: u64,
     writer: Option<JoinHandle<()>>,
 }
 
@@ -187,7 +188,7 @@ impl Store {
         let shared = disk.shared.clone();
         let batch = BATCH.min(limits.segment / 4);
         let writer = std::thread::Builder::new().name("gdeflate store".into()).spawn(move || write(disk, &hear, batch))?;
-        Ok(Self { shared, largest: limits.segment, writer: Some(writer) })
+        Ok(Self { shared, largest: limits.segment, cap: limits.cap, writer: Some(writer) })
     }
 
     /// One for each thread that looks things up.
@@ -221,6 +222,19 @@ impl Store {
         let gone = || io::Error::from(io::ErrorKind::BrokenPipe);
         self.shared.tell.send(Msg::Flush(tell)).map_err(|_| gone())?;
         hear.recv().map_err(|_| gone())?
+    }
+
+    /// How many more bytes fit before the store drops something for them, each payload counted by [`Store::takes`]. `None`: there is no cap. Right
+    /// behind a [`Store::flush`] only. (As [`Disk::room`] counts, with an eighth of a segment over for what a commit needs for a moment.)
+    pub(crate) fn room(&self) -> Option<u64> {
+        let (stats, segment) = (self.stats(), self.largest);
+        let taken = stats.on_disk + journal::room_of(stats.entries as usize) + segment + segment / 4;
+        (self.cap != u64::MAX).then(|| self.cap.saturating_sub(taken))
+    }
+
+    /// What a payload of so many bytes takes of [`Store::room`]: whole pages, and its record twice.
+    pub(crate) fn takes(bytes: usize) -> u64 {
+        journal::pages(bytes as u64) + 2 * journal::RECORD as u64
     }
 
     pub(crate) fn stats(&self) -> Stats {

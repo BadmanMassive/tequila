@@ -330,6 +330,44 @@ pub(crate) fn prepare_shaders(paths: &[PathBuf], jobs: Option<usize>) -> Result<
     }
 }
 
+/// Fills the native version's Fast-Stream Cache from the game's texture files, without the game: the work is `tequila-native.exe`'s
+/// (`native/`'s `render::gdeflate_prebuild`), which tells the launcher how far it is and stops when that says so. Answers its exit code.
+pub(crate) fn prebuild_fast_stream(paths: &[PathBuf], only: Option<&str>, most: Option<usize>) -> Result<i32> {
+    let config = larp_core::Config::load()?;
+    let game = resolve_game_exe(paths, config.game_dir.as_deref())?;
+    let title = game.parent().context("the game's folder")?;
+    let beside = std::env::current_exe()?.parent().context("the folder of tequila.exe")?.to_owned();
+    let folder = beside.join("native");
+    if runs(&folder.join(PROGRAM)) {
+        bail!("the native game is running, close it before pre-building the Fast-Stream Cache");
+    }
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32");
+    parts::write(&folder, parts::PARTS)?;
+    parts::cpp_runtime(&folder, title, &system)?;
+    let mut work = Command::new(folder.join(parts::MAKER));
+    work.arg("prebuild-fast-stream");
+    if let Some(only) = only {
+        work.args(["--store", only]);
+    }
+    if let Some(most) = most {
+        work.args(["--max-stores", &most.to_string()]);
+    }
+    // (The same folders as this process has, and no log file: that is this process' own.)
+    work.current_dir(&folder)
+        .env("LARP_GAME_DIR", title)
+        .env("LARP_DATA_DIR", &config.data_dir)
+        .env("LARP_CACHE_DIR", &config.cache_dir)
+        .env_remove("LARP_LOG_FILE")
+        .stdin(Stdio::null());
+    let mut work = work.spawn().context("starting tequila-native.exe")?;
+    // Whoever ends this process ends the work with it. What it had written by then is whole.
+    let _bound = follow::Bound::new(&work).inspect_err(|why| println!("native         the work goes on if this process is ended: {why}"));
+    // (Ctrl+C in a console is for both: the work ends in good order by itself, and this process waits for that.)
+    // SAFETY: a plain call.
+    unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 1) };
+    Ok(work.wait()?.code().unwrap_or(1))
+}
+
 fn resolve_game_exe(paths: &[PathBuf], fallback_dir: Option<&Path>) -> Result<PathBuf> {
     match paths.first() {
         Some(path) if path.is_file() => Ok(path.clone()),

@@ -366,6 +366,19 @@ enum Command {
         #[arg(long, conflicts_with_all = ["pipelines", "prepare_mode"])]
         native: bool,
     },
+    /// Fill the native PC version's Fast-Stream Cache (size Full) from the
+    /// game's .ttpf texture files, without starting the game. Ctrl+C stops it;
+    /// the next run goes on from there. Exit code 0 done, 1 failed, 3 stopped.
+    PrebuildFastStream {
+        /// The game's folder or executable (default: `LARP_GAME_DIR`).
+        paths: Vec<PathBuf>,
+        /// Only the texture files with this in their path.
+        #[arg(long)]
+        store: Option<String>,
+        /// So many texture files at most.
+        #[arg(long)]
+        max_stores: Option<usize>,
+    },
     /// Prepare, map and bind a title executable; with --execute, run it.
     Run {
         exe: PathBuf,
@@ -561,6 +574,11 @@ fn main() -> Result<()> {
             }
             let mode = prepare_mode.unwrap_or(if pipelines { PrepareMode::Full } else { PrepareMode::Fast });
             translate::prepare_shaders(paths, mode, jobs)
+        }
+        Command::PrebuildFastStream { paths, store, max_stores } => {
+            let code = native::prebuild_fast_stream(&paths, store.as_deref(), max_stores)?;
+            larp_core::logging::flush();
+            std::process::exit(code)
         }
         Command::Run {
             exe,

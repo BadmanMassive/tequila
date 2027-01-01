@@ -936,6 +936,48 @@ impl Reads {
     }
 }
 
+/// Unpacks reads of the game's own files on the thread that asks, with nothing kept of them: for the work before play
+/// ([`super::pools`]), which has no reading threads.
+pub(super) struct Direct {
+    tables: Tables,
+    unpacker: larp_deflate::Decompressor,
+    packed: Vec<u8>,
+}
+
+impl Direct {
+    pub(super) fn new() -> Result<Direct, String> {
+        Ok(Direct {
+            tables: Tables::builtin().map_err(|why| format!("no packed texture can be read: {why:?}"))?,
+            unpacker: larp_deflate::Decompressor::new().ok_or("no memory to unpack anything")?,
+            packed: Vec::new(),
+        })
+    }
+
+    /// Fills `out`, which has as many bytes as the read. What is damaged is taken from the drive itself once, as in play.
+    pub(super) fn read(&mut self, read: &Read, out: &mut [u8]) -> Result<(), String> {
+        let Source::File(file, at) = read.from else { return Err("it is not in a file".into()) };
+        let stored = read.stored as usize;
+        if read.packing == Packing::None {
+            let (there, rest) = out.split_at_mut_checked(stored).ok_or("it is longer than its place")?;
+            rest.fill(0);
+            return file.read(at, there).map_err(|e| e.to_string());
+        }
+        self.packed.clear();
+        self.packed.try_reserve(stored).map_err(|_| "the PC has no memory left for it")?;
+        self.packed.resize(stored, 0);
+        file.read(at, &mut self.packed).map_err(|e| e.to_string())?;
+        let Direct { tables, unpacker, packed } = self;
+        let mut unpack = |packed: &[u8]| match read.packing {
+            Packing::Blocks(format) => bcpack::decode(format, packed, out, tables).map_err(|e| format!("a packed texture: {e:?}")),
+            _ => unpacker.zlib(packed, out).map(|n| out[n..].fill(0)).map_err(|e| format!("a packed stream: {e:?}")),
+        };
+        unpack(packed).or_else(|why| {
+            let again = file.from_drive(at, stored).map_err(|e| format!("{why}; from the drive itself: {e}"))?;
+            unpack(&again).map_err(|e| format!("{why}; from the drive itself, too: {e}"))
+        })
+    }
+}
+
 /// A read went wrong.
 fn said(read: &Read, why: &str) {
     static SAID: AtomicU64 = AtomicU64::new(0);

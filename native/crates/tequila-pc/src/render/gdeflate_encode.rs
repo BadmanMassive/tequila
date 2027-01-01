@@ -445,6 +445,19 @@ fn save(path: &Path, bytes: &[u8]) -> io::Result<()> {
     })
 }
 
+/// A stream of [`Codec::compress`] unpacked again.
+#[cfg(test)]
+pub(super) fn unpacked(dir: &Path, stream: &[u8], raw: usize) -> Vec<u8> {
+    let codec = Codec::open(dir).unwrap();
+    let (mut out, mut written) = (vec![0; raw], 0);
+    // SAFETY: a live codec used by this thread alone, and room for what the stream was made from.
+    let hr = unsafe {
+        (codec.methods().decompress)(codec.object.as_raw(), stream.as_ptr(), stream.len(), out.as_mut_ptr(), raw, &mut written)
+    };
+    assert!(hr.is_ok() && written == raw);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::files_tiles::tests::{described, painted};

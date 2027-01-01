@@ -10,7 +10,7 @@ use std::sync::atomic::{
     AtomicBool, AtomicU64, AtomicUsize,
     Ordering::{Acquire, Relaxed, Release},
 };
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -26,12 +26,13 @@ use super::gdeflate_loader::{self, Ask, Entry, Found as LoaderFound, Region, Sto
 use super::gdeflate_store::{self, Key as StoreKey, Mode, Reader as StoreReader, Store as DiskStore};
 use super::handles::Content;
 use super::limit;
+use crate::system::pools::PoolId;
 
 /// Store payload format version: 256-byte row-pitch PC footprint truncated to `raw_len(rows)` and GDeflate-compressed.
 const LAYOUT_VERSION: u32 = 1;
-const PITCH: u32 = 256;
+pub(super) const PITCH: u32 = 256;
 /// Max uncompressed bytes for a single mip encoded live (covers up to 4096x4096 BC7 mip 0 = 16 MiB).
-const MAX_LIVE_MIP_BYTES: u64 = 32 << 20;
+pub(super) const MAX_LIVE_MIP_BYTES: u64 = 32 << 20;
 /// Max tiled source bytes per submitted texture read.
 const MAX_LIVE_SOURCE_BYTES: usize = 32 << 20;
 /// Total in-flight source bytes allowed in the background encoder queue.
@@ -246,6 +247,7 @@ fn encode_texture_job(
         return;
     }
     let read = Read { bytes: &job.bytes, offset: job.offset, image: &image, shift: 0 };
+    let key_at = key_of(job.order, job.content, &job.key);
     let mut scratch = Vec::new();
     for &mip in &job.mips {
         if state.stop.load(Acquire) || pressured() {
@@ -254,35 +256,26 @@ fn encode_texture_job(
         if mip >= image.desc.mips {
             continue;
         }
-        let store_key = key_for(job.order, job.content, &job.key, mip);
+        let store_key = key_at(mip);
         if reader.find(&store_key).is_some() {
             counters.skipped_cached.fetch_add(1, Relaxed);
             continue;
         }
-        let rows = Rows::of(&image, mip, PITCH);
-        let full_bytes = rows.bytes();
-        let raw_len = gdeflate_loader::raw_len(&rows);
-        if raw_len == 0 || full_bytes > MAX_LIVE_MIP_BYTES || raw_len > u64::from(u32::MAX) {
-            continue;
-        }
-        scratch.clear();
-        if scratch.try_reserve(full_bytes as usize).is_err() {
-            counters.failed_encode.fetch_add(1, Relaxed);
-            continue;
-        }
-        scratch.resize(full_bytes as usize, 0);
-        if read.lay(&[(mip, 0)], &[(0, rows)], &mut scratch) != [true] {
-            continue;
-        }
-        // Keep exact GetCopyableFootprints size without trailing padding past the final row.
-        scratch.truncate(raw_len as usize);
+        let raw_len = match lay_mip(&read, mip, &mut scratch) {
+            Ok(Some(raw_len)) => raw_len,
+            Ok(None) => continue,
+            Err(_) => {
+                counters.failed_encode.fetch_add(1, Relaxed);
+                continue;
+            }
+        };
         if state.stop.load(Acquire) || pressured() {
             break;
         }
         match compress(&scratch) {
             Ok(compressed) if !compressed.is_empty() => {
                 counters.encoded_mips.fetch_add(1, Relaxed);
-                if store.put(store_key, raw_len as u32, compressed).is_ok() {
+                if store.put(store_key, raw_len, compressed).is_ok() {
                     counters.stored_mips.fetch_add(1, Relaxed);
                 } else {
                     counters.dropped_busy.fetch_add(1, Relaxed);
@@ -295,7 +288,63 @@ fn encode_texture_job(
     }
 }
 
-fn eligible_layout(desc: &[u32; 14], layout: &Layout) -> bool {
+/// What of a level goes into the store: its rows as the card copies them, without the padding behind the last one. `None`: nothing does, for it is
+/// too large or not all there. Play and [`super::gdeflate_prebuild`] both lay levels out here.
+pub(super) fn lay_mip(read: &Read, mip: u32, out: &mut Vec<u8>) -> Result<Option<u32>, std::collections::TryReserveError> {
+    let Some(raw_len) = stored_len(read.image, mip) else { return Ok(None) };
+    let rows = Rows::of(read.image, mip, PITCH);
+    out.clear();
+    out.try_reserve(rows.bytes() as usize)?;
+    out.resize(rows.bytes() as usize, 0);
+    if read.lay(&[(mip, 0)], &[(0, rows)], out) != [true] {
+        return Ok(None);
+    }
+    // Keep exact GetCopyableFootprints size without trailing padding past the final row.
+    out.truncate(raw_len as usize);
+    Ok(Some(raw_len))
+}
+
+/// How many bytes [`lay_mip`] has of a level.
+pub(super) fn stored_len(image: &Layout, mip: u32) -> Option<u32> {
+    let rows = Rows::of(image, mip, PITCH);
+    let raw_len = gdeflate_loader::raw_len(&rows);
+    (raw_len != 0 && rows.bytes() <= MAX_LIVE_MIP_BYTES).then(|| u32::try_from(raw_len).ok()).flatten()
+}
+
+/// Which file a path hash of the engine's stands for, by [`crate::system::pools`]' name for it.
+static POOLS: RwLock<Option<HashMap<u32, PoolId>>> = RwLock::new(None);
+
+/// The engine told of a texture file: its path hash, and its object.
+pub(super) fn note_pool(path: u32, file: usize) {
+    let Some(pool) = crate::system::pools::of(file) else { return };
+    let known = |all: &Option<HashMap<u32, PoolId>>| all.as_ref().is_some_and(|all| all.get(&path) == Some(&pool));
+    if known(&POOLS.read().unwrap_or_else(PoisonError::into_inner)) {
+        return;
+    }
+    POOLS.write().unwrap_or_else(PoisonError::into_inner).get_or_insert_default().insert(path, pool);
+}
+
+/// What the store calls a level of this texture. Play and [`super::gdeflate_prebuild`] both ask here. A file that has no name of ours (none of the
+/// game's has) goes by the engine's hash and the order of the mods, which only play knows.
+fn key_of(order: [u8; 32], content: Content, desc: &[u32; 14]) -> impl Fn(u32) -> StoreKey {
+    let pool = POOLS.read().unwrap_or_else(PoisonError::into_inner).as_ref().and_then(|all| all.get(&content.path).copied());
+    move |level| match &pool {
+        Some(pool) => pool_key(pool, content.index, desc, level),
+        None => key_for(order, content, desc, level),
+    }
+}
+
+/// A level of texture `index` in the directory of a texture file. The file's name is made of what is in it, so neither an updated file nor one a mod
+/// puts in its place finds the stock one's levels, and no mod that leaves the textures alone costs the player the cache.
+pub(super) fn pool_key(pool: &PoolId, index: u32, desc: &[u32; 14], level: u32) -> StoreKey {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"tequila-gdeflate-pool-v1");
+    hasher.update(pool);
+    hasher.update(&index.to_le_bytes());
+    finish_key(hasher, desc, level)
+}
+
+pub(super) fn eligible_layout(desc: &[u32; 14], layout: &Layout) -> bool {
     tiles::slices(layout) == 1
         && !tiles::volume(layout)
         && larp_formats::texture::format(desc[8]).is_none_or(|f| !f.stencil)
@@ -307,6 +356,10 @@ pub(crate) fn key_for(order: [u8; 32], content: Content, desc: &[u32; 14], level
     hasher.update(&order);
     hasher.update(&content.path.to_le_bytes());
     hasher.update(&content.index.to_le_bytes());
+    finish_key(hasher, desc, level)
+}
+
+fn finish_key(mut hasher: blake3::Hasher, desc: &[u32; 14], level: u32) -> StoreKey {
     for word in desc {
         hasher.update(&word.to_le_bytes());
     }
@@ -384,6 +437,7 @@ impl Bridge {
             return;
         };
         let mut missing_mips = Vec::new();
+        let key_at = key_of(order, content, &key);
         {
             let mut reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
             for &(mip, slice) in pieces {
@@ -394,7 +448,7 @@ impl Bridge {
                 if rows.bytes() > MAX_LIVE_MIP_BYTES || gdeflate_loader::raw_len(&rows) == 0 {
                     continue;
                 }
-                if reader.find(&key_for(order, content, &key, mip)).is_none() && !missing_mips.contains(&mip) {
+                if reader.find(&key_at(mip)).is_none() && !missing_mips.contains(&mip) {
                     missing_mips.push(mip);
                 }
             }
@@ -463,9 +517,10 @@ impl LoaderStore for Bridge {
         let mut file_index: HashMap<PathBuf, u16> = HashMap::new();
         let mut levels: Vec<Option<Region>> = vec![None; mips];
         {
+            let key_at = key_of(order, ask.content, &ask.key);
             let mut reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
             for level in ask.first..layout.desc.mips {
-                let store_key = key_for(order, ask.content, &ask.key, level);
+                let store_key = key_at(level);
                 let Some(found) = reader.find(&store_key) else {
                     self.counters.misses.fetch_add(1, Relaxed);
                     return LoaderFound::Missing;
@@ -570,7 +625,7 @@ pub(crate) fn flush() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use super::super::files_tiles::tests::described;
     use std::fs;
@@ -592,6 +647,21 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         pred()
+    }
+
+    /// The store in `dir` as the game looks through it, with no mods that change textures.
+    pub(in crate::render) fn play(dir: &Path) -> impl LoaderStore + use<> {
+        struct Play(Arc<Bridge>);
+        impl LoaderStore for Play {
+            fn find(&self, ask: &Ask) -> LoaderFound {
+                self.0.find(ask)
+            }
+            fn stored(&self, entry: &Entry, region: &Region) -> Option<Vec<u8>> {
+                self.0.stored(entry, region)
+            }
+        }
+        let store = Arc::new(DiskStore::open(dir, Mode::Full).unwrap().unwrap());
+        Play(Bridge::open(dir.to_owned(), store, GuardMode::Fixed(TextureGuard::Clean([3; 32])), None, false, false))
     }
 
     #[test]

@@ -1202,6 +1202,25 @@ pub(crate) fn kerosene_menu() -> bool {
     profiles::default_kerosene_key() && (LOADED.get().is_some_and(|mods| has_kerosene(&mods.mods)) || module_loaded("Kerosene.asi"))
 }
 
+/// The mods that would change the game's texture files if it started now, as far as that is known without loading any: what
+/// [`crate::engine::gdeflate_mod_guard`] finds once it runs. Empty: none.
+pub(crate) fn of_textures(game: &Path) -> Vec<String> {
+    const TEXTURES: &str = "vise-textures.asi";
+    let program = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_owned()));
+    let root = program.as_deref().and_then(tequilas);
+    let named = std::env::var_os("LARP_MODS_DIR").filter(|value| !value.is_empty()).map(PathBuf::from);
+    let dirs = dirs_of(named, program.as_deref());
+    let on = !larp_modman::env_off() && !dirs.iter().any(|dir| larp_modman::is_all_off(dir));
+    // (VISE loads what is in its own folder whether or not mods are off.)
+    let plugins = [root, program.as_deref()].into_iter().flatten().map(|dir| dir.join("plugins"));
+    let folders = plugins.chain(dirs.iter().filter(|_| on).cloned());
+    let mut found: Vec<String> = folders.map(|dir| dir.join(TEXTURES)).filter(|file| file.is_file()).map(|file| file.display().to_string()).collect();
+    if let Some(root) = root.filter(|_| on && compat_enabled() && !std::env::var("LARP_MOD_OVERLAYS").is_ok_and(|v| asks_off(&v))) {
+        found.extend(overlays::texture_files(root, game));
+    }
+    found
+}
+
 pub(crate) fn module_loaded(name: &str) -> bool {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();

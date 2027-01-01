@@ -26,6 +26,7 @@ mod saves;
 pub(crate) use saves::last_autosave;
 pub mod story_events;
 pub(crate) mod pool_size;
+pub(crate) mod pools;
 mod services;
 pub(crate) mod storage;
 mod shield;

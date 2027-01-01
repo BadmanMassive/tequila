@@ -41,6 +41,13 @@ pub(crate) fn start(game: &Path) {
     }
 }
 
+/// The texture files that patches would be laid over, without laying any.
+pub(crate) fn texture_files(root: &Path, game: &Path) -> Vec<String> {
+    let mut files: Vec<String> = load(root, game).into_keys().filter(|file| file.ends_with(".ttpf")).collect();
+    files.sort();
+    files
+}
+
 /// The patches of the file the engine calls `name` (`g:\levels.rpf`).
 pub(crate) fn of(name: &str) -> Option<Patches> {
     let table = ACTIVE.get()?;

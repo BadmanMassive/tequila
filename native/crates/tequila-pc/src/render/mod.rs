@@ -89,6 +89,7 @@ mod gdeflate_bridge;
 mod gdeflate_store;
 pub(crate) mod gdeflate_loader;
 pub mod gdeflate_encode;
+pub mod gdeflate_prebuild;
 pub mod generate;
 mod given_back;
 pub(crate) mod files;
@@ -244,6 +245,13 @@ pub fn card() -> Result<(), String> {
 /// Opens the optional DirectStorage Fast-Stream Cache store & background encoder after all mods are known.
 pub(crate) fn start_gdeflate_cache(cache_root: &std::path::Path) {
     gdeflate_bridge::start(cache_root);
+}
+
+/// The textures whose [`handles::Content`] has this path hash are those of this file (the engine's object of it).
+pub(crate) fn note_texture_pool(path: u32, file: usize) {
+    if gdeflate_loader::on() {
+        gdeflate_bridge::note_pool(path, file);
+    }
 }
 
 /// Stops background GDeflate encoding and flushes the Fast-Stream Cache store cleanly before process exit.

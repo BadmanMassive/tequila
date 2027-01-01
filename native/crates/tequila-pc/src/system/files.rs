@@ -589,7 +589,7 @@ const PIECE: u64 = 128 << 20;
 
 impl GameFile {
     /// Makes the engine's object of a file.
-    fn new(file: File) -> io::Result<GameFile> {
+    pub(super) fn new(file: File) -> io::Result<GameFile> {
         let pool = dgtex::for_file(&file.name);
         Self::with_pool(file, pool)
     }
@@ -631,6 +631,30 @@ impl GameFile {
             made.mark = sixteen(&head[table..]);
         }
         Ok(made)
+    }
+
+    /// Where each of its blocks lies, and what stands behind that, for a name of the file's ([`super::pools`]).
+    pub(super) fn hash_head(&self, hasher: &mut blake3::Hasher) {
+        for word in self.table() {
+            hasher.update(&word.to_le_bytes());
+        }
+        hasher.update(&self.mark);
+    }
+
+    /// So many bytes of it from `at` on, and what is packed together with the last of them: [`GameFile::reads`] has those.
+    pub(super) fn whole(&self, at: u64, bytes: u64) -> Option<u64> {
+        let table = self.table();
+        let last = at.checked_add(bytes)?.checked_sub(1)?;
+        if table.is_empty() {
+            return (last < self.bytes).then_some(bytes);
+        }
+        let i = table.partition_point(|word| (word >> 30 & 0x3F_FFFF) <= last / PART).checked_sub(1)?;
+        let block = Block::between(*table.get(i)?, *table.get(i + 1)?);
+        let end = block.first + block.bytes;
+        if last >= end {
+            return None;
+        }
+        Some(if block.packing == Some(Packing::None) { bytes } else { end - at })
     }
 
     fn table(&self) -> &[u64] {
@@ -842,7 +866,13 @@ fn opened(path: *const c_char) -> *const GameFile {
     }
     listed(format_args!("{path} has {} bytes", file.bytes));
     match GameFile::new(file) {
-        Ok(file) => Box::leak(Box::new(file)),
+        Ok(file) => {
+            let file: &'static GameFile = Box::leak(Box::new(file));
+            if crate::render::gdeflate_loader::on() {
+                super::pools::opened(file);
+            }
+            file
+        }
         Err(why) => {
             said(format_args!("{path} cannot be read: {why}"));
             std::ptr::null()
