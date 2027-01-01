@@ -236,6 +236,7 @@ export function createReleaseNotesPage(host: ReleaseNotesHost): ReleaseNotesPage
     selected = version
     markSelected()
     drawSheet()
+    sheet.scrollTop = 0
     // From far down in the notes before to the top of these.
     if (sheet.getBoundingClientRect().top < side.getBoundingClientRect().top) sheet.scrollIntoView({ block: 'start' })
   }

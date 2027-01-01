@@ -1,11 +1,11 @@
 export type PathTracing = 'off' | 'lite' | 'full'
 export type Values = Record<string, string>
-export type Tab = 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Marketplace' | 'Trophies' | 'Console' | 'Notes'
+export type Tab = 'Home' | 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Marketplace' | 'Trophies' | 'Console' | 'Notes'
 
 export type ProcessKind = 'play' | 'shaders' | 'profile' | 'prebuildFastStream'
 /** Upkeep of the Fast-Stream Cache, by the same runner. Answered by `fast-stream-cache`. */
 export type FastStreamKind = 'fastStreamSize' | 'clearFastStream'
-export type SettingsTab =
+export type SettingsTab = 'launcher' | 'modified'
   | 'graphics'
   | 'upscaling'
   | 'framegen'

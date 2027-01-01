@@ -607,7 +607,7 @@ fn dropfiles_bytes(path: &Path) -> Result<Vec<u8>> {
 }
 
 #[cfg(windows)]
-fn copy_file_to_clipboard(path: &Path) -> Result<()> {
+pub(crate) fn copy_file_to_clipboard(path: &Path) -> Result<()> {
     use windows::Win32::{
         Foundation::{GlobalFree, HANDLE},
         System::{
@@ -679,7 +679,7 @@ fn copy_file_to_clipboard(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-fn copy_file_to_clipboard(_path: &Path) -> Result<()> {
+pub(crate) fn copy_file_to_clipboard(_path: &Path) -> Result<()> {
     anyhow::bail!("Copying a report file to the clipboard is only supported on Windows")
 }
 
