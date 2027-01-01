@@ -9,6 +9,7 @@ use larp_game::hooks::{Function, Hooks};
 
 mod addon_records;
 mod aim_selection;
+mod anim_walk;
 mod at_speed;
 mod audio_cmd_ring;
 mod beside;
@@ -73,6 +74,7 @@ mod job_wake;
 mod jobpool;
 pub(crate) mod joinwake;
 mod kind_lookup;
+mod lamp_sort;
 mod late_mark;
 mod light_cache;
 mod light_halves;
@@ -426,6 +428,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     entity_components::install(base);
     page_transitions::install(base);
     model_check::install(base);
+    // (A walk the update tick waits for, and the order of a frame's lamps, unless `LARP_ANIM_WALK=0` and `LARP_LAMP_SORT=0`.)
+    anim_walk::install(base);
+    lamp_sort::install(base);
     kind_lookup::install(base);
     tick_4da0::install(base);
     addon_records::install(base);
