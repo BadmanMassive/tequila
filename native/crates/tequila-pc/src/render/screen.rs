@@ -720,7 +720,8 @@ impl State {
         tickhold::presented(marked, number);
         let makes = told.as_ref().is_some_and(Turn::makes);
         let out = Out { loose: dlss && chain.streamline.is_some() && through::unsynced(), ..chain.out() };
-        tickhold::synced_to(if makes || chain.intel.is_some() || out.loose { None } else { refresh::waited(chain.window) });
+        let counts = counts_refreshes(makes, chain.intel.is_some(), out.loose, reflex::vsync_hold());
+        tickhold::synced_to(if counts { refresh::waited(chain.window) } else { None });
         let began = Instant::now();
         let paced = self.generated.on() || chain.intel.is_some() || makes;
         let (done, mut more) = match &mut chain.intel {
@@ -1497,6 +1498,12 @@ impl Out {
     }
 }
 
+/// Whether the tick hold is to compare the pictures with the screen's refreshes ([`tickhold::roomy_for`]). Where DLSS makes some of them (`makes`), or
+/// its presents wait for no refresh although V-Sync is asked for (`loose`), only with `hold` ([`reflex::vsync_hold`]). Intel's has a latency library of its own.
+const fn counts_refreshes(makes: bool, intel: bool, loose: bool, hold: bool) -> bool {
+    !intel && (hold || !makes && !loose)
+}
+
 fn present_flags(interval: u32, tears: bool) -> DXGI_PRESENT {
     if interval == 0 && tears { DXGI_PRESENT_ALLOW_TEARING } else { DXGI_PRESENT(0) }
 }
@@ -2042,6 +2049,16 @@ fn dimmed(c: [f64; 3], white: f64, bend: bool) -> [f64; 3] {
     // BT.2020 to BT.709.
     const NARROW: [[f64; 3]; 3] = [[1.6604910, -0.5876411, -0.0728499], [-0.1245505, 1.1328999, -0.0083494], [-0.0181508, -0.1005789, 1.1187297]];
     NARROW.map(|row| (row.iter().zip(nits).map(|(m, n)| m * n).sum::<f64>() / white).max(0.0)).map(|light| if bend { bent(light) } else { light }.min(1.0).powf(1.0 / 2.2))
+}
+
+#[test]
+fn generated_pictures_are_compared_with_the_refresh_unless_switched_off() {
+    // Nothing generated: always. DLSS's, in step with the screen or not: by the switch.
+    assert!([false, true].into_iter().all(|hold| counts_refreshes(false, false, false, hold)));
+    for (makes, loose) in [(true, false), (false, true), (true, true)] {
+        assert_eq!([true, false].map(|hold| counts_refreshes(makes, false, loose, hold)), [true, false], "{makes} {loose}");
+        assert!(!counts_refreshes(makes, true, loose, true), "Intel's");
+    }
 }
 
 #[test]
