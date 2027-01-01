@@ -36,6 +36,7 @@
   - Hair memory that is only taken where it is needed (`LARP_HAIR_TILED=1`, `recompdev#634`, with **motixo**).
 
 ### Changed
+- **Clearer message without Resizable BAR (Launcher):** when Native cannot start for that reason, the launcher shows short steps that fit your graphics card, in your language. The technical part is in the log only. By **Marc Mas**.
 - **Less video memory used (Native, `dev#375`):** on by default on NVIDIA cards with 12 GB or less. Texture detail stays as it is. `LARP_PC_VRAM_PACK=0` turns it off and `=1` turns it on for any card. By **thefrizzynero**, after **Xiaohu**.
 - **Less video memory for ray tracing (Native, `Ememas07#160`):** up to 265 MiB on NVIDIA cards while VIPT is off. By **aa-stdioh**.
 - **VIPT at native 4K (Native, `dev#391`):** with its split comparison, on cards with 16 GB or more. By **thefrizzynero**.

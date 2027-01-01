@@ -12,6 +12,7 @@ import { initPicker } from './picker/picker'
 import { maxRtLoss } from './max-rt'
 import { askAboutMaxRt } from './max-rt-dialog'
 import { formatPlaytime, formatSessionElapsed, livePlaytime } from './playtime'
+import { rebarNotice } from './rebar-notice'
 import { shadersPrepared, warnAboutShaders } from './shader-warning'
 import { CUSTOM_RES_BOUNDS, parseCustomResolution } from './custom-resolution'
 import { createReleaseNotesPage } from './release-notes-page'
@@ -308,7 +309,7 @@ let pathStates: Record<keyof Paths, PathCheckState> = {
   shaderReplace: { state: 'optional', detail: 'Auto' },
 }
 type NoticeAction = { label: string; action: string; primary?: boolean }
-let notice: { text: string; error: boolean; actions?: NoticeAction[] } | undefined
+let notice: { text: string; error: boolean; actions?: NoticeAction[]; title?: string; steps?: string[] } | undefined
 let logLines: StoredLogLine[] = []
 let logFilter: LogFilter = 'all'
 let autoScroll = true
@@ -1199,7 +1200,9 @@ function renderNotice(): void {
         .map(a => `<button type="button" class="btn sm${a.primary ? ' primary' : ''}" data-action="${esc(a.action)}"><span>${esc(a.label)}</span></button>`)
         .join('')}</div>`
     : ''
-  host.innerHTML = `<div class="notice-body"><span>${esc(notice.text)}</span>${actionsHtml}</div>
+  const title = notice.title ? `<strong>${esc(notice.title)}</strong>` : ''
+  const steps = notice.steps?.length ? `<ol>${notice.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>` : ''
+  host.innerHTML = `<div class="notice-body">${title}<span>${esc(notice.text)}</span>${steps}${actionsHtml}</div>
     <button type="button" class="notice-close" data-action="dismiss-notice" aria-label="Dismiss notice">${icons.close}</button>`
 }
 
@@ -9620,7 +9623,12 @@ async function main(): Promise<void> {
       // (A first native start makes its files for a long time before there is a game.)
       else if (process.active && wasStarting && process.message !== NATIVE_STARTING) telemetry.startedAt = Date.now()
       if (process.active && process.message.startsWith(NATIVE_FELL_BACK)) {
-        setNotice(process.message, true, [{ label: 'Open Logs Folder', action: 'open-logs' }])
+        const actions = [{ label: 'Open Logs Folder', action: 'open-logs' }]
+        const rebar = rebarNotice(process.message)
+        if (rebar) {
+          notice = { ...rebar, error: true, actions }
+          renderNotice()
+        } else setNotice(process.message, true, actions)
       }
       if (!process.active) {
         stopping = false
