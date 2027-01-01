@@ -75,6 +75,12 @@ mod ends;
 pub(crate) mod engine;
 pub(crate) mod facts;
 mod fast;
+pub(crate) mod fast_codec;
+#[cfg(test)]
+mod fast_codec_bench;
+mod fast_unpack;
+#[cfg(test)]
+mod fast_unpack_tests;
 mod field;
 pub(crate) mod figures;
 mod filling;
@@ -116,6 +122,7 @@ mod list_bias;
 mod ledger;
 pub(crate) mod libraries;
 pub(crate) mod limit;
+mod lz4;
 mod long_noise;
 pub(crate) mod mapper;
 #[path = "mod_reaper.rs"]
