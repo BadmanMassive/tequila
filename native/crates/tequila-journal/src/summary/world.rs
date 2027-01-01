@@ -264,14 +264,14 @@ impl Summary<'_> {
     /// Lines for the other areas: what the picture had to do without.
     pub(super) fn went_without(&mut self, since: u64) -> Vec<String> {
         let mut lines = Vec::new();
-        let rows = self.rows("LeftOut", ["no_program", "targets", "state", "arguments", "no_rays", "raw_shadows"]);
-        if let Some([program, targets, state, arguments, rays, shadows]) = grown(&rows, since) {
+        let rows = self.rows("LeftOut", ["no_program", "targets", "state", "arguments", "no_rays", "raw_shadows", "vipt"]);
+        if let Some([program, targets, state, arguments, rays, shadows, vipt]) = grown(&rows, since) {
             for (name, n) in [("for want of a program", program), ("for their targets", targets), ("for their state", state), ("for their arguments", arguments)] {
                 self.events(Part::Picture, format!("left out {name}"), n, Witness::Has("LeftOut"));
             }
             lines.push(format!(
                 "Left out though the engine asked for it: {program:.0} for want of a program, {targets:.0} for their targets, {state:.0} for their state, {arguments:.0} for their arguments. On purpose: {:.0}.",
-                rays + shadows
+                rays + shadows + vipt
             ));
         }
         let rows = self.rows("Upscaled", ["pictures", "asked", "back", "short", "long", "bad_numbers", "by_rays"]);
@@ -431,7 +431,7 @@ mod tests {
             more.push(raw(s * S, s, &ThingsThere { thing: 2, there: s, places: 300 }));
             more.push(raw(s * S, s, &ThingsThere { thing: 7, there: 0, places: 10 }));
             more.push(raw(s * S, s, &Streets { people_wanted: 100, most_people: 100.0, people: 80.0, busy_people: 70.0, cars: 60.0, parked: f64::NAN }));
-            more.push(raw(s * S, s, &LeftOut { no_program: s, targets: 0, state: 0, arguments: 0, no_rays: s, raw_shadows: 0 }));
+            more.push(raw(s * S, s, &LeftOut { no_program: s, targets: 0, state: 0, arguments: 0, no_rays: s, raw_shadows: 0, vipt: 0 }));
             more.push(raw(s * S, s, &Upscaled { pictures: s * 10, asked: 0, back: 0, short: u64::from(s > 100), long: 0, bad_numbers: 0, by_rays: s * 5 }));
             more.push(raw(s * S, s, &WithoutRays { reason: 0, times: s }));
             more.push(raw(s * S, s, &Generated { asked: 1, made: 1, stands: 1, own: s * 10, generated: s * 10, nothing: 0, cut: u64::from(s > 100), failed: 0 }));
