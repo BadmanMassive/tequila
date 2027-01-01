@@ -384,6 +384,14 @@ fn find_streamline(root: &Path, game_dir: &Path) -> Option<PathBuf> {
 
 /// Resolves the relative path from `target_dir` to Tequila's `dlss` folder (`..\dlss` for `native\`, `.\dlss` for root).
 pub fn dlss_rel_path(target_dir: &Path) -> &'static str {
+    // (Some older installations have an empty `native\dlss` beside the folder that has the models.)
+    let models = |dir: &Path| ["nvngx_dlss.dll", "nvngx_dlssd.dll"].iter().any(|file| dir.join("dlss").join(file).is_file());
+    if !models(target_dir)
+        && target_dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("native"))
+        && target_dir.parent().is_some_and(models)
+    {
+        return "..\\dlss";
+    }
     if target_dir.join("dlss").is_dir() {
         ".\\dlss"
     } else if target_dir.parent().is_some_and(|p| p.join("dlss").is_dir())
@@ -699,14 +707,14 @@ fn read_marker(target_dir: &Path) -> Result<Option<Vec<String>>> {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).with_context(|| format!("Reading {}", path.display())),
     };
-    let mut lines = text.lines();
+    // (An editor may have put a byte order mark before it, or turned the strokes round.)
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
     if lines.next().map(str::trim) != Some(MARKER_HEADER) {
         return Ok(None);
     }
     let files = lines
-        .map(str::trim)
+        .map(|line| line.trim().replace('\\', "/"))
         .filter(|line| !line.is_empty() && is_safe_rel(line))
-        .map(str::to_owned)
         .collect();
     Ok(Some(files))
 }
@@ -723,9 +731,9 @@ fn write_marker(target_dir: &Path, files: &[&str]) -> Result<()> {
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path.parent().context("Path has no parent directory")?;
-    fs::create_dir_all(dir)?;
-    let mut temp = NamedTempFile::new_in(dir)?;
-    temp.write_all(bytes)?;
+    fs::create_dir_all(dir).with_context(|| format!("Creating {}", dir.display()))?;
+    let mut temp = NamedTempFile::new_in(dir).with_context(|| format!("Creating a temporary file for {}", path.display()))?;
+    temp.write_all(bytes).with_context(|| format!("Writing data for {}", path.display()))?;
     temp.persist(path)
         .with_context(|| format!("Writing {}", path.display()))?;
     Ok(())
@@ -1600,5 +1608,27 @@ mod tests {
             cleanup(&target).unwrap();
             assert!(!target.join(PROXY_DLL).exists());
         }
+    }
+
+    #[test]
+    fn an_empty_dlss_folder_beside_native_does_not_hide_the_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let native = dir.path().join("native");
+        for folder in [dir.path().join("dlss"), native.join("dlss")] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        assert_eq!(dlss_rel_path(&native), ".\\dlss", "neither has a model");
+        fs::write(dir.path().join("dlss/nvngx_dlssd.dll"), b"model").unwrap();
+        assert_eq!(dlss_rel_path(&native), "..\\dlss");
+        fs::write(native.join("dlss/nvngx_dlss.dll"), b"model").unwrap();
+        assert_eq!(dlss_rel_path(&native), ".\\dlss", "its own come first");
+    }
+
+    #[test]
+    fn a_marker_that_an_editor_saved_is_still_ours() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("OptiScaler")).unwrap();
+        fs::write(marker_path(dir.path()), format!("\u{feff}{MARKER_HEADER}\r\ndxgi.dll\r\nOptiScaler\\libxell.dll\r\n..\\other.dll\r\n")).unwrap();
+        assert_eq!(read_marker(dir.path()).unwrap().unwrap(), ["dxgi.dll", "OptiScaler/libxell.dll"]);
     }
 }
