@@ -538,6 +538,7 @@ pub fn run(
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { larp_hle::color_filter::install(&hash, image.base()) };
     crate::hooks::aim_vignette(&hash, image.base());
+    crate::phone_exposure::install(&hash, image.base());
     // SAFETY: this image is mapped for the original hash, before any title thread starts.
     unsafe { gi_ultra::full_reflections(&hash, image.base()) };
     crate::hooks::rain_height_range(&hash, image.base());

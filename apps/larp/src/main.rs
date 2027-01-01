@@ -22,6 +22,7 @@ mod mods;
 mod native;
 mod object_room;
 mod patch_pair;
+mod phone_exposure;
 mod pieces;
 mod poolfix;
 mod poolfull;
