@@ -479,3 +479,10 @@ Making the whole Fast-Stream Cache before play (`native/crates/tequila-pc/src/re
 - **EngineHook** v3.5.0 (GPL-3.0-or-later): `crates/tequila-ssa-decompiler` is brought up to its `crates/enginehook-decompiler` of that version (waves of 64 lanes whose halves meet or run apart, `write/dxil/lower/pairs`; questions of a ray's hit only behind one, `write/dxil/lower/no_hit.rs`; the corners of a triangle, `triangle.rs`; what divides an address; buffers of texels). Eleven corrections and two options of its `crates/enginehook-shader-tuning` are ported as `crates/larp-pack/src/corrections`, with their tests and lists of programs. `crates/larp-pack/src/repairs.rs` makes those that stand by themselves in the console's own code, which is Tequila's. Each file names its origin; changed for Tequila on 2027-01-01.
 - **EngineHook** (GPL-3.0-or-later) informed the `BE-25` raw-view-twin contract for typed `R32_UINT` table UAVs, mirroring Classic's `draw.rs` handling. No code was taken over.
 - **EngineHook** (GPL-3.0-or-later), its shader notes, TR-340: that the maps of the simulated water are read and made with the side of a cell where it has to be a texel's, and the rule that puts it right. `crates/larp-pack/src/corrections/water_texel.rs` and its rows in `repairs.rs` do it with Tequila's own code.
+
+## Native engine stability and sun shadows
+
+Two standalone fixes in `native/crates/tequila-pc/src/engine/`, all GPL-3.0-or-later. Each was checked against the code of retail 1.0.2.1 and has tests of Tequila's own.
+
+- **Xiaohu** (v4.0.3, v4.1.0; `native/crates/xiaohu-native-pc/src/engine/stale_job.rs`): the title's job worker leaves out a job whose object is gone (`stale_job.rs`).
+- **Cobalt** 1.0.5 (`crates/hustler-pc/src/engine/sun.rs`), which names **Peacerabbit** (`Peacerabbit/lmb-sun-shadow-fix`) as the one who found the place: the sun's shadows are worked out for every pixel on beaches, coast roads and motorways as well (`sun_every_pixel.rs`).

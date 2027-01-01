@@ -8,6 +8,28 @@ pub(crate) struct Laid {
     pub base: usize,
 }
 
+impl Laid {
+    /// The program's code as it is now.
+    pub(super) fn code(&self) -> &[u8] {
+        let text = self.text();
+        // SAFETY: the section lies in the program, which stays.
+        unsafe { std::slice::from_raw_parts((self.base + text.start) as *const u8, text.len()) }
+    }
+
+    fn text(&self) -> std::ops::Range<usize> {
+        let text = self.info.sections.iter().find(|s| s.name.starts_with(".text")).expect("it has code");
+        text.rva as usize..(text.rva + text.virtual_size) as usize
+    }
+
+    /// Something in `place` is not as it was in `before` ([`Self::code`]), and nothing outside of it.
+    pub(super) fn assert_changed_only_in(&self, before: &[u8], place: std::ops::Range<usize>) {
+        let first = self.text().start;
+        let changed: Vec<usize> = self.code().iter().zip(before).enumerate().filter(|(_, (now, was))| now != was).map(|(at, _)| first + at).collect();
+        assert!(!changed.is_empty(), "nothing was changed in {place:x?}");
+        assert!(changed.iter().all(|at| place.contains(at)), "changed outside of {place:x?}: {changed:x?}");
+    }
+}
+
 pub(crate) fn lay_out() -> Laid {
     let file = std::fs::read(std::env::var_os("TEQUILA_TEST_PROGRAM").expect("TEQUILA_TEST_PROGRAM")).unwrap();
     assert_eq!(blake3::hash(&file).to_hex().as_str(), crate::title::BUILD, "another build of the game");
@@ -191,6 +213,7 @@ fn every_change_of_the_engine_fits_the_program_and_the_others() {
             ("LARP_FIX_PHOTO_FLASH", &[0x17C_1B25]),
             ("LARP_SCRIPT_RATE", &[0x3E8_7E6E]),
             ("LARP_LOADS_SOONER", &[0x4FD_1B5F]),
+            ("LARP_STALE_JOB_GUARD", &[0x27_EFAC]),
         ] {
             let enabled = if option == "LARP_AUDIO_RING_8" { super::audio_cmd_ring::is_wanted() } else { super::enabled(option) };
             for &rva in sites {
@@ -205,6 +228,9 @@ fn every_change_of_the_engine_fits_the_program_and_the_others() {
         }
         // The trainer finds the cutscene's states behind our jump too.
         assert_eq!(super::cutscene_question::states_at(), super::enabled("LARP_CUTSCENE_QUESTION").then_some(0xA9E_CAE0));
+        // (This one has a switch that brings the title's own back.)
+        let sun = 0x97_EDE9;
+        assert_eq!(at(laid.base, sun) != at(own.base, sun), !larp_core::switch::on("LARP_SUN_SHADOW_CHEQUERED"), "the sun's shadows at title+{sun:#x}");
         let w = super::places().unwrap().weather.unwrap();
         for (name, rva, _) in super::weather::expected_sites(&w) {
             assert_ne!(at(laid.base, rva), at(own.base, rva), "the weather at +{rva:#x} ({name})");
