@@ -2,7 +2,7 @@
 //! paint and wet things, sheen, the sun's shadows in water. It reads the guides [`rr::guides`](super::super::rr) made and writes others, so those stay as
 //! they are; behind that, in the same list, on the engine's queue. (NVIDIA's call may run beside the next frame, which writes the memory of the paths.)
 use std::ffi::CStr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12Resource};
@@ -31,6 +31,7 @@ const OUTPUTS: [(&CStr, DXGI_FORMAT); WRITTEN] = [
 const ROUGHNESS: usize = 3;
 const MASK: usize = 5;
 const COLOUR: usize = 6;
+const DROWNS: u32 = 16;
 /// How little it is to go by earlier frames. Only ours say so: where they do not, nothing may be left of it.
 pub(in crate::render) const RESPONSE: &CStr = OUTPUTS[7].0;
 
@@ -81,16 +82,19 @@ fn make(device: &ID3D12Device, level: usize, size: [u32; 2]) -> Result<Made, Str
 }
 
 /// The constants of the program (`Constants` in `guides.hlsl`).
-fn words([w, h]: [u32; 2], mask: bool, view: Option<&View>) -> [u32; WORDS] {
+fn words([w, h]: [u32; 2], mask: bool, view: Option<&View>, respect_split: bool) -> [u32; WORDS] {
     const HIT: u32 = 1;
     const MASK: u32 = 2;
     const QUICK: u32 = 8;
-    const DROWNS: u32 = 16;
     const CAMERA: u32 = 64;
+    const RESPECT_SPLIT: u32 = 128;
     let part = |v: f32, at: u32| ((v * 255.0) as u32).min(255) << at;
     let mut words = [0u32; WORDS];
     (words[0], words[1]) = (w, h);
     words[2] = HIT | DROWNS | if mask { MASK } else { 0 } | QUICK | part(settings::QUICK, 8) | part(settings::RELIEF, 24);
+    if respect_split {
+        words[2] |= RESPECT_SPLIT;
+    }
     let Some(view) = view else { return words };
     let (of_world, clip) = (view.of_world(), view.projection);
     if clip[0][0] > 0.0 && clip[1][1] > 0.0 {
@@ -146,11 +150,76 @@ pub(in crate::render) unsafe fn tell(device: &ID3D12Device, batch: &Batch, trace
     let writes: [_; WRITTEN] = std::array::from_fn(|i| (&made.textures[i], OUTPUTS[i].1));
     turn_batch(list, &made.textures.each_ref().map(|t| (t, Is::Home, Is::Written)));
     super::tracer::all_is_seen(list);
-    let words = words(render, given.mask.is_some(), given.view);
+    // LARP_VIPT_SPLIT_GUIDES=0 restores the full-screen override for comparison.
+    static RESPECT_SPLIT: LazyLock<bool> = LazyLock::new(|| super::super::dlss_inputs::says("LARP_VIPT_SPLIT_GUIDES"));
+    let words = words(render, given.mask.is_some(), given.view, *RESPECT_SPLIT);
     made.pass.run_with(device, batch, &words, &reads, &writes, &[tracer.world_at()], render.map(|s| s.div_ceil(8)));
     turn_batch(list, &made.textures.each_ref().map(|t| (t, Is::Written, Is::Home)));
     HERE.counts.count(&HERE.counts.guides);
     // (How rough it is stands with the normals.)
     let names = (0..WRITTEN).filter(|i| ![ROUGHNESS, MASK, COLOUR].contains(i)).map(|i| (OUTPUTS[i].0, made.textures[i].clone())).collect();
     Some(Told { names, colour: made.textures[COLOUR].clone(), mask: made.textures[MASK].clone(), _hold: made.textures.clone() })
+}
+
+#[test]
+fn split_keeps_the_engine_s_hit_and_history_until_the_first_vipt_tile() {
+    use super::super::testgpu::{Gpu, committed};
+    use windows::Win32::Graphics::Direct3D12::*;
+
+    if !programs::there() {
+        return;
+    }
+    let Some(gpu) = Gpu::get() else { return };
+    let device = &gpu.device;
+    let mut model = D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel: D3D_SHADER_MODEL_6_6 };
+    // SAFETY: a shader model query with the matching structure and size.
+    let support = unsafe { device.CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, (&raw mut model).cast(), size_of_val(&model) as u32) };
+    if support.is_err() || model.HighestShaderModel.0 < D3D_SHADER_MODEL_6_6.0 {
+        return;
+    }
+    // Half of 22 is 11, so putGleam starts at x = 8. Use sky normals to
+    // exercise the hit and mask paths without needing the material buffers.
+    let size = [22, 1];
+    let mut made = make(device, 0, size).unwrap();
+    let buffer = |bytes| committed(device, D3D12_HEAP_TYPE_DEFAULT, bytes, D3D12_RESOURCE_FLAG_NONE);
+    let row = buffer(256);
+    let input = |format, pixel: &[u8]| {
+        let t = texture(device, size, format).unwrap();
+        gpu.write_buffer(&row, 0, &pixel.repeat(size[0] as usize));
+        gpu.copy_rows(&t, &row, format, size, 256, true);
+        (t, format)
+    };
+    let zero = input(FULL, &[0; 8]);
+    let bright = input(FULL, &[0, 0x4c, 0, 0x4c, 0, 0x4c, 0, 0x3c]); // 16, 16, 16, 1
+    let hit = input(DXGI_FORMAT_R16_FLOAT, &[0, 0x40]); // 2 m
+    let mask = input(DXGI_FORMAT_R8_UNORM, &[128]);
+    let reads = [Some(&zero), Some(&zero), Some(&zero), None, Some(&hit), Some(&mask), Some(&bright)].map(|t| t.map(|(r, f)| (r, *f)));
+    let writes: [_; WRITTEN] = std::array::from_fn(|i| (&made.textures[i], OUTPUTS[i].1));
+    let glow = 65536 + world::SIZES[0] * 24; // OFF_GLOW, shared.hlsli
+    let paths = buffer(glow + 256);
+    gpu.write_buffer(&paths, 16, &size.map(u32::to_le_bytes).concat());
+    gpu.write_buffer(&paths, glow, &[0, 0, 0, 0, 0, 0, 0, 0x48].repeat(size[0] as usize)); // 8 m
+    let read = |i: usize| {
+        gpu.copy_rows(&made.textures[i], &row, OUTPUTS[i].1, size, 256, false);
+        gpu.read_buffer(&row, 0, 256)
+    };
+    for (split, respect, edge) in [(0.5f32, false, 0), (0.5, true, 8), (0.0, true, 0)] {
+        gpu.write_buffer(&paths, 108, &split.to_le_bytes());
+        let mut constants = words(size, true, None, respect);
+        constants[2] &= !DROWNS; // No water buffer in this fixture.
+        gpu.run(|list| {
+            turn_batch(list, &made.textures.each_ref().map(|t| (t, Is::Home, Is::Written)));
+            // SAFETY: the header and the complete row of hits are in paths.
+            let at = unsafe { paths.GetGPUVirtualAddress() };
+            made.pass.run_with(device, &Batch::new(list), &constants, &reads, &writes, &[at], world::cover(size));
+            turn_batch(list, &made.textures.each_ref().map(|t| (t, Is::Written, Is::Home)));
+        });
+        let (hits, bias, response) = (read(4), read(MASK), read(7));
+        println!("split={split} respect={respect} hit bytes at x=7,8: {:?}", &hits[14..18]);
+        for x in 0..size[0] as usize {
+            let expected = if x < edge { (0x4000, 128, false) } else { (0x4800, 0, true) };
+            let half = |v: &[u8]| u16::from_le_bytes([v[2 * x], v[2 * x + 1]]);
+            assert_eq!((half(&hits), bias[x], half(&response) != 0), expected, "split={split} respect={respect} x={x}");
+        }
+    }
 }

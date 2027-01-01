@@ -39,7 +39,7 @@ float3 unpack9e5(uint v)
     return float3(v & 511u, (v >> 9) & 511u, (v >> 18) & 511u) * s;
 }
 // Whether this pixel takes ours: by how much, 0 where the title's stays.
-uint edgeOf(uint width) { return uint(asfloat(world.Load(108)) * float(width)) & ~7u; }
+uint edgeOf(uint width) { return splitEdge(width, asfloat(world.Load(108))); }
 float share(uint2 id, uint2 full)
 {
     uint2 f = world.Load2(16);

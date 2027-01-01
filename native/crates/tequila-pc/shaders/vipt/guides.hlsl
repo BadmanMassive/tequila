@@ -6,7 +6,7 @@
 cbuffer Constants : register(b0) {
     uint width;
     uint height;
-    uint flags; // 1 hit distance, 2 mask, 4 roughness of its own, 8 quick, 16 drown, 32 look, 64 camera; 8..15 quick, 24..31 relief
+    uint flags; // 1 hit distance, 2 mask, 4 roughness of its own, 8 quick, 16 drown, 32 look, 64 camera, 128 respect split; 8..15 quick, 24..31 relief
     uint pad;
     float3 right;
     float scale_x;
@@ -150,6 +150,19 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= width || id.y >= height) return;
     // The picture the light was made for is this one.
     bool same = paths.Load(16) == width && paths.Load(20) == height;
+    // On the engine's side putGleam and putLight left its light alone. Keep its
+    // guides too, including the hit distance and the bias of bright pixels.
+    if (same && (flags & 128u) != 0u && id.x < splitEdge(width, asfloat(paths.Load(108)))) {
+        albedo_out[id.xy] = albedo_in[id.xy];
+        specular_out[id.xy] = specular_in[id.xy];
+        normals_out[id.xy] = normals_in[id.xy];
+        if ((flags & 4u) != 0u) rough_out[id.xy] = rough_in[id.xy].r;
+        hit_out[id.xy] = (flags & 1u) != 0u ? hit_in[id.xy] : 0.0;
+        mask_out[id.xy] = (flags & 2u) != 0u ? mask_in[id.xy] : 0.0;
+        if ((flags & 8u) != 0u) quick_out[id.xy] = 0.0;
+        if ((flags & 16u) != 0u) color_out[id.xy] = float4(clean(color_in[id.xy].rgb), 1.0);
+        return;
+    }
     if ((flags & 8u) != 0u) quick_out[id.xy] = (float)((flags >> 8) & 255u) / 255.0;
     float3 albedo = albedo_in[id.xy].rgb, specular = specular_in[id.xy].rgb;
     float4 texel = normals_in[id.xy];

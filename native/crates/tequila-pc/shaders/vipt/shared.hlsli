@@ -16,6 +16,9 @@
 // 65536 pixels
 #define MAGIC 0x50543237u
 
+// Lighting and the guides for it change sides at the same whole tile.
+uint splitEdge(uint width, float split) { return uint(split * float(width)) & ~7u; }
+
 // The respray preview sets the transmission bit on vehicle paint too.
 // Stencil 0x4a is a vehicle (low three bits == 2) with bits 6 and 3 set.
 // GI bits 4..5 select the primary lobe (2 = clear coat), bit 3 its second layer.
