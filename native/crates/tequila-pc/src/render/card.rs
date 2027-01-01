@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{Interface, PCSTR};
 
-use super::{amd_ags, crash, cvv, driver_profile, sampler_places};
+use super::{amd_ags, crash, cvv, driver_profile, proton_eh, sampler_places};
 use crate::d3d::err;
 
 use cvv::probe::{cards, check, in_turn, listed, name_of, named};
@@ -115,6 +115,7 @@ pub(super) struct Card {
     radeon: Option<Radeon>,
     traces: bool,
     ags: amd_ags::Capabilities,
+    polling: Option<proton_eh::Budget>,
     /// (Kept, so that the samplers keep their places.)
     _samplers: Vec<ID3D12RootSignature>,
 }
@@ -143,10 +144,18 @@ pub(super) fn get() -> Option<&'static Card> {
     CARD.get()
 }
 
+fn polling() -> Option<&'static proton_eh::Budget> {
+    get()?.polling.as_ref()
+}
+
 /// What this process has of the card's own memory, and how much it may have: what Windows gives it (beyond that, some of it is put
 /// away elsewhere), a little more on a card of 6 GB, or less if the player says so ([`super::limit`]).
 pub(super) fn memory_used() -> Option<[u64; 2]> {
-    memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL).map(limited)
+    let local = match polling() {
+        Some(budget) => budget.read()[0],
+        None => query_memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL),
+    };
+    local.map(limited)
 }
 
 fn limited([used, room]: [u64; 2]) -> [u64; 2] {
@@ -196,7 +205,7 @@ pub(super) fn refused() -> bool {
     IS_REFUSED.load(Relaxed)
 }
 
-/// Only frame-end polling shares a sample. Allocations and diagnostics still ask DXGI directly.
+/// Native DXGI shares a sample only at frame end. Translated devices have their own poller.
 #[derive(Default)]
 struct LookCache {
     sample: Mutex<Option<(Instant, u64, u64)>>,
@@ -237,6 +246,9 @@ impl LookCache {
 }
 
 pub(super) fn invalidate_look_cache() {
+    if let Some(budget) = polling() {
+        budget.invalidate();
+    }
     LOOK_CACHE.invalidate();
     NONLOCAL_CACHE.invalidate();
 }
@@ -245,13 +257,19 @@ pub(super) fn invalidate_look_cache() {
 pub(super) fn look() {
     static CACHE: OnceLock<bool> = OnceLock::new();
     let cache = *CACHE.get_or_init(|| super::dlss_inputs::says("LARP_PC_CARD_POLL_CACHE"));
-    if cache && super::budget_news::came(adapter) {
+    let poller = polling();
+    if poller.is_none() && cache && super::budget_news::came(adapter) {
         invalidate_look_cache();
     }
     // Apply changes to the player's limit and run the pressure and RR policies every frame, even on a cache hit.
     let now = Instant::now();
-    let raw_local = LOOK_CACHE.poll(now, cache, || memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL));
-    let raw_nonlocal = NONLOCAL_CACHE.poll(now, true, || memory_of(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL));
+    let [raw_local, raw_nonlocal] = match poller {
+        Some(budget) => budget.read(),
+        None => [
+            LOOK_CACHE.poll(now, cache, || query_memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)),
+            NONLOCAL_CACHE.poll(now, true, || query_memory(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL)),
+        ],
+    };
     let local_over = raw_local.filter(|&[_, room]| room != 0).map_or(0, |[used, room]| used.saturating_sub(room));
     let nonlocal_over = raw_nonlocal.filter(|&[_, room]| room != 0).map_or(0, |[used, room]| used.saturating_sub(room));
     OVERAGE.store(local_over.max(nonlocal_over), Relaxed);
@@ -346,30 +364,36 @@ pub(super) fn stays(device: &ID3D12Device, heap: &ID3D12Heap, above: bool) {
 /// DXGI local usage, the effective budget, and DXGI non-local usage. The last
 /// includes intentional allocations and is not a count of demoted local heaps.
 pub(super) fn memory() -> Option<[u64; 3]> {
-    let ([used, room], [beside, _]) = (memory_used()?, shared_memory()?);
+    let [local, [beside, _]] = paired()?;
+    let [used, room] = limited(local);
     Some([used, room, beside])
 }
 
 /// Reuse the existing panel, counter and log queries. Neither the frame nor an
 /// empty heap needs an extra call to the driver to check the shared budget.
-fn shared_memory() -> Option<[u64; 2]> {
-    let shared = memory_of(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL);
+fn paired() -> Option<[[u64; 2]; 2]> {
+    let (local, shared) = match polling() {
+        Some(budget) => {
+            let [local, shared] = budget.read();
+            (local?, shared)
+        }
+        None => (query_memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)?, query_memory(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL)),
+    };
     super::vram_tune_eh::shared(shared);
-    shared
+    Some([local, shared?])
 }
 
 /// What Windows gives this process and what it has, of the card's own memory and of the PC's beside it. (Its own word: what the player says of
 /// it, and what a card of 6 GB counts as, [`super::limit`], is a wish of ours, and no lack of memory.)
 pub(super) fn groups() -> Option<[[u64; 2]; 2]> {
-    let [used, room] = memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)?;
-    let [beside, shared] = shared_memory()?;
+    let [[used, room], [beside, shared]] = paired()?;
     Some([[room, used], [shared, beside]])
 }
 
-/// A fresh DXGI diagnostic sample: usage and raw budget for LOCAL and NON_LOCAL, independently.
+/// Latest DXGI diagnostic sample: usage and raw budget for LOCAL and NON_LOCAL, independently.
 /// Keep the paired `groups` contract for admission and the shared overlay.
 pub(crate) fn segments() -> [Option<[u64; 2]>; 2] {
-    segments_with(memory_of)
+    polling().map_or_else(|| segments_with(query_memory), proton_eh::Budget::read)
 }
 
 fn segments_with(of: impl Fn(DXGI_MEMORY_SEGMENT_GROUP) -> Option<[u64; 2]>) -> [Option<[u64; 2]>; 2] {
@@ -432,7 +456,7 @@ fn adapter() -> Option<&'static IDXGIAdapter3> {
 }
 
 /// What this process has of one kind of memory, and what Windows gives it.
-fn memory_of(kind: DXGI_MEMORY_SEGMENT_GROUP) -> Option<[u64; 2]> {
+fn query_memory(kind: DXGI_MEMORY_SEGMENT_GROUP) -> Option<[u64; 2]> {
     let mut said = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
     // SAFETY: a plain question.
     unsafe { adapter()?.QueryVideoMemoryInfo(0, kind, &mut said) }.ok()?;
@@ -566,6 +590,13 @@ pub(super) fn make() -> Result<(), String> {
                 continue;
             }
         };
+        let polling = match proton_eh::probe(&device) {
+            Ok(polling) => polling,
+            Err(why) => {
+                refused.push(format!("{name}: {why}"));
+                continue;
+            }
+        };
         super::guard::for_card(said.VendorId, said.DeviceId);
         super::driver::leaves_programs(&device, said.VendorId);
         tracing::info!("PC renderer: {name} (LUID {id:016x}) uses {}", upload.description());
@@ -593,7 +624,16 @@ pub(super) fn make() -> Result<(), String> {
         if let Some(kind) = radeon {
             tracing::info!("PC renderer: AMD {kind:?} ({:#06x}), using safe ray structure builds", said.DeviceId);
         }
-        let _ = CARD.set(Card { device, graphics, memory: said.DedicatedVideoMemory as u64, vendor: said.VendorId, pci_device: said.DeviceId, radeon, traces: can.traces(), ags, _samplers: samplers });
+        let selected = Card {
+            device, graphics, memory: said.DedicatedVideoMemory as u64, vendor: said.VendorId, pci_device: said.DeviceId,
+            radeon, traces: can.traces(), ags, polling, _samplers: samplers,
+        };
+        if CARD.set(selected).is_ok()
+            && let Some(card) = get()
+            && let Some(budget) = &card.polling
+        {
+            budget.start(card, || segments_with(query_memory));
+        }
         amd_ags::keep(session);
         return Ok(());
     }

@@ -139,6 +139,7 @@ mod prepare;
 pub(crate) mod pressure;
 pub(crate) mod refresh;
 pub(crate) mod programs;
+mod proton_eh;
 pub(crate) mod raw;
 mod raw_shadows;
 mod raw_title;

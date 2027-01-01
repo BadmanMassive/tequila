@@ -388,3 +388,9 @@ in `native/crates/tequila-pc/shaders/screen.hlsl`. The HDR display handling in `
 `sites/script-time*.toml` in [SavageCore/EngineHook](https://github.com/SavageCore/EngineHook) (`d20f72b`), also present in
 [Volteone/EngineHook-Revamped](https://github.com/Volteone/EngineHook-Revamped) (`8246067`). EngineHook credits Leila
 in **Darner**, descended from larp and VIctory.
+
+## EngineHook on Wine and vkd3d-proton
+
+Native's `render/proton_eh.rs` draws on the Wine probe, descriptor limits and budget polling in **EngineHook**
+(`SavageCore/EngineHook` at `d20f72b` and `Volteone/EngineHook-Revamped` at `8246067`, GPL-3.0-or-later).
+EngineHook contributors include Gamerviciado. Its lineage includes Leila from Darner.
