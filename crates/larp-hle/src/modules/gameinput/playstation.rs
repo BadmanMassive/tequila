@@ -1040,6 +1040,25 @@ pub(super) fn output_report(
 /// at 3 kHz, left first.
 pub(super) const HAPTICS_SAMPLES: usize = 64;
 
+/// How much a DualSense stores before it plays, in the control packet of every
+/// Bluetooth haptics and speaker report. 255, the longest, was measured to come
+/// about 140 ms later than over USB (issue 596); 64 is the default of
+/// StuartVoid's dualsense-ps5, which had the same delay.
+const BT_BUFFER: u8 = 0x40;
+
+/// `LARP_DS_BT_BUFFER`, 16 to 255 (64 by itself): raise it if a DualSense's haptics
+/// or speaker stutter over Bluetooth, lower it if they come late, 255 is how it was.
+fn parse_bluetooth_buffer(raw: Option<&str>) -> u8 {
+    raw.and_then(|v| v.trim().parse::<i64>().ok()).map_or(BT_BUFFER, |n| n.clamp(16, 255) as u8)
+}
+
+fn bluetooth_buffer() -> u8 {
+    static BUFFER: std::sync::LazyLock<u8> = std::sync::LazyLock::new(|| {
+        parse_bluetooth_buffer(std::env::var("LARP_DS_BT_BUFFER").ok().as_deref())
+    });
+    *BUFFER
+}
+
 /// The Bluetooth DualSense haptics report (0x32, 142 bytes ending in its
 /// CRC): a control packet with a running `counter`, then the samples; padded
 /// to `length`. The layout is Sdore's SAxense research.
@@ -1047,7 +1066,7 @@ pub(super) fn haptics_report(counter: u8, samples: &[i8; HAPTICS_SAMPLES], lengt
     let mut r = vec![0u8; 142];
     r[0] = 0x32;
     r[1] = counter << 4;
-    r[2..11].copy_from_slice(&[0x91, 7, 0xFE, 0, 0, 0, 0, 0xFF, counter]);
+    r[2..11].copy_from_slice(&[0x91, 7, 0xFE, 0, 0, 0, 0, bluetooth_buffer(), counter]);
     r[11] = 0x92;
     r[12] = HAPTICS_SAMPLES as u8;
     for (to, &sample) in r[13..].iter_mut().zip(samples) {
@@ -1190,7 +1209,7 @@ pub(super) fn bluetooth_audio_report(
     r[0] = report_id;
     r[1] = seq << 4;
     let mut pos = 2;
-    r[pos..pos + 9].copy_from_slice(&[0x91, 7, 0xFE, 0, 0, 0, 0, 0xFF, counter]);
+    r[pos..pos + 9].copy_from_slice(&[0x91, 7, 0xFE, 0, 0, 0, 0, bluetooth_buffer(), counter]);
     pos += 9;
     if let Some(samples) = haptics {
         r[pos] = 0x92;
@@ -3518,6 +3537,17 @@ mod tests {
     }
 
     #[test]
+    fn the_bluetooth_buffer_is_short_and_never_out_of_range() {
+        for (raw, want) in [
+            (None, 64), (Some(""), 64), (Some("abc"), 64), (Some("0x10"), 64), (Some("64.5"), 64),
+            (Some(" 32 "), 32), (Some("255"), 255), (Some("256"), 255), (Some("99999999999"), 255),
+            (Some("0"), 16), (Some("-1"), 16), (Some("99999999999999999999999"), 64),
+        ] {
+            assert_eq!(parse_bluetooth_buffer(raw), want, "{raw:?}");
+        }
+    }
+
+    #[test]
     fn bluetooth_haptics_report_encodes_header_samples_and_crc() {
         let mut samples = [0i8; HAPTICS_SAMPLES];
         samples[0] = 42;
@@ -3526,7 +3556,7 @@ mod tests {
         assert_eq!(r.len(), 142);
         assert_eq!(r[0], 0x32);
         assert_eq!(r[1], 5 << 4);
-        assert_eq!(&r[2..11], &[0x91, 7, 0xFE, 0, 0, 0, 0, 0xFF, 5]);
+        assert_eq!(&r[2..11], &[0x91, 7, 0xFE, 0, 0, 0, 0, BT_BUFFER, 5]);
         assert_eq!(r[11], 0x92);
         assert_eq!(r[12], HAPTICS_SAMPLES as u8);
         assert_eq!(r[13], 42u8);
@@ -3647,7 +3677,7 @@ mod tests {
         assert_eq!(r35.len(), 547);
         assert_eq!(r35[0], 0x35);
         assert_eq!(r35[1], 0xA0);
-        assert_eq!(&r35[2..11], &[0x91, 7, 0xFE, 0, 0, 0, 0, 0xFF, 7]);
+        assert_eq!(&r35[2..11], &[0x91, 7, 0xFE, 0, 0, 0, 0, BT_BUFFER, 7]);
         assert_eq!(r35[11], 0x93);
         assert_eq!(r35[12], 0xC8);
         assert_eq!(&r35[13..213], opus.as_slice());
@@ -3665,7 +3695,7 @@ mod tests {
             assert_eq!(r.len(), 547);
             assert_eq!(r[0], report_id);
             assert_eq!(r[1], 0x30);
-            assert_eq!(&r[2..11], &[0x91, 7, 0xFE, 0, 0, 0, 0, 0xFF, 9]);
+            assert_eq!(&r[2..11], &[0x91, 7, 0xFE, 0, 0, 0, 0, BT_BUFFER, 9]);
             assert_eq!(r[11], 0x92);
             assert_eq!(r[12], 0x40);
             assert_eq!(r[13], 33u8);
