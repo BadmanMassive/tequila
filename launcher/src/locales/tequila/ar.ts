@@ -1935,6 +1935,7 @@ export default {
   "This mod is not installed": "هذا التعديل غير مثبّت",
   "This page lists no file that Tequila can install.": "لا تعرض هذه الصفحة أي ملف يستطيع Tequila تثبيته.",
   "This version is too old to change to from here.": "هذا الإصدار قديم جدًا ولا يمكن التبديل إليه من هنا.",
+  "This version was not released on its own. Its changes are in the next one.": "لم يصدر هذا الإصدار بشكل منفصل. تغييراته موجودة في الإصدار التالي.",
   "Time played": "وقت اللعب",
   "Tinted shadows of see-through surfaces.": "ظلال ملوّنة للأسطح الشفافة.",
   "To come back, install the update that v{0} offers.": "للعودة، ثبّت التحديث الذي يعرضه v{0}.",

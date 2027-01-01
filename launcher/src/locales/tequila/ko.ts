@@ -1935,6 +1935,7 @@ export default {
   "This mod is not installed": "이 모드는 설치되어 있지 않습니다",
   "This page lists no file that Tequila can install.": "이 페이지에는 Tequila가 설치할 수 있는 파일이 없습니다.",
   "This version is too old to change to from here.": "이 버전은 너무 오래되어 여기서 전환할 수 없습니다.",
+  "This version was not released on its own. Its changes are in the next one.": "이 버전은 따로 출시되지 않았습니다. 변경 사항은 다음 버전에 포함되어 있습니다.",
   "Time played": "플레이 시간",
   "Tinted shadows of see-through surfaces.": "색이 비치는 투과 표면의 틴트 그림자 사용 여부입니다.",
   "To come back, install the update that v{0} offers.": "돌아오려면 v{0}에서 제안하는 업데이트를 설치하세요.",

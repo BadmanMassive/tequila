@@ -294,6 +294,9 @@ mod tests {
             // (This build's own has no date until it is released.)
             assert!(!note.body.is_empty() && (note.date.len() == 10 || note.is_current && note.date.is_empty()), "{}", note.version);
             assert!(!note.body.contains("\n## "), "{}", note.version);
+            // No page that is not there, also as long as GitHub has not been asked.
+            let published = !note.candidate && !NOT_PUBLISHED.contains(&note.version.as_str());
+            assert_eq!(!note.url.is_empty(), published, "{}", note.version);
         }
         assert!(notes.notes.windows(2).all(|w| parse_semver(&w[0].version) > parse_semver(&w[1].version)));
         assert!(notes.notes.iter().any(|n| n.is_current && n.is_new), "CHANGELOG.md has no section for {CURRENT_VERSION}");

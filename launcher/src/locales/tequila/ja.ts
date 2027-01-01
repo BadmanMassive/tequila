@@ -1935,6 +1935,7 @@ export default {
   "This mod is not installed": "この MOD はインストールされていません",
   "This page lists no file that Tequila can install.": "このページにはTequilaがインストールできるファイルがありません。",
   "This version is too old to change to from here.": "このバージョンは古すぎるため、ここからは切り替えられません。",
+  "This version was not released on its own. Its changes are in the next one.": "このバージョンは単独では公開されていません。変更内容は次のバージョンに含まれています。",
   "Time played": "プレイ時間",
   "Tinted shadows of see-through surfaces.": "透ける表面の色付きの影。",
   "To come back, install the update that v{0} offers.": "戻るには、v{0} が案内する更新をインストールしてください。",

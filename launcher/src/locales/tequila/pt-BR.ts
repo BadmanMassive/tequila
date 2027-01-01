@@ -2247,6 +2247,7 @@ export default {
   "This settings file has too many entries": "Este arquivo de configurações tem itens demais",
   "This source is no longer there": "Esta fonte não existe mais",
   "This version is too old to change to from here.": "Esta versão é antiga demais para trocar por aqui.",
+  "This version was not released on its own. Its changes are in the next one.": "Esta versão não foi lançada separadamente. As mudanças dela estão na seguinte.",
   "Time played": "Tempo jogado",
   "Tinted shadows of see-through surfaces.": "Sombras coloridas de superfícies translúcidas.",
   "To come back, install the update that v{0} offers.": "Para voltar, instale a atualização que a v{0} oferecer.",

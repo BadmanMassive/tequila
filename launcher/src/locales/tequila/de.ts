@@ -1935,6 +1935,7 @@ export default {
   "This mod is not installed": "Dieser Mod ist nicht installiert",
   "This page lists no file that Tequila can install.": "Diese Seite nennt keine Datei, die Tequila installieren kann.",
   "This version is too old to change to from here.": "Diese Version ist zu alt, um von hier aus zu ihr zu wechseln.",
+  "This version was not released on its own. Its changes are in the next one.": "Diese Version wurde nicht einzeln veröffentlicht. Ihre Änderungen sind in der nächsten enthalten.",
   "Time played": "Spielzeit",
   "Tinted shadows of see-through surfaces.": "Eingefärbte Schatten durchscheinender Oberflächen.",
   "To come back, install the update that v{0} offers.": "Um zurückzukehren, installiere das Update, das v{0} anbietet.",

@@ -1938,6 +1938,7 @@ export default {
   "This mod is not installed": "Mod này chưa được cài",
   "This page lists no file that Tequila can install.": "Trang này không có tệp nào Tequila cài được.",
   "This version is too old to change to from here.": "Phiên bản này quá cũ để chuyển sang từ đây.",
+  "This version was not released on its own. Its changes are in the next one.": "Phiên bản này không được phát hành riêng. Các thay đổi của nó nằm trong phiên bản kế tiếp.",
   "Time played": "Thời gian đã chơi",
   "Tinted shadows of see-through surfaces.": "Bóng đổ có màu của các bề mặt trong suốt.",
   "To come back, install the update that v{0} offers.": "Để quay lại, hãy cài bản cập nhật mà v{0} đề nghị.",

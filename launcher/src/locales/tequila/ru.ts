@@ -1935,6 +1935,7 @@ export default {
   "This mod is not installed": "Этот мод не установлен",
   "This page lists no file that Tequila can install.": "На этой странице нет файла, который Tequila может установить.",
   "This version is too old to change to from here.": "Эта версия слишком старая, чтобы перейти на неё отсюда.",
+  "This version was not released on its own. Its changes are in the next one.": "Эта версия не выходила отдельно. Её изменения вошли в следующую.",
   "Time played": "Время в игре",
   "Tinted shadows of see-through surfaces.": "Окрашенные тени от прозрачных поверхностей.",
   "To come back, install the update that v{0} offers.": "Чтобы вернуться, установите обновление, которое предложит v{0}.",

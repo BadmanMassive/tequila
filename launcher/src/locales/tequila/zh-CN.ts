@@ -1937,6 +1937,7 @@ export default {
   "This mod is not installed": "该模组尚未安装",
   "This page lists no file that Tequila can install.": "此页面没有 Tequila 可以安装的文件。",
   "This version is too old to change to from here.": "此版本过旧，无法从这里切换。",
+  "This version was not released on its own. Its changes are in the next one.": "此版本未单独发布，其更改包含在下一个版本中。",
   "Time played": "已游玩时间",
   "Tinted shadows of see-through surfaces.": "半透明表面投射的带色阴影。",
   "To come back, install the update that v{0} offers.": "要回来，请安装 v{0} 提供的更新。",

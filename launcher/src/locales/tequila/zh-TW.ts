@@ -1935,6 +1935,7 @@ export default {
   "This mod is not installed": "尚未安裝此模組",
   "This page lists no file that Tequila can install.": "此頁面沒有 Tequila 可以安裝的檔案。",
   "This version is too old to change to from here.": "此版本過舊，無法從這裡切換。",
+  "This version was not released on its own. Its changes are in the next one.": "此版本未單獨發布，其變更包含在下一個版本中。",
   "Time played": "遊玩時間",
   "Tinted shadows of see-through surfaces.": "半透明表面投射的帶色陰影。",
   "To come back, install the update that v{0} offers.": "要回來，請安裝 v{0} 提供的更新。",
