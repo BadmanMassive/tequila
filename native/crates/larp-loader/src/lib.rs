@@ -50,7 +50,7 @@ pub use crash::{
     report_unhandled_crashes, tell_about_memory,
 };
 pub use parachute_guard::enable_parachute_guard;
-pub use script_null::answer_gone_objects;
+pub use script_null::{answer_gone_objects, script_null_notice};
 pub use script_guard::enable_script_guard;
 pub use frame_batch_take::{enable_frame_batch_take, frame_batch_waits};
 pub use after::call_after;

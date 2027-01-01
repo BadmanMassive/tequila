@@ -901,6 +901,34 @@ pub(crate) fn report_script_guard(write: bool, field: usize, program: u32, at: u
     });
 }
 
+/// Lock-free, stack-formatted notice when [`crate::script_null`] answers a call on a gone object.
+pub(crate) fn report_script_null_call(script: u32, method: u32, kind: u32, at: usize, n: u64) {
+    report_to_sinks(None, &mut SehStderr, |out| {
+        report_line(
+            out,
+            fixed!(
+                1000,
+                "script {script:#010x}: method {method} of type {kind:#x} called at {at:#x} on an object that is gone, answered 0 (LARP_SCRIPT_NULL, {n} so far)"
+            )
+            .as_str(),
+        )
+    });
+}
+
+/// Lock-free, stack-formatted notice when [`crate::script_null`] leaves an untested null call to crash.
+pub(crate) fn report_script_null_untested(script: u32, method: u32, kind: u32, at: usize, n: u64) {
+    report_to_sinks(None, &mut SehStderr, |out| {
+        report_line(
+            out,
+            fixed!(
+                1000,
+                "script {script:#010x}: method {method} of type {kind:#x} called at {at:#x} on an object that is gone, answer not tested: left to crash ({n} so far)"
+            )
+            .as_str(),
+        )
+    });
+}
+
 /// At a title assertion the texture-request lists can show how wide a
 /// corrupting write was. Both the slot and the block may already be stale.
 fn report_tls(array: usize, index: u32, mut line: impl FnMut(&str)) -> Option<bool> {
@@ -1052,6 +1080,9 @@ fn report_details(
     walk_frames(*context, low, high, |i, pc| {
         line(fixed!(850, "  #{i:<2} {}", location(pc as usize)).as_str());
     });
+    if let Some(counts) = crate::script_null::counts() {
+        line(fixed!(256, "  {counts}").as_str());
+    }
     if code == EXCEPTION_BREAKPOINT
         && let Some(index) = crate::tls::title_tls_index()
     {

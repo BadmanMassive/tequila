@@ -415,6 +415,9 @@ pub fn run(
             tracing::info!("script missing-list guard on");
         }
     }
+    if larp_loader::enable_script_null_guard(&hash, image.base()) {
+        tracing::info!("script null guard on (LARP_SCRIPT_NULL=0 disables)");
+    }
     larp_hle::modules::kernel::save_pipelines_on_console_close();
     // Every thread's stack when the title stops for good (the stall observer).
     larp_hle::modules::d3d12x::stacks_at_stall(larp_loader::dump_stacks);
