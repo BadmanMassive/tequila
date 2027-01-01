@@ -78,6 +78,7 @@ pub(crate) mod figures;
 mod filling;
 mod finished;
 mod gbuffer_fast;
+pub(crate) mod gdeflate_loader;
 pub mod generate;
 mod given_back;
 pub(crate) mod files;
@@ -92,7 +93,8 @@ mod handle_api;
 // Keep the file identity at the two ends of a streamed handle's lifetime.
 pub(crate) mod handles {
     pub(crate) use super::handle_api::*;
-    pub(crate) use super::views::fade::{hand_out, release};
+    // (They go through [`super::views::fade`], and may have another source than the game's files.)
+    pub(crate) use super::gdeflate_loader::{hand_out, release, set_levels, wants_reads};
 }
 pub(crate) mod hdr;
 mod hdr_hooks;
