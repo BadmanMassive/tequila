@@ -201,6 +201,11 @@ fn map(program: &Program) -> (usize, usize) {
     (base, size)
 }
 
+/// The program mapped for a test of one place of it: where it is, and how large.
+pub(crate) fn mapped() -> (usize, usize) {
+    map(&Program::read())
+}
+
 /// Where the program mapped at `base` is no longer what its file has: each place's beginning and end, those less than 16 bytes apart as one.
 fn changed(program: &Program, base: usize) -> Vec<(usize, usize)> {
     const PAGE: usize = 4096;

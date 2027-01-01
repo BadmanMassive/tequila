@@ -14,6 +14,7 @@ mod band;
 mod chord_gate;
 mod controls_ini;
 mod create_tap;
+mod driving;
 mod ds4_audio;
 mod engine;
 mod feedback;
@@ -280,6 +281,7 @@ pub unsafe fn install(base: usize, host: Host) -> Result<(), String> {
     unsafe {
         if !truekeys() { prompts::install(&image); }
         playstation::install_hook(base, image.info().size_of_image as usize);
+        driving::install(base, image.info().size_of_image as usize);
         haptics::install(base, image.info().size_of_image as usize);
         mapmark::install(base);
         if !truekeys() {

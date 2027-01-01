@@ -5,6 +5,7 @@
 **Shaders are prepared again once (Classic and Native),** because the recipe for `render.pack` changed. **The Fast-Stream Cache fills again from the start,** see below.
 
 ### New
+- **"Better car feeling" for the DualSense (Native, off by default):** a new switch in the launcher under Controls. L2 shakes when the brakes lock or the anti-lock works, and R2 when the wheels spin or the gear changes. Rough ground and crashes are felt too. Needs DualSense Adaptive Triggers. From **LarpSandwich Native** by **MochaMishu**, sent in by **BailufanSy**.
 - **Release notes in the launcher (`recompdev#544`, `recompdev#548`):** a page with the notes of every version, which also installs an earlier one, back to 0.7.0. Your settings, controls and OptiScaler's own settings are kept over the change. By **ranyery**.
 - **Pre-build Cache (Native, `dev#384`):** a button beside Play fills the Fast-Stream Cache from the game's files before you play, for every cache size. You can cancel it and go on later. By **thefrizzynero**.
   - The cache names its textures in a new way, so what it had is not found again. Clear under Advanced → Memory gives the space back.

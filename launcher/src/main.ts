@@ -807,6 +807,9 @@ function getFieldDimState(key: string): DimState {
   if (key === 'dsPhoneCalls' && config.launch.dsSpeaker !== 'all') {
     return { disabled: true, offHint: 'Set DualSense Speaker to All on first.' }
   }
+  if (key === 'dsCarFeel' && !config.launch.dsTriggers) {
+    return { disabled: true, offHint: 'Turn on DualSense Adaptive Triggers first.' }
+  }
 
   const up = settingValue('upscaler')
   const fg = settingValue('frame_generation')

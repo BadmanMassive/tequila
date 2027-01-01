@@ -92,6 +92,11 @@ pub(crate) fn is_the_games() -> bool {
     THE_GAMES.load(Relaxed)
 }
 
+#[cfg(test)]
+pub(crate) fn play(on: bool) {
+    THE_GAMES.store(on, Relaxed);
+}
+
 fn clock() -> u64 {
     static BEGAN: OnceLock<Instant> = OnceLock::new();
     BEGAN.get_or_init(Instant::now).elapsed().as_millis() as u64

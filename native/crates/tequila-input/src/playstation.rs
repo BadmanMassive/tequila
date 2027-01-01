@@ -394,7 +394,8 @@ pub(super) fn triggers() -> Triggers {
         TriggerSetting::Demo => return title_demo_effect(),
         _ => {}
     }
-    let raw = off_the_map(lock_triggers(&HOOKED), crate::mouselook::map_active());
+    // (What the car does is scaled with the title's effects, so a trigger that is off stays off.)
+    let raw = off_the_map(crate::driving::over(lock_triggers(&HOOKED)), crate::mouselook::map_active());
     Triggers {
         left: crate::ps5_trigger::scale_encoded(raw.left, side_intensity(TriggerRow::L2)),
         right: crate::ps5_trigger::scale_encoded(raw.right, side_intensity(TriggerRow::R2)),

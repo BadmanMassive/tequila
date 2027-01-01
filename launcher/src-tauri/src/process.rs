@@ -774,6 +774,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_SPEAKER",
     "LARP_DS_SPEAKER_GAIN_DB",
     "LARP_DS_PHONE_CALLS",
+    "LARP_DS_CAR_FEEL",
     "LARP_DS_POLICE_RADIO",
     "LARP_DS_PS5_FEEL",
     "LARP_DS_TRIGGER_STRENGTH",
@@ -1706,6 +1707,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     // (Native alone knows it; without it the voices stay on the main output.)
     if launch.ds_phone_calls && launch.ds_speaker == "all" && native::chosen(config) {
         child.env("LARP_DS_PHONE_CALLS", "1");
+    }
+    // (Native alone has it, and it goes by the adaptive triggers.)
+    if launch.ds_car_feel && launch.ds_triggers && native::chosen(config) {
+        child.env("LARP_DS_CAR_FEEL", "1");
     }
     if matches!(launch.ds_ps5_feel.as_str(), "on" | "off") {
         child.env("LARP_DS_PS5_FEEL", &launch.ds_ps5_feel);
@@ -5546,6 +5551,43 @@ mod tests {
             assert_eq!(value("LARP_DS_PHONE_CALLS").as_deref(), says, "{engine} {speaker} {calls}");
             // The speaker's own choice is the same with and without the calls.
             assert_eq!(value("LARP_DS_SPEAKER").as_deref(), Some(match speaker { "all" => "1", "police" => "police", _ => "0" }));
+        }
+    }
+
+    #[test]
+    fn better_car_feeling_reaches_native_with_the_adaptive_triggers_on() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        shader_fixture(&root);
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(is_managed_larp_env("LARP_DS_CAR_FEEL"));
+        for (engine, triggers, feel, says) in [
+            (config::ENGINE_NATIVE, true, false, None),
+            (config::ENGINE_NATIVE, true, true, Some("1")),
+            (config::ENGINE_NATIVE, false, true, None),
+            ("classic", true, true, None),
+        ] {
+            config.launch.engine = engine.into();
+            config.launch.ds_triggers = triggers;
+            config.launch.ds_car_feel = feel;
+            let child = prepare_command(&config, &root, Kind::Play).unwrap();
+            let value = child
+                .get_envs()
+                .find(|(k, _)| k.eq_ignore_ascii_case("LARP_DS_CAR_FEEL"))
+                .and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
+            assert_eq!(value.as_deref(), says, "{engine} {triggers} {feel}");
         }
     }
 
