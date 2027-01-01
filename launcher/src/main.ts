@@ -5,6 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import tequilaLogoUrl from './assets/tequila-logo.png'
 import cinemaStageUrl from './assets/cinema-stage.jpg'
+import glassStageUrl from './assets/cinema-stage-palms.jpg'
 import { version as packageVersion } from '../package.json'
 import { initLiquidGlass } from './liquid-glass'
 import { LAUNCHER_LANGUAGES, getLanguagePreference, readLanguagePreference, setLanguage, t, watchDom } from './i18n'
@@ -25,6 +26,8 @@ import { agreeMultiplier, optiscalerFollows } from './optiscaler-multiplier'
 import { settleMultiplier, xemfgActive } from './xemfg-multiplier'
 import { FG_MODES, expectedFrames, fgConflict, fgMaker, fgMakers, fgMode, makerChanges, modeChanges, mostFrames, optiscalerInput, optiscalerInputBlock, optiscalerMost, optiscalerNeeds, optiscalerOutput, optiscalerOutputBlock, takesGameFrames, timesOf } from './frame-gen'
 import { nameOf, scrollFor } from './hold-place.js'
+import { LOOK_DEFAULT, LOOKS, lookOf } from './look'
+import type { Look } from './look'
 import { UI_SCALE_CHOICES, UI_SCALE_DEFAULT, UI_SCALE_KEY, uiScaleOf } from './ui-scale'
 import type { FgMaker, FgMode, OptiCard, OptiInput, OptiOutput } from './frame-gen'
 import { externalFields, externalUsed, xemfgOwnChain } from './external-settings'
@@ -154,6 +157,10 @@ import './picker/picker.css'
 import { createTrophiesPage } from './trophies/trophies'
 import { createSettingsSearch, SETTING_ROWS } from './settings-search'
 import './debug-tab.css'
+// Last, in this order: their rules take the place of those above.
+import './glass-type.css'
+import './glass.css'
+import './sidebar.css'
 import { createDebugTab } from './debug-tab'
 import { createVersionMenu, versionMenuHtml } from './version-menu'
 
@@ -277,6 +284,7 @@ let hasSettingsBackup = false
 /** The launch options as they were before "Reset all", while what it saved is still the last backup. */
 let launchBeforeReset: LaunchOptions | null = null
 let uiScaleBeforeReset = UI_SCALE_DEFAULT
+let lookBeforeReset: Look = LOOK_DEFAULT
 let presetBusy = false
 let ps5PresetValues: Values | null = null
 let ps5RtPresetValues: Values | null = null
@@ -3921,6 +3929,24 @@ function renderAppearanceSection(): string {
         <div class="setting-row">
           <div class="setting-info">
             <div class="setting-label-row">
+              <span class="setting-label">Style</span>
+            </div>
+            <p class="setting-desc">Glass has larger text, calmer spacing and a sunset behind the page. It goes with every color theme and with both layouts.</p>
+          </div>
+          <div class="setting-control-cell">${renderLookControl('style', 'Style')}</div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label-row">
+              <span class="setting-label">Layout</span>
+            </div>
+            <p class="setting-desc">Where the tabs are: in the top bar, or in a sidebar on the left.</p>
+          </div>
+          <div class="setting-control-cell">${renderLookControl('layout', 'Layout')}</div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label-row">
               <span class="setting-label">Language</span>
             </div>
             <p class="setting-desc">Language of the launcher and of the native version's F10 menu, unless you pick another one in F10. The game keeps its own language setting.</p>
@@ -6895,15 +6921,17 @@ async function resetAllSettings(): Promise<void> {
     ...soundTabFields,
     ...advancedResetFields(),
   ]
-  if (!(await replaceSettings('reset_settings', undefined, keys.some(launchOptionChanged) || readUiScale() !== UI_SCALE_DEFAULT))) return
+  if (!(await replaceSettings('reset_settings', undefined, keys.some(launchOptionChanged) || readUiScale() !== UI_SCALE_DEFAULT || !sameLook(readLook(), LOOK_DEFAULT)))) return
   launchBeforeReset = before
   uiScaleBeforeReset = readUiScale()
+  lookBeforeReset = readLook()
   customResOpen = false
   customResDraftW = null
   customResDraftH = null
   customResError = ''
   for (const key of keys) resetLaunchOption(key)
   drawSettingsTabContent()
+  setLook(LOOK_DEFAULT)
   await setUiScale(UI_SCALE_DEFAULT)
   await saveConfig('All settings reset').catch(() => undefined)
 }
@@ -6913,6 +6941,7 @@ async function undoReset(): Promise<void> {
   if (!before || !(await replaceSettings('restore_settings_backup'))) return
   config.launch = before
   drawSettingsTabContent()
+  setLook(lookBeforeReset)
   await setUiScale(uiScaleBeforeReset)
   await saveConfig('Previous settings restored').catch(() => undefined)
   settleFrameCounts()
@@ -8363,7 +8392,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       const frame = el('app-frame')
       if (!frame || gameRuns()) break
       const { replaySignatureSplash } = (await import('./splash')) as any
-      replaySignatureSplash?.(frame, tequilaLogoUrl, cinemaStageUrl)
+      replaySignatureSplash?.(frame, tequilaLogoUrl, stageUrl())
       break
     }
     case 'check-update':
@@ -8666,6 +8695,9 @@ function wireEvents(): void {
     try {
       if (button.dataset.uiScale) {
         await setUiScale(button.dataset.uiScale)
+        return
+      } else if (button.dataset.look) {
+        setLook({ ...readLook(), [button.dataset.look]: button.dataset.lookValue })
         return
       } else if (button.dataset.padSelectStart) {
         padCaptureFailed = false
@@ -9230,6 +9262,105 @@ function renderUiScaleControl(): string {
   ).join('')}</div>`
 }
 
+/* ============================================================================
+ * Look: the style and the layout, both as they always were until another is picked
+ * in Appearance. Each is an attribute on <html>, and only glass.css, glass-type.css
+ * and sidebar.css ask for them. The page is always made with the top bar; the
+ * sidebar takes the same tabs and buttons out of it, and gives them back.
+ * ============================================================================ */
+
+/** What was picked; kept here too, for a page without storage. */
+let look: Look | undefined
+
+function readLook(): Look {
+  if (look) return look
+  const saved: Record<string, string | null> = {}
+  try {
+    for (const [kind, { key }] of Object.entries(LOOKS)) saved[kind] = localStorage.getItem(key)
+  } catch {
+    // storage unavailable: the look it always had
+  }
+  return (look = lookOf(saved))
+}
+
+const sameLook = (a: Look, b: Look): boolean => a.style === b.style && a.layout === b.layout
+
+function setLook(next: Look): void {
+  look = lookOf(next)
+  try {
+    localStorage.setItem(LOOKS.style.key, look.style)
+    localStorage.setItem(LOOKS.layout.key, look.layout)
+  } catch {
+    // storage unavailable: the choice lasts for this session only
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-look]')) {
+    b.setAttribute('aria-pressed', String(look[b.dataset.look as keyof Look] === b.dataset.lookValue))
+  }
+  applyLook()
+}
+
+function stageUrl(): string {
+  return readLook().style === 'glass' ? glassStageUrl : cinemaStageUrl
+}
+
+function applyLook(): void {
+  const { style, layout } = readLook()
+  const root = document.documentElement
+  if (style === LOOK_DEFAULT.style) delete root.dataset.style
+  else root.dataset.style = style
+  for (const picture of document.querySelectorAll<HTMLElement>('.teq-cinema-stage, .teq-hero-bg')) {
+    picture.style.backgroundImage = `url('${stageUrl()}')`
+  }
+  applyLayout(layout)
+  headerFitted = ''
+  fitHeader()
+}
+
+function applyLayout(layout: string): void {
+  const header = document.querySelector<HTMLElement>('.top-nav')
+  const tabs = document.querySelector<HTMLElement>('.top-tabs')
+  const right = document.querySelector<HTMLElement>('.top-nav-right')
+  const report = document.querySelector<HTMLElement>('.top-report-btn')
+  const notes = el('rail-notes-btn')
+  const version = el('rail-update-btn')
+  const versions = el('ver-menu')
+  if (!header || !tabs || !right || !report || !notes || !version || !versions) return
+  const sidebar = layout === 'sidebar'
+  const rail = document.querySelector<HTMLElement>('.teq-rail')
+  if (sidebar === Boolean(rail)) return
+
+  document.documentElement.dataset.layout = layout
+  tabs.classList.toggle('rail-nav', sidebar)
+  tabs.setAttribute('aria-orientation', sidebar ? 'vertical' : 'horizontal')
+  if (sidebar) {
+    const side = document.createElement('div')
+    side.className = 'teq-rail'
+    const foot = document.createElement('div')
+    foot.className = 'rail-footer'
+    const row = document.createElement('div')
+    row.className = 'rail-update-row'
+    row.append(version, versions)
+    foot.append(row, report)
+    side.append(tabs, notes, foot)
+    header.after(side)
+  } else {
+    header.insertBefore(tabs, right)
+    right.prepend(report)
+    right.insertBefore(notes, right.querySelector('.win-controls'))
+    notes.after(version, versions)
+    rail?.remove()
+    delete document.documentElement.dataset.layout
+  }
+}
+
+function renderLookControl(kind: keyof Look, name: string): string {
+  const current = readLook()[kind]
+  return `<div class="segmented" role="radiogroup" aria-label="${name}">${LOOKS[kind].choices.map(
+    ([value, label]) =>
+      `<button type="button" class="seg-btn" data-look="${kind}" data-look-value="${value}" aria-pressed="${value === current}">${label}</button>`,
+  ).join('')}</div>`
+}
+
 /** What the header was last fitted for: its width and its words. */
 let headerFitted = ''
 
@@ -9467,10 +9598,11 @@ async function main(): Promise<void> {
   initPicker()
   await setLanguage(readLanguagePreference()).catch(() => setLanguage('en'))
   mountShell()
+  applyLook()
   // The film is the first thing seen: it covers the page before its first
   // picture, and everything below gets ready behind it.
   const frameEl = el('app-frame')
-  if (frameEl) playSignatureSplash(frameEl, tequilaLogoUrl, cinemaStageUrl)
+  if (frameEl) playSignatureSplash(frameEl, tequilaLogoUrl, stageUrl())
   versionMenu.mount()
   watchHeader()
   const [started, running, benchmark] = await Promise.all([

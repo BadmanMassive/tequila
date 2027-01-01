@@ -10,6 +10,7 @@
     "locales:template": "node scripts/sync-locales.mjs template",
     "locales:missing": "node scripts/sync-locales.mjs missing",
     "locales:import": "node scripts/sync-locales.mjs import",
+    "style:glass": "node scripts/glass-type.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

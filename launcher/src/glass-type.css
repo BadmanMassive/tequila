@@ -1,0 +1,219 @@
+/* Made by scripts/glass-type.mjs: the text sizes of the Glass style. */
+
+/* style.css */
+:where(:root[data-style="glass"]) {
+  button, input, select { font-size: inherit; }
+}
+
+/* tequila-ui.css */
+:where(:root[data-style="glass"]) {
+  .teq-splash-skip { font-size: 14px; }
+  .native-prep-about, .native-prep-hint { font-size: 13px; }
+  .native-prep-meta { font-size: 13.5px; }
+  .brand-logo-fallback { font-size: 25px; }
+  .top-tab { font-size: 12px; }
+  .nav-pill { font-size: 12px; }
+  :is(.top-report-btn, .top-notes-btn, .top-fluxer-btn, .top-bmc-btn, .top-ver-btn) { font-size: 12.5px; }
+  .rail-update-ver { font-size: inherit; }
+  .ver-menu-mark { font-size: 12px; }
+  .ver-row { font-size: 13.5px; }
+  .ver-row-rc { font-size: 12px; }
+  .ver-row-date { font-size: 13px; }
+  .ver-notes { font-size: 13px; }
+  .btn { font-size: 13px; }
+  .btn.sm { font-size: 12.5px; }
+  .link-btn { font-size: 14px; }
+  .teq-shell .seg-btn { font-size: 13px; }
+  .slider-readout { font-size: 14px; }
+  .render-scale-readout { font-size: 13.5px; }
+  .render-scale-readout strong { font-size: 15px; }
+  .scale-tick { font-size: 12px; }
+  .render-scale-note { font-size: 13px; }
+  .input, .select-native { font-size: 14px; }
+  .section-title, .adv-section-title { font-size: 12px; }
+  .card-title { font-size: 14px; }
+  .engine-state, .mfg-status, .exp-badge, .native-badge, .teq-engine-badge, .readiness-pill, .runtime-tag, .verify-badge, .kb-pad-tag { font-size: 13px; }
+  .quick-hint.engine-state { font-size: 13px; }
+  .setting-desc.mfg-status { font-size: 13.5px; }
+  .exp-badge, .native-badge { font-size: 12.5px; }
+  .live-chip { font-size: inherit; }
+  .btn.teq-play-cta { font-size: 14px; }
+  .btn.teq-shaders-btn { font-size: 12.5px; }
+  .teq-fast-stream-label { font-size: 12.5px; }
+  .teq-tip-badge { font-size: 12px; }
+  .teq-tip-popover { font-size: 13px; }
+  .teq-fast-stream-select { font-size: 13px; }
+  .teq-fast-stream-folder { font-size: 12.5px; }
+  .live-stat-val small, .live-stat-label, .live-runtime { font-size: var(--fs-s); }
+  .quick-label { font-size: 12.5px; }
+  .quick-hint { font-size: 13.5px; }
+  .facts-bar { font-size: 13.5px; }
+  .fact-item { font-size: inherit; }
+  .ps5-pill { font-size: 12.5px; }
+  .mfg-inline-bar { font-size: 14px; }
+  .teq-shell:not([data-tab="Play"]) .teq-play-cta { font-size: 13px; }
+  .setting-label, .runtime-title { font-size: 12.5px; }
+  .setting-desc, .runtime-detail, .runtime-files-note { font-size: var(--fs-s); }
+  .runtime-steps { font-size: var(--fs-s); }
+  .teq-shell :is(.setting-desc, .empty-state, .vk-report-banner) code { font-size: inherit; }
+  .empty-state { font-size: var(--fs-m); }
+  .runtimes-dir { font-size: var(--fs-s); }
+  .runtime-folder-tag { font-size: 13.5px; }
+  .setup-flags { font-size: 13px; }
+  .runtime-progress-meta { font-size: 13.5px; }
+  .underline-tab { font-size: 12.5px; }
+  .sync-pill { font-size: 13.5px; }
+  .custom-res-hint { font-size: 13px; }
+  .custom-res-error { font-size: 13px; }
+  .num-wrap .input { font-size: 14px; }
+  .num-unit { font-size: 13.5px; }
+  .path-state-inline { font-size: 13.5px; }
+  .path-input-group .input { font-size: var(--fs-s); }
+  .search-key { font-size: 12.5px; }
+  .search-hit-name { font-size: 14px; }
+  .search-hit-place { font-size: 13px; }
+  .search-hit-about { font-size: 13.5px; }
+  .search-none { font-size: var(--fs-s); }
+  .card-subtitle { font-size: var(--fs-s); }
+  .adv-fold > summary { font-size: 14px; }
+  .adv-fold-count { font-size: 13px; }
+  .fg-mode { font-size: 14px; }
+  .fg-mode strong { font-size: 16px; }
+  .fg-status dt { font-size: 13.5px; }
+  .fg-status dd { font-size: 15px; }
+  .fg-note p { font-size: 14px; }
+  .fg-fixed { font-size: 15px; }
+  .adv-group-title { font-size: 13px; }
+  .theme-chip, .palette-trigger { font-size: 14px; }
+  .about-line { font-size: var(--fs-m); }
+  .about-credit { font-size: var(--fs-s); }
+  .callout-text { font-size: var(--fs-s); }
+  .notice { font-size: 14px; }
+  .update-banner-copy strong { font-size: 14.5px; }
+  .update-banner-copy small { font-size: var(--fs-s); }
+  .step-num { font-size: 15px; }
+  .step-copy strong { font-size: var(--fs-l); }
+  .step-copy small { font-size: var(--fs-s); }
+  .setup-extra-issue { font-size: var(--fs-s); }
+  .shader-drawer-title { font-size: 14.5px; }
+  .shader-drawer-msg { font-size: var(--fs-s); }
+  .shader-pct { font-size: 18px; }
+  .shader-counter dt { font-size: 13.5px; }
+  .shader-counter dd { font-size: 15px; }
+  .kb-toolbar-path { font-size: var(--fs-s); }
+  .kb-toolbar-hint { font-size: 13.5px; }
+  .kb-pad-tag { font-size: 12.5px; }
+  .kb-pill-key { font-size: var(--fs-s); }
+  .kb-add-btn { font-size: var(--fs-s); }
+  .kb-capture-box .btn { font-size: 13.5px; }
+  .kb-capture-prompt { font-size: var(--fs-s); }
+  .vk-opt-title { font-size: 12.5px; }
+  .vk-opt-meta { font-size: var(--fs-s); }
+  .vk-safety-pill { font-size: var(--fs-s); }
+  .vk-report-banner { font-size: var(--fs-s); }
+  .vk-report-banner small { font-size: 13.5px; }
+  .benchmark-status { font-size: 13.5px; }
+  .flicker-note { font-size: 13.5px; }
+  .flicker-picker, .flicker-hint { font-size: 13.5px; }
+  .flicker-tag { font-size: 12px; }
+  .flicker-result { font-size: 13.5px; }
+  .flicker-heading { font-size: 12.5px; }
+  .flicker-run-row { font-size: inherit; }
+  .flicker-pill { font-size: 12.5px; }
+  .flicker-shot { font-size: 13px; }
+  .filter-pill { font-size: var(--fs-s); }
+  .filter-pill-count { font-size: 12.5px; }
+  .console-output { font-size: 13.5px; }
+  .log-time, .log-src { font-size: 13px; }
+  .console-empty { font-size: var(--fs-m); }
+  .ask-dialog { font-size: 14px; }
+  .ask-dialog h2 { font-size: 16px; }
+  .release-notes-ver { font-size: 13px; }
+  .release-notes-body :is(h3, h4) { font-size: 15px; }
+  .release-notes-body h4 { font-size: 14px; }
+  .release-notes-body :is(p, ul, ol) { font-size: 14px; }
+  .release-notes-body code { font-size: 13px; }
+  .runtimes-optional > summary { font-size: 13.5px; }
+  .release-notes-url { font-size: 13px; }
+  .drawer-head-title { font-size: 14px; }
+  .drawer-section-label { font-size: var(--fs-s); }
+  .preset-name { font-size: var(--fs-m); }
+  .preset-tagline { font-size: 13.5px; }
+  .swatch-field-label, .token-row-label { font-size: 13.5px; }
+  .swatch-hex { font-size: var(--fs-s); }
+  .tokens-disclosure > summary { font-size: var(--fs-s); }
+  .token-row .swatch-hex { font-size: 13.5px; }
+  .ext-file code { font-size: 13px; }
+}
+
+/* mods/mods.css */
+:where(:root[data-style="glass"]) {
+  .mods-trust { font-size: var(--fs-s); }
+  .mods-problem { font-size: var(--fs-s); }
+  .mods-community { font-size: 13px; }
+  .mods-community-link { font-size: inherit; }
+  .v-play-strip { font-size: 14px; }
+  .v-play-strip > span:first-child strong { font-size: 12.5px; }
+  .v-play-strip #play-mod-state { font-size: 13px; }
+  .v-play-strip-action { font-size: 14px; }
+}
+
+/* marketplace/marketplace.css */
+:where(:root[data-style="glass"]) {
+  .market-welcome h2 { font-size: 20px; }
+  .market-welcome p { font-size: var(--fs-m); }
+  .market-welcome .setting-desc { font-size: var(--fs-s); }
+  .market-field { font-size: 13.5px; }
+  .market-tested { font-size: 14px; }
+  .market-tested small { font-size: 13px; }
+  .market-source-text strong { font-size: 14px; }
+  .market-source-text small { font-size: 13px; }
+  .market-pill { font-size: 13.5px; }
+  .market-thumb.is-adult b { font-size: 20px; }
+  .market-thumb.is-adult small { font-size: 13px; }
+  .market-title { font-size: 14px; }
+  .market-by { font-size: 13.5px; }
+  .market-tag { font-size: 12.5px; }
+  .market-facts { font-size: 13px; }
+  .market-badge { font-size: 13.5px; }
+  .market-foot { font-size: var(--fs-s); }
+  .market-going { font-size: 13px; }
+  .market-enabled { font-size: 14px; }
+  .market-file strong { font-size: 14px; }
+  .market-file small { font-size: 13px; }
+  .market-actions summary { font-size: 14px; }
+  .market-trust { font-size: 13.5px; }
+  .market-meta dt { font-size: 13px; }
+  .market-meta dd { font-size: 14px; }
+  .market-text { font-size: 14px; }
+  .market-paths { font-size: 13.5px; }
+  .market-credit .link-btn { font-size: 13.5px; }
+}
+
+/* trophies/trophies.css */
+:where(:root[data-style="glass"]) {
+  .trophies-figures strong { font-size: 30px; }
+  .trophies-figures small { font-size: 14px; }
+  .trophies-points { font-size: 15px; }
+  .trophy h3 { font-size: 15px; }
+  .trophy p { font-size: 13.5px; }
+  .trophy-points { font-size: 13.5px; }
+  .trophy-points small { font-size: 12px; }
+  .trophy.is-got .trophy-when { font-size: 12.5px; }
+  .trophy-percent { font-size: 12.5px; }
+}
+
+/* picker/picker.css */
+:where(:root[data-style="glass"]) {
+  .picker { font-size: 14px; }
+  .picker-group { font-size: 12.5px; }
+}
+
+/* debug-tab.css */
+:where(:root[data-style="glass"]) {
+  .debug-text { font-size: 14px; }
+  .debug-status p { font-size: var(--fs-s); }
+  .debug-status code, .debug-var code { font-size: 13.5px; }
+  .debug-engine { font-size: 12.5px; }
+  .debug-more { font-size: var(--fs-s); }
+}

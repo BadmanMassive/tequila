@@ -1,0 +1,339 @@
+/* ============================================================================
+ * The sidebar layout (Settings, Appearance). Design by rosa-atra,
+ * recompdev/tequila#617. Every rule needs data-layout="sidebar" on <html>, which
+ * applyLook() in main.ts sets: nothing here touches the top bar layout. The pictures
+ * and the text sizes of #617 are a choice of their own (glass.css).
+ * ============================================================================ */
+
+:root[data-layout="sidebar"] {
+  --teq-rail-w: 196px;
+  --teq-gutter: 32px;
+}
+
+:root[data-layout="sidebar"] .teq-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: var(--teq-rail-w) minmax(0, 1fr);
+}
+
+:root[data-layout="sidebar"] .teq-shell .workspace {
+  min-width: 0;
+}
+
+/* Header: the logo, the two links and the window's own buttons */
+:root[data-layout="sidebar"] .top-nav {
+  grid-column: 1 / -1;
+  grid-template-columns: auto 1fr;
+}
+
+:root[data-layout="sidebar"] .top-nav-right {
+  justify-self: end;
+}
+
+:root[data-layout="sidebar"] .top-nav:is([data-dense="0"], [data-dense="1"]) :is(.top-fluxer-btn, .top-bmc-btn) span {
+  display: inline;
+}
+
+/* The column on the left. It lies over the page for the list of versions. */
+.teq-rail {
+  position: relative;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 0;
+  padding: 10px 8px;
+  border-right: 1px solid var(--line);
+  background: var(--header);
+  user-select: none;
+}
+
+.teq-rail .top-tabs {
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-self: auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.teq-rail .top-tab {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-align: left;
+  white-space: normal;
+  transition: color var(--t-fast), background-color var(--t-fast);
+}
+
+.teq-rail .top-tab > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.teq-rail .nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.teq-rail .top-tab:not([aria-selected="true"]):hover {
+  background: var(--row-hi);
+}
+
+/* Longer words in other languages, such as Einstellungen, on one line */
+:root[data-layout="sidebar"]:not([lang="en"]) .teq-rail .top-tab {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+/* The gliding light goes sideways: here the tab itself is lit. */
+.teq-rail .top-tab-glass {
+  display: none;
+}
+
+:root[data-layout="sidebar"] .teq-rail .top-tab[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+
+:root[data-layout="sidebar"] .teq-rail .top-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: auto;
+  bottom: 9px;
+  left: 0;
+  width: 3px;
+  height: auto;
+  border-radius: 0 3px 3px 0;
+  background: var(--tab-icon);
+  box-shadow: var(--tab-glow);
+}
+
+/* The ring would be cut off at the edge of the list */
+.teq-shell .teq-rail .top-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.rail-footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.rail-update-row {
+  display: flex;
+}
+
+.teq-rail > .top-notes-btn:not([hidden]),
+.teq-rail :is(.top-report-btn, .top-ver-btn) {
+  flex: none;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+}
+
+.teq-rail .top-ver-btn {
+  flex: 1;
+  width: auto;
+}
+
+.teq-rail :is(.top-notes-btn, .top-report-btn, .top-ver-btn) span:not(.dot) {
+  display: inline;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.teq-rail .ver-menu {
+  flex: none;
+  margin-left: 1px;
+}
+
+/* At the foot of the window the list opens upwards */
+.teq-rail .ver-menu-panel {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 8px);
+  left: 0;
+}
+
+/* The page is 196 px narrower than the window. These are the rules for narrow
+   windows of tequila-ui.css, trophies.css and debug-tab.css, each 196 px sooner;
+   tests/layout.test.mjs compares them. */
+@media (max-width: 1316px) {
+  :where(:root[data-layout="sidebar"]) {
+    .underline-tabs {
+      margin-left: -9px;
+    }
+
+    .underline-tab {
+      height: 38px;
+      padding: 0 9px;
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+    }
+
+    .setting-row:has(.segmented > :nth-child(7)) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .setting-row:has(.segmented > :nth-child(7)) .setting-control-cell {
+      justify-content: flex-start;
+    }
+
+    .setting-row:has(.segmented > :nth-child(7)) .setting-control-cell > .revert-btn {
+      order: 1;
+    }
+  }
+}
+
+@media (max-width: 1236px) {
+  :where(:root[data-layout="sidebar"]) {
+    .quick-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+@media (max-width: 1096px) {
+  :where(:root[data-layout="sidebar"]) {
+    .setting-row,
+    .runtime-row,
+    .setting-row.is-path-row {
+      grid-template-columns: minmax(0, 1fr);
+      padding-block: 13px 14px;
+    }
+
+    .setting-control-cell,
+    .runtime-actions,
+    .runtimes-top-actions,
+    .console-pair,
+    .kb-pills,
+    .theme-presets-inline,
+    .rollback-controls,
+    .setting-control-cell .custom-res-inline {
+      justify-content: flex-start;
+    }
+
+    .setting-control-cell .resolution-control-stack {
+      align-items: flex-start;
+    }
+
+    .setting-control-cell .custom-res-hint,
+    .setting-control-cell .custom-res-error {
+      text-align: left;
+    }
+
+    .setup-row .runtime-actions {
+      align-items: flex-start;
+    }
+
+    .setup-row .runtime-actions:empty {
+      display: none;
+    }
+
+    /* All sub-pages in sight: what stands beside them goes above when it must */
+    .tabs-row {
+      flex-wrap: wrap-reverse;
+    }
+
+    .underline-tabs {
+      flex-wrap: wrap;
+      overflow: visible;
+    }
+
+    .settings-header-right {
+      margin-left: auto;
+    }
+
+    /* The way back stands after the control instead of leaving a hole before it */
+    .setting-control-cell > .revert-btn {
+      order: 1;
+    }
+
+    .shader-counters {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .trophies-head {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .trophies-sound {
+      grid-column: 1 / -1;
+      justify-content: flex-start;
+      margin-top: 8px;
+    }
+
+    .trophies-look {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .trophies-looks {
+      margin: 0 -20px;
+    }
+  }
+}
+
+@media (max-width: 936px) {
+  :where(:root[data-layout="sidebar"]) {
+    .debug-var {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+
+    .debug-var .btn.sm {
+      justify-self: start;
+    }
+  }
+}
+
+@media (max-width: 896px) {
+  :where(:root[data-layout="sidebar"]) {
+    .setting-row:has(.segmented > :nth-child(7)) .segmented {
+      flex-wrap: wrap;
+    }
+
+    .vk-opt-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .setup-step {
+      grid-template-columns: 34px minmax(0, 1fr);
+    }
+
+    .setup-step > .btn {
+      grid-column: 2;
+      justify-self: start;
+    }
+  }
+}
+
+/* Two columns of settings only where the page itself is 1500 px wide */
+@media (min-width: 1500px) and (max-width: 1695px) {
+  :root[data-layout="sidebar"] .settings-content .flat-rows {
+    display: block;
+  }
+
+  :root[data-layout="sidebar"] .vk-opt-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root[data-layout="sidebar"] .setting-row.is-path-row {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 46%);
+    align-content: normal;
+  }
+}
