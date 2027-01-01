@@ -50,6 +50,7 @@ pub(super) fn recognized(rel: &str) -> bool {
             "audio" | "fonts" | "intimacy" | "rpf" | "common" => {
                 is(STREAM) || is(DATA) || is(MEDIA)
             }
+            _ if install::is_reserved(dir) => false,
             _ => is(&["ttpf", "costume", "character"]),
         }
 }
@@ -393,6 +394,9 @@ mod tests {
             "mods/compat/a.bin",
             "mods/removed/a.wav",
             "mods/disabled/a.wav",
+            "mods/disabled/a.ttpf",
+            "mods/.Disabled/a.costume",
+            "mods/removed/a.character",
         ] {
             assert!(!recognized(rel), "{rel}");
         }

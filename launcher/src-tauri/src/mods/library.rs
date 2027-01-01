@@ -479,6 +479,16 @@ pub(super) fn owned(root: &Path) -> std::collections::HashSet<String> {
 fn filekey(s: &str) -> String {
     s.to_lowercase()
 }
+/// A mod loader beside Native, as far as the sync looks at it.
+#[cfg(test)]
+pub(crate) fn put_loader(root: &Path) -> Result<()> {
+    fs::create_dir_all(root.join("native"))?;
+    Ok(fs::write(root.join("native/vise_core.dll"), b"loader")?)
+}
+/// Whether `rel` is data that a mod loader beside Native reads from its own folder.
+pub(super) fn asset(rel: &str) -> bool {
+    assets::recognized(rel)
+}
 fn entrypoint(rel: &str) -> bool {
     let s = rel.strip_prefix("native/").unwrap_or(rel);
     if let Some(rest) = s.strip_prefix("packages/") {
@@ -587,6 +597,7 @@ pub(crate) fn settle(root: &Path) -> Result<Vec<(String, String)>> {
         .collect())
 }
 fn discover(root: &Path, lib: &mut Library, claimed: &Map<String, String>) -> Result<()> {
+    let synced = super::sync::copies(root);
     let owned: Set<_> = lib
         .packages
         .values()
@@ -611,6 +622,14 @@ fn discover(root: &Path, lib: &mut Library, claimed: &Map<String, String>) -> Re
                     || policy(&rel).is_err()
                 {
                     continue;
+                }
+                // A copy the sync made is no mod of its own: Marketplace has the
+                // mod, or it is gone and the next sync takes the copy away.
+                if base == "native/" && synced.contains(&filekey(&rel)) {
+                    let twin = format!("{sub}/{name}");
+                    if claimed.contains_key(&filekey(&twin)) || absent(root, &twin) {
+                        continue;
+                    }
                 }
                 // Let `assets::mirror` claim an identical `native/` twin of a
                 // library package instead of adopting it as a separate manual mod.

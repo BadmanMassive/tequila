@@ -1177,6 +1177,35 @@ mod tests {
     }
 
     #[test]
+    fn native_copies_of_a_mod_are_not_listed_and_go_with_it() -> Result<()> {
+        let bench = Bench::new();
+        let asi = sample::dll(&[]);
+        let files: [(&str, &[u8]); 3] =
+            [("plugins/shop.asi", &asi), ("scripts/shop.luau", b"s"), ("mods/stream/court.zcd", b"z")];
+        bench.put(42, "1.0", &files, false)?;
+        let (dir, root) = with_library(&bench);
+        library::put_loader(&root)?;
+        let play = || library::prepare(&mut std::process::Command::new("unused"), &root);
+        let there = || files.map(|(rel, _)| bench.has(&format!("native/{rel}")));
+        let shown = || view(&dir)["packages"].as_array().map(Vec::len);
+
+        play()?;
+        assert_eq!(there(), [true; 3]);
+        assert_eq!(shown(), Some(0), "{}", view(&dir)["packages"]);
+        set_enabled(&bench.places, &key(42), false)?;
+        play()?;
+        assert_eq!(there(), [false; 3]);
+        set_enabled(&bench.places, &key(42), true)?;
+        play()?;
+        assert_eq!(there(), [true; 3]);
+        uninstall(&bench.places, &key(42))?;
+        assert_eq!(shown(), Some(0), "{}", view(&dir)["packages"]);
+        play()?;
+        assert_eq!(there(), [false; 3]);
+        Ok(())
+    }
+
+    #[test]
     fn the_mod_manager_leaves_marketplace_files_alone() -> Result<()> {
         let (bench, _) = pair();
         let (dir, root) = with_library(&bench);

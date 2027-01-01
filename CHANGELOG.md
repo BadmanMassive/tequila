@@ -18,7 +18,7 @@
 - **Finer hair shadows (Native, experimental, off by default):** `LARP_PC_HAIR_RAYS=1` makes ray-traced shadows and mirror images of long hair from thinner strands in place of a few wide bands. Needs Finer hair. Not seen in the game yet. It takes 8 to 14 MB more video memory for the strands and some more for ray tracing, which is not measured.
 - **"Free VRAM now" in F10 (Native, `Ememas07#131`):** gives unused video memory back without loading the save again. By **aa-stdioh**.
 - **Session journal (Native, `Ememas07#132`):** writes down why the game stuttered, popped in or flickered (`TEQUILA_JOURNAL=<level>`). By **aa-stdioh**.
-- **Tequila Mod Tool and Mod Host (`Ememas07#134`):** a tool to install and check mods, an interface for mods with code, and a Discard button for a broken search for the bad mod. Mods with many files are shown as one pack, which can be deleted in one go. By **albiiced**.
+- **Tequila Mod Tool and Mod Host (`Ememas07#134`):** a tool to install and check mods, an interface for mods with code, and a Discard button for a broken search for the bad mod. Mods with many files are shown as one pack, which can be deleted in one go. Costume and character files (`.ttpf`, `.costume`, `.character`) are installed too. By **albiiced**.
 - **Options for Classic, all off by default, all by BUZZARDGTA:**
   - AMD Anti-Lag 2 on Radeon cards (`LARP_ANTI_LAG=1`, `recompdev#635`). It waits while frame generation is on.
   - AMD FSR Ray Regeneration on RDNA 4, with the library you bring (`LARP_RAYREGEN=1`, `recompdev#642`).
@@ -36,6 +36,7 @@
 
 ### Fixes
 - **Guards against crashes and mistakes at high frame rates (Native, part of `Ememas07#99`):** each checks the game's code first and has a switch of its own (`LARP_FAULT_GUARD=0` for the largest group). By **KevinParnell**.
+- **Mods reach Native completely (Launcher, after `recompdev#613`):** Play now also copies the textures, models, packages and profiles of mods you added by hand or from Marketplace, when a mod loader is installed in Native. Where your drive allows it, data files take no extra space. When you turn a mod off or remove it, its copies go too, and files you changed in Native stay. Marketplace mods are no longer listed twice. After **SPIN0ZAi**.
 - **Trees no longer vanish before their distant pictures begin (Native, `dev#377`)** above Medium tree quality. `LARP_TREE_GAP=0` goes back. By **thefrizzynero**, after **Xiaohu** and **EngineHook**.
 - **Mirrors no longer shake with Max Ray Tracing (Native, `Ememas07#101`).** By **r3d**.
 - **Plants let go of old light together after a door opens or a lamp goes on (Native, `Ememas07#133`).** By **Alfex**, after **Denny**.
