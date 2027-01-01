@@ -15,6 +15,7 @@ mod late;
 pub(crate) mod pad_menu;
 mod shape;
 pub(crate) mod sound;
+pub(crate) mod trials;
 
 pub use controller::{bind_pad, keep_macro};
 #[allow(unused_imports)]
