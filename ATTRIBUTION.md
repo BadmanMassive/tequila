@@ -374,3 +374,5 @@ in **Darner**, descended from larp and VIctory.
 Native's `render/proton_eh.rs` draws on the Wine probe, descriptor limits and budget polling in **EngineHook**
 (`SavageCore/EngineHook` at `d20f72b` and `Volteone/EngineHook-Revamped` at `8246067`, GPL-3.0-or-later).
 EngineHook contributors include Gamerviciado. Its lineage includes Leila from Darner.
+## Native shader binding bridge
+The binding comparison in `docs/EH_DECOMPILER_ABI_MAP.md` and the register mapping in `crates/larp-pack/src/eh_abi_bridge.rs` draw on **EngineHook** (`SavageCore/EngineHook`, `a0f91fc` and `d20f72b`) and **EngineHook-Revamped** (`Volteone/EngineHook-Revamped`, `8246067`), GPL-3.0-or-later. Credit also goes to **Gamerviciado** and to **Darner** (Leila and the Native pack lineage), GPL-3.0-or-later. The bridge uses Tequila's existing pack writer and renderer conventions.
