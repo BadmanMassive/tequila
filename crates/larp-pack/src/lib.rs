@@ -20,6 +20,8 @@ mod strands;
 pub mod bindings;
 mod handed;
 mod ours;
+/// The passes that only make a program cheaper (`LARP_PACK_SSA_SAVINGS`).
+pub mod ssa_passes;
 
 const TAG: &[u8; 8] = b"HUSTLER2";
 const HEAD: u64 = 16;
@@ -253,6 +255,10 @@ pub fn recipe(card: Card) -> String {
     if wide_pixels(card.amd, card.lanes) {
         part(include_str!("ballots.rs").as_bytes());
     }
+    // (Nothing while no pass is asked for: the packs from before are used on.)
+    if let Some(savings) = ssa_passes::Savings::of_environment(ssa_passes::Driver::of(card)).fingerprint() {
+        part(&savings);
+    }
     let of = |digest: &[u8; 32]| u64::from_be_bytes(*digest.first_chunk().expect("thirty-two are more"));
     let ours = ours::digests(card.no_rays).iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
     let mut recipe = format!("all {}{ours}", all.finalize().to_hex());
@@ -299,6 +305,7 @@ pub fn set_card(card: Card) {
     emit::set_host_wine(card.wine);
     // (By the numbers of one of them.)
     emit::set_host_rx_9000(if card.rx_9000 { 0x1002 } else { 0 }, if card.rx_9000 { 0x7550 } else { 0 });
+    ssa_passes::choose(card);
 }
 
 fn native(container: &[u8]) -> Result<NativeProgram, String> {
@@ -421,6 +428,8 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     if !calibration && let Some(own) = ours::native(hash, native.stage) {
         beside(own, &mut out);
     }
+    // (Behind all that compares with a translation or goes on from one.)
+    out.iter_mut().flatten().filter(|m| !m.ours).for_each(|m| m.code = ssa_passes::saved(std::mem::take(&mut m.code)));
     // (The usual form last: [`Pack::kept`] takes it for the sign that all of the program is there.)
     out.sort_by_key(|m| m.as_ref().is_ok_and(|m| m.form == USUAL));
     out
@@ -564,7 +573,7 @@ impl Half<'_> {
                 host if same(&host) => host,
                 _ => link(true).ok().filter(same).ok_or("it binds something else than the usual form")?,
             };
-            let code = with_whole_ballots(host.dxil, self.stage, native.wave64);
+            let code = ssa_passes::saved(with_whole_ballots(host.dxil, self.stage, native.wave64));
             Ok(Made { hash: self.hash, stage: self.stage, bindings: Vec::new(), code, ours: false, form: JOINED, note: None })
         };
         made().map_err(|why| Missing { hash: self.hash, stage: Some(self.stage), why: format!("half of a pair: {why}") })
@@ -652,8 +661,9 @@ struct Pack {
 impl Pack {
     fn open(work: &Path, card: Card) -> std::io::Result<Self> {
         let open = |path: &Path| File::options().read(true).write(true).create(true).truncate(false).open(path);
-        let path = work.join(format!("programs-{card}"));
-        let (mut file, mut journal) = (open(&path)?, open(&work.join(format!("list-{card}")))?);
+        let savings = ssa_passes::Savings::of_environment(ssa_passes::Driver::of(card)).suffix();
+        let path = work.join(format!("programs-{card}{savings}"));
+        let (mut file, mut journal) = (open(&path)?, open(&work.join(format!("list-{card}{savings}")))?);
         let mut rows = Vec::new();
         journal.read_to_end(&mut rows)?;
         let len = file.metadata()?.len();
@@ -953,6 +963,9 @@ pub fn make<C: AsRef<[u8]> + Sync>(
     all.and(failed.map_or(Ok(()), Err)).and_then(|()| pack.finish(out)).map_err(of)?;
     tell(total, total);
     went.missing.sort_by_key(|m| (m.hash, m.stage));
+    if let Some(saved) = ssa_passes::take_total() {
+        eprintln!("{}: {saved}", ssa_passes::SWITCH);
+    }
     Ok(went)
 }
 
@@ -989,7 +1002,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "1652c645d0c1b416";
+        const LOOKED_AT: &str = "e850f0109d959b8a";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
