@@ -219,6 +219,8 @@ pub enum Ours {
     PauseBars,
     /// The title's bars above and below its scenes.
     CutsceneBars,
+    /// No pictures are generated while a cutscene plays.
+    CutsceneGate,
     /// Light from walls and floors is kept from more frames, and steadier (`render::renewed`): 0 the title's own way, 1 on.
     SteadyLight,
     /// Threads that compile pipelines before play (0: all but two).
@@ -403,7 +405,7 @@ impl Ours {
             Ours::AudioSpeakers | Ours::AudioLatency => "auto",
             Ours::AudioCores => "fast",
             Ours::AudioMuteBackground | Ours::AudioRealtime => "off",
-            Ours::Pace | Ours::PauseIdle | Ours::SkipIntro | Ours::SkipStart | Ours::Supersampling | Ours::Stretch => "off",
+            Ours::Pace | Ours::PauseIdle | Ours::SkipIntro | Ours::SkipStart | Ours::Supersampling | Ours::Stretch | Ours::CutsceneGate => "off",
         }
     }
 }
@@ -2391,6 +2393,15 @@ pub const SETTINGS: &[Setting] = &[
         SWITCH,
         When::Now,
         Some("LARP_CUTSCENE_BARS"),
+    ),
+    ours(
+        "cutscene_gate",
+        "Frame gen paused in cutscenes",
+        "Frame generation pauses while a cutscene plays and comes back when it ends, so its sound and timing stay right. Game build 1.0.2.1 only.",
+        Ours::CutsceneGate,
+        SWITCH,
+        When::Now,
+        Some("LARP_CUTSCENE_GATE"),
     ),
     ours(
         "steady_indirect_light",
