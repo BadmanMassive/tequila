@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src')
-const FILES = ['style.css', 'shell.css', 'tequila-ui.css', 'mods/mods.css', 'marketplace/marketplace.css', 'trophies/trophies.css', 'picker/picker.css', 'debug-tab.css']
+const FILES = ['style.css', 'shell.css', 'tequila-ui.css', 'mods/mods.css', 'marketplace/marketplace.css', 'trophies/trophies.css', 'picker/picker.css', 'release-notes.css', 'debug-tab.css']
 const STEPS = { 11: 12.5, 11.5: 12.5, 12: 13, 12.5: 13.5, 13: 14, 13.5: 14 }
 // Sizes that go with the window get one of their own in glass.css.
 const larger = px => STEPS[px] ?? (px < 11 ? 12 : px)

@@ -128,13 +128,7 @@
   .console-empty { font-size: var(--fs-m); }
   .ask-dialog { font-size: 14px; }
   .ask-dialog h2 { font-size: 16px; }
-  .release-notes-ver { font-size: 13px; }
-  .release-notes-body :is(h3, h4) { font-size: 15px; }
-  .release-notes-body h4 { font-size: 14px; }
-  .release-notes-body :is(p, ul, ol) { font-size: 14px; }
-  .release-notes-body code { font-size: 13px; }
   .runtimes-optional > summary { font-size: 13.5px; }
-  .release-notes-url { font-size: 13px; }
   .drawer-head-title { font-size: 14px; }
   .drawer-section-label { font-size: var(--fs-s); }
   .preset-name { font-size: var(--fs-m); }
@@ -207,6 +201,21 @@
 :where(:root[data-style="glass"]) {
   .picker { font-size: 14px; }
   .picker-group { font-size: 12.5px; }
+}
+
+/* release-notes.css */
+:where(:root[data-style="glass"]) {
+  .notes-item { font-size: 14px; }
+  .notes-date { font-size: 12.5px; }
+  .notes-tag { font-size: 12px; }
+  .notes-status p { font-size: 13px; }
+  .notes-head h2 { font-size: 19px; }
+  .notes-body :is(p, ul, ol) { font-size: 14px; }
+  .notes-body :is(h3, h4) { font-size: 15.5px; }
+  .notes-body h4 { font-size: 14.5px; }
+  .notes-body code { font-size: 13px; }
+  .notes-link { font-size: inherit; }
+  .notes-remark { font-size: 14px; }
 }
 
 /* debug-tab.css */

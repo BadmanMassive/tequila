@@ -74,11 +74,11 @@
 
 /* The top bar has less room than the sidebar for larger labels, and the logo and the version are to stay */
 :root[data-style="glass"] .top-nav .top-tab {
-  font-size: 11px;
+  font-size: 10px;
 }
 
-:root[data-style="glass"] .top-nav[data-dense="4"] .top-tab {
-  font-size: 10px;
+:root[data-style="glass"] .top-nav .top-ver-btn {
+  font-size: 11px;
 }
 
 :root[data-style="glass"] .top-nav .nav-pill {
