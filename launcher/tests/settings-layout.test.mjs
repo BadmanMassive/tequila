@@ -25,7 +25,7 @@ test('no row of settings.ini lost its place', () => {
     .map(file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n')
   const known = key => rust.includes(`"${key}"`)
   for (const key of ['fsr_version', 'cutscene_gate', 'menu_key', 'panel_corner', 'darkening_strength']) assert.ok(homes.includes(key) && known(key), key)
-  const launch = new Set([...launchFields.map(f => f.key), 'aspectRatio', 'fgMaker', 'shaderReplace', 'fastStreamCache'])
+  const launch = new Set([...launchFields.map(f => f.key), 'aspectRatio', 'fgMaker', 'shaderReplace', 'fastStreamDir', 'fastStreamCache'])
   assert.deepEqual(Object.keys(settingsLayout).flatMap(tabKeys).filter(key => !launch.has(key) && !known(key)), [])
 })
 

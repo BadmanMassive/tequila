@@ -2205,4 +2205,12 @@ export default {
   "Reset VIPT Path Tracing": "重置 VIPT 路径追踪",
   "Reset VIPT profile": "重置 VIPT 配置",
   "Reset VIPT comparison": "重置 VIPT 对比",
+  "XeMFG is on: keep Frame Generation at 2× and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).": "XeMFG 已开启：请将帧生成保持在 2×，并在倍率行或 MFG-Unlocker 菜单（Backspace）中选择 2× 至 6×。",
+  "XeMFG is on: leave Frame Generation off and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).": "XeMFG 已开启：请保持帧生成关闭，并在倍率行或 MFG-Unlocker 菜单（Backspace）中选择 2× 至 6×。",
+  "Fast-Stream Cache Folder": "Fast-Stream 缓存文件夹",
+  "Leave blank to use <Cache Folder>/gdeflate, or pick another SSD": "留空以使用 <Cache Folder>/gdeflate，或选择其他 SSD",
+  "Fast-Stream Cache": "Fast-Stream Cache",
+  "Default SSD": "Default SSD",
+  "Choose SSD folder for Fast-Stream Cache": "Choose SSD folder for Fast-Stream Cache",
+  "Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.": "Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.",
 } as const

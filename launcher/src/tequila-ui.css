@@ -1923,6 +1923,142 @@ html[data-tabbing] .select-native:focus-visible:not([data-picking]) {
   background: var(--surface-hover);
 }
 
+.teq-fast-stream {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 50px;
+  padding: 0 12px 0 16px;
+  border-radius: 11px;
+  background: #101634;
+  box-shadow: inset 0 1px 0 rgb(210 224 255 / 0.12), 0 6px 18px rgb(4 7 22 / 0.42);
+  color: #e6ecfc;
+  transition: background-color 0.18s ease, box-shadow 0.2s ease, opacity 0.18s ease;
+}
+
+.teq-fast-stream.is-active {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 6px 18px rgb(4 7 22 / 0.42);
+}
+
+.teq-fast-stream.is-dim {
+  opacity: 0.62;
+}
+
+:root:is([data-theme="paper"], [data-theme="chalk"]) .teq-fast-stream {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg);
+}
+
+.teq-fast-stream-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.teq-fast-stream-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.teq-tip-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  color: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: help;
+  outline: none;
+}
+
+:root:is([data-theme="paper"], [data-theme="chalk"]) .teq-tip-badge {
+  background: rgb(0 0 0 / 0.09);
+}
+
+.teq-tip-popover {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 10px);
+  transform: translateX(-50%) translateY(-4px);
+  width: min(320px, 80vw);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #0b1026;
+  border: 1px solid rgb(210 224 255 / 0.2);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.55);
+  color: #eef2ff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+  z-index: 80;
+}
+
+:root:is([data-theme="paper"], [data-theme="chalk"]) .teq-tip-popover {
+  background: #1a2035;
+  color: #f4f7ff;
+}
+
+.teq-tip-badge:hover .teq-tip-popover,
+.teq-tip-badge:focus-visible .teq-tip-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.teq-fast-stream-select {
+  height: 32px;
+  padding: 0 24px 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgb(210 224 255 / 0.18);
+  background: rgb(255 255 255 / 0.08);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.teq-fast-stream-select option {
+  background: #101634;
+  color: #eef2ff;
+}
+
+:root:is([data-theme="paper"], [data-theme="chalk"]) .teq-fast-stream-select {
+  border-color: var(--border);
+  background: var(--bg);
+}
+
+:root:is([data-theme="paper"], [data-theme="chalk"]) .teq-fast-stream-select option {
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.teq-fast-stream-folder {
+  height: 32px;
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
 /* Telemetry: one line of figures */
 .play-stack {
   display: flex;
@@ -2265,7 +2401,8 @@ button.fact-item:hover {
 }
 
 .teq-shell:not([data-tab="Play"]) .teq-hero-brand,
-.teq-shell:not([data-tab="Play"]) .teq-shaders-btn {
+.teq-shell:not([data-tab="Play"]) .teq-shaders-btn,
+.teq-shell:not([data-tab="Play"]) .teq-fast-stream {
   display: none;
 }
 

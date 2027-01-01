@@ -284,6 +284,7 @@ let pathStates: Record<keyof Paths, PathCheckState> = {
   larpExe: { state: 'missing', detail: 'Checking…' },
   dataDir: { state: 'missing', detail: 'Checking…' },
   cacheDir: { state: 'missing', detail: 'Checking…' },
+  fastStreamDir: { state: 'optional', detail: 'Default' },
   bindings: { state: 'optional', detail: 'Optional' },
   shaderReplace: { state: 'optional', detail: 'Auto' },
 }
@@ -454,8 +455,8 @@ function xemfgCounts(): boolean {
 
 function xemfgCountText(): string {
   return isAmdGpu() || isIntelGpu()
-    ? 'XeMFG is on: leave Frame Generation off and choose 3× or 4× in the MFG-Unlocker menu (Backspace) while you play.'
-    : 'XeMFG is on: keep Frame Generation at 2× and choose 3× or 4× in the MFG-Unlocker menu (Backspace) while you play.'
+    ? 'XeMFG is on: leave Frame Generation off and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).'
+    : 'XeMFG is on: keep Frame Generation at 2× and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).'
 }
 
 /** Holds a saved 3× or 4× at 2× while XeMFG is on, and brings it back after. */
@@ -487,8 +488,9 @@ function dlssMost(): number {
   if (isRtx50Gpu()) return 4
   // (The INT8 package makes its own with Intel's model, unlocker or not.)
   if (config.launch.dlssInt8 !== 'off' && config.launch.dlssInt8FgEngine === 'xess') return 4
-  // (Before the answer is there, nothing is held against the player.)
+  // (Before the answer is there, nothing is held against the player. DLSS INT8 does not load MFG-Unlocker.)
   const unlocked = config.launch.useMfgUnlocker && !config.launch.optiscalerXefg &&
+    config.launch.dlssInt8 === 'off' &&
     (!mfgStatus || (mfgStatus.found && mfgStatus.streamline !== false))
   if (unlocked) return 4
   if (/RTX\s*[23]0\d\d/i.test(hardware?.gpu ?? '')) return 0
@@ -1455,6 +1457,8 @@ const NATIVE_FELL_BACK = 'The native version did not start: playing the classic 
 const PREPARE_SHADERS_HINT = 'Translate and cache the game\'s shaders ahead of play'
 const CLEAR_SHADERS_HINT = 'Delete the compiled shaders and pipelines of both engines. Saves, settings and mods are kept.'
 const PREPARE_NATIVE_SHADERS_HINT = 'Convert the game\'s shaders and build native pipelines ahead of play'
+const FAST_STREAM_HINT =
+  'Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.'
 
 function getPageTitleHtml(): string {
   if (tab === 'Setup') return t('PC <b>Setup</b>')
@@ -2051,8 +2055,40 @@ function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
  * ============================================================================ */
 
 // The Play/Stop button lives in the footer (updateChrome); the Play page only shows live stats.
+function updateHeroFastStream(): void {
+  const wrap = el('hero-fast-stream')
+  const select = el<HTMLSelectElement>('hero-fast-stream-mode')
+  const folderBtn = el<HTMLButtonElement>('hero-fast-stream-folder')
+  const folderLabel = el('hero-fast-stream-folder-label')
+  if (!wrap || !select) return
+
+  const native = config.launch.engine === 'native'
+  const mode = config.launch.gdeflateCacheMode
+  const active = native && mode !== 'off'
+  const busy = isBusyProcess() || runtimeBusy || updateInstalling
+
+  select.value = mode
+  select.disabled = !native || busy
+  wrap.classList.toggle('is-active', active)
+  wrap.classList.toggle('is-dim', !native)
+
+  if (folderBtn && folderLabel) {
+    folderBtn.hidden = !active
+    folderBtn.disabled = busy
+    const custom = config.paths.fastStreamDir.trim()
+    const drive = custom ? custom.replace(/[/\\]+$/, '') : ''
+    const shortName = drive ? (drive.length <= 22 ? drive : `${drive.slice(0, 3)}…\\${baseName(drive)}`) : 'Default SSD'
+    folderLabel.textContent = shortName
+    folderLabel.toggleAttribute('data-no-i18n', Boolean(drive))
+    folderBtn.title = drive
+      ? `${drive} — Click to change Fast-Stream Cache SSD folder`
+      : 'Choose SSD folder for Fast-Stream Cache'
+  }
+}
+
 function updateHeroButtons(): void {
   updateHeroLiveReadout()
+  updateHeroFastStream()
 }
 
 function updateHeroLiveReadout(): void {
@@ -3090,7 +3126,7 @@ function renderFieldByKey(key: string): string {
   if (key === 'fgMaker') return renderFgMakerRow()
   if (key === 'dlss_preset' || key === 'rr_preset') return renderModelRow(key)
   if (key === 'frame_generation') return renderFgMultiplierRow()
-  if (key === 'shaderReplace') return renderPathSettingRow(key)
+  if (key === 'shaderReplace' || key === 'fastStreamDir') return renderPathSettingRow(key)
   if (key === 'fastStreamCache') return renderFastStreamRow()
   const def = definitions.get(key)
   if (def) return renderTitleSettingRow(def)
@@ -4690,8 +4726,9 @@ function renderFgStatus(): string {
     ...(maker === 'xess' || (maker === 'xemfg' && external && xemfgOwnChain({ nvidia, values: external.values })) ? ['Intel XeLL'] : []),
   ].join(' · ')
   const fact = (label: string, value: string): string => value && `<div><dt>${label}</dt><dd data-no-i18n>${esc(value)}</dd></div>`
-  // (On other cards than GeForce the two add-ons do without the game's frame generation, so it asks for none.)
-  const wanted = ['optiscaler', 'xemfg'].includes(maker) ? shows : asked
+  // (On other cards than GeForce the two add-ons do without the game's frame generation, so it asks for none.
+  // When Normal mode caps a higher saved multiplier, show the active multiplier instead of a stale 4×.)
+  const wanted = ['optiscaler', 'xemfg'].includes(maker) ? shows : (shows && shows < asked ? shows : asked)
   return `
     <section class="fg-status" aria-label="Frame generation">
       <dl>
@@ -4825,6 +4862,7 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
 
   const found = (key: string, title: string): boolean => {
     if (key === 'shaderReplace') return matches('shader replacements folder override', key)
+    if (key === 'fastStreamDir') return matches('fast-stream cache folder directstorage ssd drive', key)
     if (key === 'fastStreamCache') return matches('fast-stream cache on disk', 'clear fast-stream cache directstorage')
     const def = definitions.get(key)
     if (def) return matches(title, key, def.label, def.description, ...def.choices)
@@ -5844,7 +5882,7 @@ function wireConsoleScroll(): void {
  * ============================================================================ */
 
 async function refreshReady(): Promise<void> {
-  const allKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings', 'shaderReplace']
+  const allKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'fastStreamDir', 'bindings', 'shaderReplace']
   const requiredKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir']
   const snapshot = allKeys.map(k => config.paths[k])
 
@@ -5861,7 +5899,7 @@ async function refreshReady(): Promise<void> {
     const res = results[i]
     if (res.status === 'fulfilled') {
       if (field.optional && !raw) {
-        pathStates[key] = { state: 'optional', detail: key === 'shaderReplace' ? 'Auto' : 'Optional' }
+        pathStates[key] = { state: 'optional', detail: key === 'shaderReplace' ? 'Auto' : key === 'fastStreamDir' ? 'Default' : 'Optional' }
       } else {
         pathStates[key] = { state: 'ok', detail: field.optional ? 'Active' : 'Ready' }
       }
@@ -5966,6 +6004,12 @@ async function changePath(key: keyof Paths | 'mfgUnlocker', value: string): Prom
       modsPage.reset()
       marketPage.reset()
       trophiesPage.reset()
+    }
+    if (key === 'cacheDir' || key === 'fastStreamDir') {
+      fastStreamOf = undefined
+      fastStream = undefined
+      updateHeroFastStream()
+      if (tab === 'Settings' && settingsTab === 'advanced') void measureFastStream()
     }
     if (tab === 'Settings') drawSettingsTabContent()
     await refreshReady()
@@ -6166,7 +6210,7 @@ async function clearShaders(): Promise<void> {
 
 /** Asks for the size once for each cache folder, and again after the game or a clearing. */
 async function measureFastStream(): Promise<void> {
-  const folder = config.paths.cacheDir
+  const folder = config.paths.fastStreamDir || config.paths.cacheDir
   if (!folder || fastStreamOf === folder || isBusyProcess() || gameRuns()) return
   fastStreamOf = folder
   fastStream = undefined
@@ -6453,6 +6497,7 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
   void saveConfig(`${label}: ${valStr}`).catch(() => undefined)
   settleFrameCounts()
   refreshSettingsViewPreservingFocus()
+  updateHeroFastStream()
   if (key === 'engine') void refreshMfgStatus()
   if (key === 'allowDevUpdates') recheckUpdates()
   if (key.startsWith('troph') && tab === 'Trophies') trophiesPage.changed(key)
@@ -9050,6 +9095,25 @@ function mountShell(): void {
                   <button type="button" class="btn teq-shaders-btn" data-action="clear-shaders-ask" title="${CLEAR_SHADERS_HINT}">
                     ${icons.clearShaders}<span>Clear Shader Cache</span>
                   </button>
+                  <div class="teq-fast-stream" id="hero-fast-stream" title="${FAST_STREAM_HINT}">
+                    <span class="teq-fast-stream-head">
+                      <span class="teq-fast-stream-label">Fast-Stream Cache</span>
+                      <span class="teq-tip-badge" tabindex="0" aria-describedby="hero-fast-stream-tip">
+                        <span aria-hidden="true">?</span>
+                        <span class="teq-tip-popover" id="hero-fast-stream-tip" role="tooltip">${FAST_STREAM_HINT}</span>
+                      </span>
+                    </span>
+                    <select id="hero-fast-stream-mode" class="teq-fast-stream-select" data-option="gdeflateCacheMode" aria-label="Fast-Stream Cache">
+                      <option value="off">Off</option>
+                      <option value="8gb">8 GB</option>
+                      <option value="16gb">16 GB</option>
+                      <option value="32gb">32 GB</option>
+                      <option value="full">Full (~190 GB)</option>
+                    </select>
+                    <button type="button" class="btn sm teq-fast-stream-folder" id="hero-fast-stream-folder" data-pick="fastStreamDir" title="Choose SSD folder for Fast-Stream Cache" hidden>
+                      ${icons.folder}<span id="hero-fast-stream-folder-label">Default SSD</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>

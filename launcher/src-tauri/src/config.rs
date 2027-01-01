@@ -78,8 +78,19 @@ pub struct Paths {
     pub larp_exe: PathBuf,
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
+    pub fast_stream_dir: PathBuf,
     pub bindings: PathBuf,
     pub shader_replace: PathBuf,
+}
+
+/// Active directory for the Native DirectStorage Fast-Stream Cache:
+/// custom `fast_stream_dir` when configured, else `<cache_dir>/gdeflate`.
+pub fn fast_stream_folder(paths: &Paths) -> PathBuf {
+    if !paths.fast_stream_dir.as_os_str().is_empty() {
+        paths.fast_stream_dir.clone()
+    } else {
+        paths.cache_dir.join("gdeflate")
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -564,6 +575,7 @@ impl Config {
                 data_dir,
                 bindings,
                 cache_dir: from_env("LARP_CACHE_DIR").unwrap_or_else(|| base.join("cache")),
+                fast_stream_dir: from_env("LARP_PC_GDEFLATE_DIR").unwrap_or_default(),
                 shader_replace: from_env("LARP_SHADER_REPLACE").unwrap_or_default(),
             },
             ..Self::default()
@@ -1198,6 +1210,11 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
         }
         "cacheDir" => {
             writable_dir(path)?;
+        }
+        "fastStreamDir" => {
+            if !path.as_os_str().is_empty() {
+                writable_dir(path)?;
+            }
         }
         "shaderReplace" => {
             ensure!(

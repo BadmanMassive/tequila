@@ -998,7 +998,9 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
             (iter.next().is_none() && update_shader_name(name)).then_some(clean)
         }
         ("scripts" | "licenses" | "docs", Some(_)) => Some(clean),
-        ("native", Some(_)) => crate::native::SHIPPED.contains(&trimmed).then_some(clean),
+        ("native", Some(_)) => (crate::native::SHIPPED.contains(&trimmed)
+            || crate::native::OPTIONAL_SHIPPED.contains(&trimmed))
+        .then_some(clean),
         _ => None,
     }
 }

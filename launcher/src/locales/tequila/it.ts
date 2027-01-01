@@ -2203,4 +2203,12 @@ export default {
   "Reset VIPT Path Tracing": "Ripristina VIPT Path Tracing",
   "Reset VIPT profile": "Ripristina profilo VIPT",
   "Reset VIPT comparison": "Ripristina confronto VIPT",
+  "XeMFG is on: keep Frame Generation at 2× and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).": "XeMFG è attivo: lascia Frame Generation su 2× e scegli da 2× a 6× nella riga Moltiplicatore o nel menu MFG-Unlocker (Backspace).",
+  "XeMFG is on: leave Frame Generation off and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).": "XeMFG è attivo: lascia Frame Generation disattivato e scegli da 2× a 6× nella riga Moltiplicatore o nel menu MFG-Unlocker (Backspace).",
+  "Fast-Stream Cache Folder": "Cartella cache Fast-Stream",
+  "Leave blank to use <Cache Folder>/gdeflate, or pick another SSD": "Lascia vuoto per usare <Cache Folder>/gdeflate oppure scegli un altro SSD",
+  "Fast-Stream Cache": "Fast-Stream Cache",
+  "Default SSD": "Default SSD",
+  "Choose SSD folder for Fast-Stream Cache": "Choose SSD folder for Fast-Stream Cache",
+  "Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.": "Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.",
 } as const

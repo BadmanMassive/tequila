@@ -2203,4 +2203,12 @@ export default {
   "Reset VIPT Path Tracing": "VIPT Path Tracing 초기화",
   "Reset VIPT profile": "VIPT 프로필 초기화",
   "Reset VIPT comparison": "VIPT 비교 초기화",
+  "XeMFG is on: keep Frame Generation at 2× and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).": "XeMFG가 켜져 있습니다. 프레임 생성은 2×로 두고 배율 행이나 MFG-Unlocker 메뉴(Backspace)에서 2×~6×를 선택하세요.",
+  "XeMFG is on: leave Frame Generation off and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).": "XeMFG가 켜져 있습니다. 프레임 생성은 끈 상태로 두고 배율 행이나 MFG-Unlocker 메뉴(Backspace)에서 2×~6×를 선택하세요.",
+  "Fast-Stream Cache Folder": "Fast-Stream 캐시 폴더",
+  "Leave blank to use <Cache Folder>/gdeflate, or pick another SSD": "비워 두면 <Cache Folder>/gdeflate 사용, 또는 다른 SSD 선택",
+  "Fast-Stream Cache": "Fast-Stream Cache",
+  "Default SSD": "Default SSD",
+  "Choose SSD folder for Fast-Stream Cache": "Choose SSD folder for Fast-Stream Cache",
+  "Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.": "Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.",
 } as const

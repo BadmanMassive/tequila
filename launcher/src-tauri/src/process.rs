@@ -756,6 +756,7 @@ const YIELDING: &[&str] = &[
     "LARP_PC_GDEFLATE_CACHE",
     "LARP_PC_GDEFLATE_ENCODE",
     "LARP_PC_GDEFLATE_GB",
+    "LARP_PC_GDEFLATE_DIR",
     "LARP_PC_SCRIPT_FIXES",
     "LARP_PC_SCRIPT_TIME_FIX",
     "LARP_PC_PREINPUT_PACE",
@@ -1547,6 +1548,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         for (name, value) in enginehook_options(launch, settings::amd_gpu()) {
             unless_given(&mut child, &debug, name, value);
         }
+        if config::gdeflate_cache_gb(&launch.gdeflate_cache_mode).is_some()
+            && !paths.fast_stream_dir.as_os_str().is_empty()
+        {
+            config::validate_path("fastStreamDir", &paths.fast_stream_dir)?;
+            let dir = paths.fast_stream_dir.to_string_lossy().into_owned();
+            unless_given(&mut child, &debug, "LARP_PC_GDEFLATE_DIR", &dir);
+        }
         if launch.fsr_fg_motion {
             child.env("LARP_FSR_FG_MOTION", "1");
         }
@@ -2053,8 +2061,12 @@ impl Runner {
 
     /// Measures or clears the Fast-Stream Cache beside the page, which gets the answer as `fast-stream-cache`.
     fn fast_stream(&self, app: AppHandle, config: &Config, kind: Kind) -> Result<()> {
-        config::validate_path("cacheDir", &config.paths.cache_dir)?;
-        let folder = config.paths.cache_dir.join(FAST_STREAM_DIR);
+        if !config.paths.fast_stream_dir.as_os_str().is_empty() {
+            config::validate_path("fastStreamDir", &config.paths.fast_stream_dir)?;
+        } else {
+            config::validate_path("cacheDir", &config.paths.cache_dir)?;
+        }
+        let folder = config::fast_stream_folder(&config.paths);
         let clear = kind == Kind::ClearFastStream;
         if clear {
             let mut active = self.active.lock().unwrap();
@@ -4298,6 +4310,21 @@ mod tests {
         config.launch.debug_vars = NAMES.map(|name| format!("{name}=0")).join("\n");
         same(values(&config, Kind::Play), [Some("0"); 7]);
         config.launch.debug_vars.clear();
+        // Custom Fast-Stream Cache folder passes LARP_PC_GDEFLATE_DIR when enabled, and yields to Debug tab.
+        let custom_dir = temp.path().join("other-ssd").join("fast-stream");
+        fs::create_dir_all(&custom_dir).unwrap();
+        config.paths.fast_stream_dir = custom_dir.clone();
+        config.launch.gdeflate_cache_mode = "32gb".into();
+        let dir_of = |cfg: &Config| {
+            let child = prepare_command(cfg, &root, Kind::Play).unwrap();
+            child.get_envs().find(|(k, _)| *k == "LARP_PC_GDEFLATE_DIR").and_then(|(_, v)| v.map(|s| s.to_string_lossy().into_owned()))
+        };
+        assert_eq!(dir_of(&config), Some(custom_dir.to_string_lossy().into_owned()));
+        assert_eq!(config::fast_stream_folder(&config.paths), custom_dir);
+        config.launch.gdeflate_cache_mode = config::GDEFLATE_CACHE_OFF.into();
+        assert_eq!(dir_of(&config), None);
+        config.paths.fast_stream_dir.clear();
+        assert_eq!(config::fast_stream_folder(&config.paths), config.paths.cache_dir.join(FAST_STREAM_DIR));
         // Classic is told nothing, whatever is chosen.
         config.launch.engine = config::ENGINE_CLASSIC.into();
         for kind in [Kind::Play, Kind::Shaders] {

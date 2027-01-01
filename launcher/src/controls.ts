@@ -37,6 +37,14 @@ export const pathFields: PathFieldMeta[] = [
     help: 'Compiled shaders and pipeline cache',
   },
   {
+    key: 'fastStreamDir',
+    label: 'Fast-Stream Cache Folder',
+    shortLabel: 'Fast-Stream',
+    optional: true,
+    advanced: true,
+    help: 'Leave blank to use <Cache Folder>/gdeflate, or pick another SSD',
+  },
+  {
     key: 'bindings',
     label: 'Mouse & Keyboard Bindings',
     shortLabel: 'Bindings',

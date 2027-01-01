@@ -2203,4 +2203,12 @@ export default {
   "Reset VIPT Path Tracing": "VIPT Path Tracing をリセット",
   "Reset VIPT profile": "VIPT プロファイルをリセット",
   "Reset VIPT comparison": "VIPT 比較をリセット",
+  "XeMFG is on: keep Frame Generation at 2× and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).": "XeMFG がオンです。フレーム生成は 2× のままにし、倍率行または MFG-Unlocker のメニュー (Backspace) で 2×〜6× を選んでください。",
+  "XeMFG is on: leave Frame Generation off and choose 2× to 6× in the Multiplier row or in the MFG-Unlocker menu (Backspace).": "XeMFG がオンです。フレーム生成はオフのままにし、倍率行または MFG-Unlocker のメニュー (Backspace) で 2×〜6× を選んでください。",
+  "Fast-Stream Cache Folder": "Fast-Stream キャッシュフォルダ",
+  "Leave blank to use <Cache Folder>/gdeflate, or pick another SSD": "空欄で <Cache Folder>/gdeflate を使用、または別の SSD を選択",
+  "Fast-Stream Cache": "Fast-Stream Cache",
+  "Default SSD": "Default SSD",
+  "Choose SSD folder for Fast-Stream Cache": "Choose SSD folder for Fast-Stream Cache",
+  "Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.": "Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.",
 } as const

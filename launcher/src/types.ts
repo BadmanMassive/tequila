@@ -36,6 +36,7 @@ export interface Paths {
   larpExe: string
   dataDir: string
   cacheDir: string
+  fastStreamDir: string
   bindings: string
   shaderReplace: string
 }

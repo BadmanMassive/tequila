@@ -94,9 +94,10 @@ export const settingsLayout = {
     { title: 'Shaders', keys: ['prepareMode', 'preload_workers', 'lazyPipelines', 'quadPrewarm'] },
     {
       title: 'Memory',
-      keys: ['memoryGovernor', 'cardBudget', 'streamBudget', 'keptMipsMb', 'texturePolicy', 'dstorageCacheGb'],
-      // (No row: nothing in the game fills this cache yet, so the choice would do nothing. A saved one stays in the config.)
-      owns: ['gdeflateCacheMode'],
+      keys: [
+        'memoryGovernor', 'cardBudget', 'streamBudget', 'keptMipsMb', 'texturePolicy', 'dstorageCacheGb',
+        'gdeflateCacheMode', 'fastStreamDir', 'fastStreamCache',
+      ],
     },
     { title: 'AMD Radeon fixes', keys: ['amdFoliageFix', 'rdna2ShadowFix', 'waterSparkles', 'amdAgs'] },
     { title: 'Compatibility & developer', keys: ['record_side', 'nvapi_cvv', 'leave_out', 'rainBarriers', 'scriptFixes'] },
