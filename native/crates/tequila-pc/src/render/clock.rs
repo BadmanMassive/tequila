@@ -184,6 +184,68 @@ fn idle(spans: &mut [Span], least: u64) -> (u64, u64) {
     (times, ticks)
 }
 
+/// Work of the card's, and when the processor handed it over, all in ticks of the card's timestamps.
+///
+/// [`Clock`] does not record when a list is submitted, and its timestamps are not calibrated against the processor's clock. A caller that has such a
+/// time must convert it to the card's ticks first (`ID3D12CommandQueue::GetClockCalibration`); one that has none says `None`.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug)]
+struct Handed {
+    from: u64,
+    to: u64,
+    submitted: Option<u64>,
+}
+
+/// The time between pieces of work, in which no queue worked, in nanoseconds, by why.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct IdleSplit {
+    /// Nothing that was still to run had been submitted: the card waited for the processor.
+    starved_ns: u64,
+    /// Work that was still to run had been submitted, and the card had not begun it.
+    backlog_ns: u64,
+    /// Either of the two: a time of submission is missing.
+    unknown_ns: u64,
+}
+
+/// Splits the gaps in the card's work (as [`idle`] finds them, of any length) at the earliest submission of all the work that begins behind each.
+/// Work that overlaps, on one queue or several, leaves no gap. Nothing before the first beginning is counted; for the gap between two frames, the
+/// last work of the earlier one belongs to `work`. Work that ends before it begins is left out. Without a frequency nothing is counted.
+///
+/// Nothing calls this while the clock runs: it costs nothing there.
+#[cfg_attr(not(test), allow(dead_code))]
+fn idle_split(mut work: Vec<Handed>, ticks_per_second: u64) -> IdleSplit {
+    if ticks_per_second == 0 {
+        return IdleSplit::default();
+    }
+    work.retain(|w| w.to >= w.from);
+    work.sort_unstable_by_key(|w| w.from);
+    // For each piece, of it and all behind it: the earliest submission that is known, and whether all are.
+    let mut pending = vec![(u64::MAX, true); work.len()];
+    let (mut earliest, mut all) = (u64::MAX, true);
+    for (w, p) in work.iter().zip(&mut pending).rev() {
+        match w.submitted {
+            Some(at) => earliest = earliest.min(at),
+            None => all = false,
+        }
+        *p = (earliest, all);
+    }
+    let mut until = work.first().map_or(0, |w| w.from);
+    let (mut starved, mut backlog, mut unknown) = (0u64, 0u64, 0u64);
+    for (w, &(earliest, all)) in work.iter().zip(&pending) {
+        if w.from > until {
+            // (Where none is known, `earliest` is the largest number, and the whole gap is before it.)
+            let at = earliest.clamp(until, w.from);
+            backlog = backlog.saturating_add(w.from - at);
+            let before = if all { &mut starved } else { &mut unknown };
+            *before = before.saturating_add(at - until);
+        }
+        until = until.max(w.to);
+    }
+    let ns = |ticks: u64| u64::try_from(u128::from(ticks) * 1_000_000_000 / u128::from(ticks_per_second)).unwrap_or(u64::MAX);
+    IdleSplit { starved_ns: ns(starved), backlog_ns: ns(backlog), unknown_ns: ns(unknown) }
+}
+
 #[derive(Default, Clone, Copy)]
 struct Queue {
     first: u64,
@@ -558,6 +620,60 @@ mod tests {
         assert_eq!(idle(&mut spans, 10), (1, 50));
         assert_eq!(idle(&mut spans, 9), (2, 59));
         assert_eq!(idle(&mut [], 9), (0, 0));
+    }
+
+    fn handed(from: u64, to: u64, submitted: u64) -> Handed {
+        Handed { from, to, submitted: Some(submitted) }
+    }
+
+    fn split(starved_ns: u64, backlog_ns: u64, unknown_ns: u64) -> IdleSplit {
+        IdleSplit { starved_ns, backlog_ns, unknown_ns }
+    }
+
+    /// A tick a nanosecond.
+    const GHZ: u64 = 1_000_000_000;
+
+    #[test]
+    fn a_gap_is_split_where_the_next_work_was_submitted() {
+        for (submitted, expected) in [(150, split(50, 0, 0)), (100, split(0, 50, 0)), (80, split(0, 50, 0)), (120, split(20, 30, 0)), (170, split(50, 0, 0))] {
+            let work = vec![handed(150, 200, submitted), handed(0, 100, 0)];
+            assert_eq!(idle_split(work, GHZ), expected, "submitted at {submitted}");
+        }
+        assert_eq!(idle_split(Vec::new(), GHZ), IdleSplit::default());
+    }
+
+    #[test]
+    fn work_that_overlaps_leaves_no_gap() {
+        let work = vec![handed(0, 100, 0), handed(50, 80, 40), handed(90, 200, 60), handed(200, 210, 190), handed(240, 300, 220)];
+        assert_eq!(idle_split(work, GHZ), split(10, 20, 0));
+    }
+
+    /// Work that begins later may have been submitted earlier, on another queue: then something was waiting.
+    #[test]
+    fn any_submitted_work_still_to_run_is_backlog() {
+        let work = vec![handed(0, 100, 0), handed(150, 160, 140), handed(170, 180, 110)];
+        assert_eq!(idle_split(work, GHZ), split(10, 50, 0));
+    }
+
+    #[test]
+    fn a_missing_submission_is_not_guessed() {
+        let unknown = |from, to| Handed { from, to, submitted: None };
+        assert_eq!(idle_split(vec![handed(0, 100, 0), unknown(150, 200)], GHZ), split(0, 0, 50));
+        let work = vec![handed(0, 100, 0), unknown(150, 160), handed(170, 180, 120)];
+        assert_eq!(idle_split(work, GHZ), split(0, 40, 20));
+    }
+
+    #[test]
+    fn the_split_is_in_whole_nanoseconds_and_saturates() {
+        // (Three gaps of a third of a second each are summed before they are rounded.)
+        let work = vec![handed(0, 1, 0), handed(2, 3, 2), handed(4, 5, 4), handed(6, 7, 6)];
+        assert_eq!(idle_split(work.clone(), 3), split(GHZ, 0, 0));
+        assert_eq!(idle_split(work, 0), IdleSplit::default());
+        let far = vec![handed(0, 0, 0), handed(u64::MAX, u64::MAX, 0)];
+        assert_eq!(idle_split(far.clone(), GHZ), split(0, u64::MAX, 0));
+        assert_eq!(idle_split(far, 1), split(0, u64::MAX, 0));
+        // (The one that ends before it begins counts neither as work nor as waiting.)
+        assert_eq!(idle_split(vec![handed(0, 100, 0), handed(120, 110, 0), handed(150, 200, 150)], GHZ), split(50, 0, 0));
     }
 
     /// Lists with work of two kinds: each has its time, the queue's is no more than from the first list's beginning to the last one's end, and a report

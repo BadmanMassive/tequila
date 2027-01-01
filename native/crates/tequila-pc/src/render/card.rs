@@ -599,6 +599,9 @@ pub(super) fn make() -> Result<(), String> {
                 continue;
             }
         };
+        if nvidia {
+            driver_profile::clear_driver_fg_multiplier(said.VendorId, &device);
+        }
         let polling = match proton_eh::probe(&device) {
             Ok(polling) => polling,
             Err(why) => {
@@ -608,6 +611,7 @@ pub(super) fn make() -> Result<(), String> {
         };
         super::guard::for_card(said.VendorId, said.DeviceId);
         super::driver::leaves_programs(&device, said.VendorId);
+        super::vrs::probe(&device);
         tracing::info!("PC renderer: {name} (LUID {id:016x}) uses {}", upload.description());
         cvv::select(upload, &device);
         hear(&device);
