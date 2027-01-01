@@ -437,6 +437,9 @@ pub fn run(
     crate::hooks::spatial_audio_init(&hash, image.base());
     // SAFETY: the image matches the original hash and the title has not started.
     unsafe { crate::hooks::audio_mix_unlock(&hash, image.base()) };
+    if larp_game::hooks::hooks(&hash).is_some() {
+        crate::audio_cmd_ring::start(image.base());
+    }
     crate::hooks::capacities(&hash, image.base());
     // SAFETY: this is the mapped image for this hash, before the title runs.
     unsafe { crate::hooks::range_allocator(&hash, image.base()) };
@@ -597,6 +600,7 @@ pub fn run(
     // A direct entry-point return bypasses the CRT exit hook. Drain before
     // the loader's atexit handler ends the other threads.
     larp_hle::modules::lifecycle::drain_saves();
+    crate::audio_cmd_ring::report("exit");
     println!("title exited with {code}");
     Ok(())
 }

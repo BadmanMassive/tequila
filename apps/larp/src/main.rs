@@ -4,6 +4,7 @@
 //! the user's cache directory (outside the repository).
 
 mod agility;
+mod audio_cmd_ring;
 mod buffer_deadline;
 mod census;
 mod copyback;
