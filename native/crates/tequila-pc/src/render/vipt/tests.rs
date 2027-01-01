@@ -913,7 +913,7 @@ fn in_order(bytes: &mut [u8]) {
     sort::<4>(bytes, off("OFF_TODO"), word(bytes, off("OFF_CACHE")).min(lit));
     sort::<8>(bytes, off("OFF_RAYS") + 64, word(bytes, off("OFF_RAYS")).min(2 * pixels));
     // (Where the rays of each cell begin in that row: "OFF_FIRST" of `stages.hlsl`.)
-    let firsts = off("OFF_GLOW") + pixels * 2 + lit * 16;
+    let firsts = off("OFF_GLOW") + pixels * 4 + lit * 4 * 4 + lit * 16;
     bytes[firsts..firsts + lit * 4].fill(0);
     let (glass, water) = (off("OFF_GLASS"), off("OFF_WATER"));
     let seen = word(bytes, glass + 176).max(word(bytes, water + 176)).min(pixels);
