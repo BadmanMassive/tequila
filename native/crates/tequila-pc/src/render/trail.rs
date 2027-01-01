@@ -184,7 +184,7 @@ impl Trail {
                 }
             }
             if under_way.is_empty() {
-                return format!("; none of our lists was under way, {waiting} were not begun: it stopped at work of others (generated pictures, the window's) or between lists");
+                return format!("; none of our lists was under way, {waiting} were not begun: it stopped at work of others (generated pictures, the window's, textures that DirectStorage unpacks) or between lists");
             }
             let mut text = format!("; under way were {} of our lists, {waiting} were not begun", under_way.len());
             for (one, at) in under_way.iter().take(TOLD) {

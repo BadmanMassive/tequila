@@ -301,6 +301,10 @@ pub(super) trait Wire: Send + Sync {
     fn unpack(&self, stored: &[u8], raw: usize) -> Option<Vec<u8>>;
     /// The largest level it takes.
     fn most(&self) -> u32;
+    /// Files that are open, and the most there were.
+    fn files(&self) -> [usize; 2] {
+        [0; 2]
+    }
 }
 
 #[derive(Default)]
@@ -334,6 +338,8 @@ pub(super) struct Loader {
     broken: Mutex<HashSet<(Content, [u32; 14])>>,
     underway: Arc<AtomicU32>,
     batches: Mutex<Batches>,
+    /// The last batch that was seen to be over.
+    over: AtomicU64,
     counts: Counts,
 }
 
@@ -343,6 +349,11 @@ static SHARED: OnceLock<Arc<Loader>> = OnceLock::new();
 thread_local! {
     /// The loader of a test, for its thread alone.
     static HERE: RefCell<Option<Arc<Loader>>> = const { RefCell::new(None) };
+}
+
+/// For the message of a card that stopped: what DirectStorage was at. Nothing without a cache.
+pub(super) fn stopped() -> String {
+    with(Loader::stopped).unwrap_or_default()
 }
 
 /// Asks the loader, if there is one.
@@ -388,6 +399,7 @@ impl Loader {
             broken: Mutex::default(),
             underway: Arc::default(),
             batches: Mutex::default(),
+            over: AtomicU64::new(0),
             counts: Counts::default(),
         }
     }
@@ -480,6 +492,7 @@ impl Loader {
         batches.ended += 1;
         self.counts.batches.fetch_add(1, Relaxed);
         self.wire.close(status_of(batches.ended), batches.ended);
+        self.passed();
         Some((self.wire.fence(), batches.ended))
     }
 
@@ -494,9 +507,23 @@ impl Loader {
         self.wire.wait(value);
     }
 
+    fn passed(&self) -> u64 {
+        let at = self.wire.reached();
+        if at != u64::MAX {
+            self.over.fetch_max(at, Relaxed);
+        }
+        at
+    }
+
+    /// The card stopped: what DirectStorage had been given by then. (No lock here: somebody who waits for the card may have it.)
+    fn stopped(&self) -> String {
+        let (given, over, failed) = (self.counts.batches.load(Relaxed), self.over.load(Relaxed), self.counts.failed.load(Relaxed));
+        format!("; DirectStorage was given {given} batches of textures to unpack, {over} were seen to be over, {failed} textures failed")
+    }
+
     /// What came of it, as far as the fence says. (The fence first: a status is the batch's own only after that.)
     fn look(&self, s: &Supply) -> Came {
-        match self.wire.reached() {
+        match self.passed() {
             u64::MAX => Came::Lost,
             at if s.batch == 0 || at < s.batch => Came::Early,
             _ => match self.wire.status(status_of(s.batch)) {
@@ -536,9 +563,10 @@ impl Loader {
     pub(super) fn line(&self) -> String {
         let c = &self.counts;
         let n = |why: Live| c.lives[why as usize].load(Relaxed);
+        let [open, most] = self.wire.files();
         format!(
             "{} textures from the GDeflate cache with {} MiB in {} batches, {} failed; from the game's files: {} not in it, {} of mods, {} short of memory, {} too many at once, {} broken, \
-             {} of another kind, {} without a cache; {} not noted for it",
+             {} of another kind, {} without a cache; {} not noted for it; {open} files of it open, {most} at the most",
             c.cache.load(Relaxed),
             c.bytes.load(Relaxed) >> 20,
             c.batches.load(Relaxed),
@@ -728,11 +756,12 @@ struct OpenFiles<T> {
     all: VecDeque<(PathBuf, T, u64)>,
     /// The last batch that was ended: what is asked for now is in the next.
     ended: u64,
+    most: usize,
 }
 
 impl<T> Default for OpenFiles<T> {
     fn default() -> Self {
-        OpenFiles { all: VecDeque::new(), ended: 0 }
+        OpenFiles { all: VecDeque::new(), ended: 0, most: 0 }
     }
 }
 
@@ -753,6 +782,7 @@ impl<T: Clone> OpenFiles<T> {
             self.all.remove(at);
         }
         self.all.push_back((path.to_owned(), file, self.ended + 1));
+        self.most = self.most.max(self.all.len());
     }
 }
 
@@ -1040,6 +1070,11 @@ mod direct {
 
         fn most(&self) -> u32 {
             self.staging
+        }
+
+        fn files(&self) -> [usize; 2] {
+            let files = lock(&self.files);
+            [files.all.len(), files.most]
         }
     }
 
@@ -1351,6 +1386,25 @@ mod tests {
         let stays: Vec<usize> = (OPEN + 3..2 * OPEN).chain([0, 2 * OPEN, 2 * OPEN + 1]).collect();
         assert_eq!(has(&f), stays);
         assert_eq!((f.all.len(), Arc::strong_count(&files[1]), Arc::strong_count(&files[0])), (OPEN, 1, 2));
+        assert_eq!(f.most, 2 * OPEN + 1, "the log tells of the most");
+    }
+
+    #[test]
+    fn a_card_that_stopped_says_what_directstorage_was_at() {
+        let said = Arc::new(Said::default());
+        let loader = Loader::over(Box::new(Fake(said.clone())));
+        for _ in 0..2 {
+            lock(&loader.batches).open = true;
+            loader.close();
+        }
+        assert_eq!(loader.stopped(), "; DirectStorage was given 2 batches of textures to unpack, 0 were seen to be over, 0 textures failed");
+        said.come(1, 0);
+        assert_eq!(loader.passed(), 1);
+        // The fence of a card that is gone says nothing of what was over, and whoever asks waits for no lock.
+        said.at.store(u64::MAX, Relaxed);
+        assert_eq!(loader.passed(), u64::MAX);
+        let _held = lock(&loader.batches);
+        assert_eq!(loader.stopped(), "; DirectStorage was given 2 batches of textures to unpack, 1 were seen to be over, 0 textures failed");
     }
 
     #[test]
