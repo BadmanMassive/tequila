@@ -134,6 +134,7 @@ mod shelf;
 pub(crate) mod places;
 mod preload;
 mod prepare;
+mod prepare_dedup;
 pub(crate) mod pressure;
 pub(crate) mod refresh;
 pub(crate) mod programs;

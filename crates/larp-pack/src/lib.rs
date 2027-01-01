@@ -14,12 +14,14 @@ use std::time::Duration;
 
 use larp_shader::emit::{self, HostShader};
 use larp_shader::{Container, FourCC, HwStage, NativeProgram};
+use pack_dedup::How;
 
 mod ballots;
 mod strands;
 pub mod bindings;
 mod handed;
 mod ours;
+pub mod pack_dedup;
 
 const TAG: &[u8; 8] = b"HUSTLER2";
 const HEAD: u64 = 16;
@@ -185,7 +187,7 @@ pub fn identity(card: Card) -> [u8; 32] {
 
 /// This crate, as far as a pack comes from it. ([`ballots`] is in the recipe of the cards whose packs it changes, and in no other.)
 #[cfg(test)]
-const MAKER: [&str; 4] = [include_str!("lib.rs"), include_str!("bindings.rs"), include_str!("handed.rs"), include_str!("ours.rs")];
+const MAKER: [&str; 5] = [include_str!("lib.rs"), include_str!("bindings.rs"), include_str!("handed.rs"), include_str!("ours.rs"), include_str!("pack_dedup.rs")];
 /// The version of it (0.7.1's) that makes the same packs for every card with rays: a player who has one of those keeps it, which saves the half hour
 /// of the pipelines behind it. When what this crate makes changes for those cards, [`MAKER`] takes its place (or a copy of what it is then), and a
 /// change that leaves the packs as they are only needs `the_maker_makes_what_it_made`'s word.
@@ -240,6 +242,10 @@ fn stretches() -> String {
 /// in the environment) and this crate. Then one of each program of ours: the program it stands for, and a digest of it; and one of each of
 /// [`STRETCHES`]. Kept beside a pack, it tells the next maker what of that pack is as it would make it ([`Before`]).
 pub fn recipe(card: Card) -> String {
+    recipe_as(card, How::now(card))
+}
+
+fn recipe_as(card: Card, how: How) -> String {
     set_card(card);
     let mut all = blake3::Hasher::new();
     let mut part = |b: &[u8]| {
@@ -253,6 +259,8 @@ pub fn recipe(card: Card) -> String {
     if wide_pixels(card.amd, card.lanes) {
         part(include_str!("ballots.rs").as_bytes());
     }
+    // (None as a rule, packed forms or not: a pack from before that has them is the same to the renderer, and making all anew for the room takes long.)
+    how.words().iter().for_each(|word| part(word.as_bytes()));
     let of = |digest: &[u8; 32]| u64::from_be_bytes(*digest.first_chunk().expect("thirty-two are more"));
     let ours = ours::digests(card.no_rays).iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
     let mut recipe = format!("all {}{ours}", all.finalize().to_hex());
@@ -368,7 +376,16 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     let calibration = emit::hdr_join::needs_layer_constants(hash);
     let titles = |stage: Stage, form: u8, note: Option<String>| -> Result<Made, String> {
         let (host, _) = chosen(container, stage == Stage::Quad)?;
-        Ok(Made { hash, stage, bindings: bindings::written_for(&host, &native, Some(hash))?, code: with_whole_ballots(host.dxil, stage, native.wave64), ours: false, form, note })
+        let bindings = bindings::written_for(&host, &native, Some(hash))?;
+        let (mut code, mut note) = (host.dxil, note);
+        // (Not where others work on the translation's own code: the finer hair, and the HDR branch.)
+        if let Some(ssa) = tight.ssa.filter(|_| form == USUAL && !calibration && !strands::HASHES.contains(&hash)) {
+            match pack_dedup::by_ssa(ssa, container, stage == Stage::Quad, &code) {
+                Ok(other) => code = other,
+                Err(why) => note = Some(note.map_or_else(String::new, |n| n + "; ") + "the other backend is not taken: " + &why),
+            }
+        }
+        Ok(Made { hash, stage, bindings, code: with_whole_ballots(code, stage, native.wave64), ours: false, form, note })
     };
     let missing = |why: String| Missing { hash, stage: Some(stage), why };
     // Darner f45d664 (GPL-3.0-or-later). The regular translation and raw RT forms
@@ -447,6 +464,8 @@ fn beside(own: &ours::Native, out: &mut Vec<Result<Made, Missing>>) {
 pub struct Tight {
     pairs: HashSet<Vec<(String, u32, u8)>>,
     no_rays: bool,
+    /// The backend that is asked for its code first.
+    ssa: Option<&'static pack_dedup::Ssa>,
 }
 
 impl Tight {
@@ -464,7 +483,12 @@ impl Tight {
             }
         }
         handed.retain(|values| taken.contains(values));
-        Self { pairs: handed, no_rays: card.no_rays }
+        Self { pairs: handed, no_rays: card.no_rays, ssa: How::now(card).ssa }
+    }
+
+    /// The same for a pack that is made so: without the packed forms there are no such pairs, and nobody looks for them.
+    fn made<'a>(containers: impl Iterator<Item = &'a [u8]>, card: Card, how: How) -> Self {
+        if how.packed { Self { ssa: how.ssa, ..Self::of(containers, card) } } else { Self { no_rays: card.no_rays, ssa: how.ssa, ..Self::default() } }
     }
 
     fn has(&self, container: &[u8], stage: Stage) -> bool {
@@ -686,8 +710,9 @@ impl Pack {
     }
 
     /// Takes over from a pack made before what comes out the same now: every program but those `changed`. Each goes whole or not at all, its usual form
-    /// last, as one that is made does; what is damaged there is made again. (The pairs are too: they are numbered in one go.)
-    fn take_over(&mut self, before: &Path, changed: &HashSet<u64>) -> std::io::Result<()> {
+    /// last, as one that is made does; what is damaged there is made again. (The pairs are too: they are numbered in one go.) Without `packed` the
+    /// packed forms stay behind.
+    fn take_over(&mut self, before: &Path, changed: &HashSet<u64>, packed: bool) -> std::io::Result<()> {
         let mut from = File::open(before)?;
         let mut head = [0; HEAD as usize];
         from.read_exact(&mut head)?;
@@ -700,8 +725,10 @@ impl Pack {
         let mut programs = BTreeMap::<u64, Vec<((u64, Stage, u8), Entry)>>::new();
         for row in rows.as_chunks::<{ ENTRY as usize }>().0 {
             let Some(one) = Entry::read(row) else { return Ok(()) };
-            let (hash, _, form) = one.0;
-            if form != JOINED && !changed.contains(&hash) && !self.list.contains_key(&one.0) {
+            let (hash, stage, form) = one.0;
+            // (Of a compute program form 3 is something else: `render/pack.rs`, `PLAIN`.)
+            let unused = !packed && matches!(form, PACKED | NATIVE_PACKED) && stage != Stage::Compute;
+            if form != JOINED && !unused && !changed.contains(&hash) && !self.list.contains_key(&one.0) {
                 programs.entry(hash).or_default().push(one);
             }
         }
@@ -877,21 +904,39 @@ pub fn make<C: AsRef<[u8]> + Sync>(
     check: Check<'_>,
     tell: &dyn Fn(u64, u64),
 ) -> Result<Went, String> {
+    make_as(containers, card, How::now(card), work, out, threads, before, check, tell)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_as<C: AsRef<[u8]> + Sync>(
+    containers: &[(u64, C)],
+    card: Card,
+    how: How,
+    work: &Path,
+    out: &Path,
+    threads: usize,
+    before: Option<Before<'_>>,
+    check: Check<'_>,
+    tell: &dyn Fn(u64, u64),
+) -> Result<Went, String> {
     set_card(card);
+    if pack_dedup::asks_in_vain() {
+        eprintln!("Native: LARP_PACK_SSA is set, but this build has no other backend; the translator makes the pack");
+    }
     let of = |e: std::io::Error| format!("{}: {e}", out.display());
     let mut seen = HashSet::new();
     let containers: Vec<(u64, &[u8])> = containers.iter().map(|c| (c.0, c.1.as_ref())).filter(|c| seen.insert(c.0)).collect();
     // (The pairs, which take as long as a few hundred programs.)
     let total = (containers.len() + containers.len() / 50) as u64;
     let mut pack = Pack::open(work, card).map_err(of)?;
-    if let Some((pack_before, changed)) = before.and_then(|b| Some((b.pack, b.changed(&recipe(card))?))) {
+    if let Some((pack_before, changed)) = before.and_then(|b| Some((b.pack, b.changed(&recipe_as(card, how))?))) {
         // (One that cannot be read is no loss: then all of them are made.)
-        match pack.take_over(pack_before, &changed) {
+        match pack.take_over(pack_before, &changed, how.packed) {
             Err(e) if e.kind() == std::io::ErrorKind::StorageFull => return Err(of(e)),
             _ => {}
         }
     }
-    let tight = Tight::of(containers.iter().map(|c| c.1), card);
+    let tight = Tight::made(containers.iter().map(|c| c.1), card, how);
     let state = Mutex::new(State { pack, went: Went::default(), failed: None, forms: HashMap::new(), pixels: HashMap::new(), large: BTreeMap::new() });
     let hold = || state.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -977,7 +1022,9 @@ mod tests {
         assert_eq!(["nvidia-32+", "nvidia-32+quarter"].map(str::parse::<Card>), [Err(()); 2]);
     }
 
-    /// A pack of 0.7.1 is used on: the pack this makes for a card with rays was compared with it: the same programs in the same places, 62 joined halves written another way. Whoever changes a file of [`MAKER`]
+    /// A pack of 0.7.1 is used on: the pack this makes for a card with rays was compared with it: the same programs in the same places, 62 joined halves written another way. (Since
+    /// then only the packed forms are left out as a rule: 649 of the game's programs were made before and after, and all else was the same to the byte; so was
+    /// the pack with `LARP_MESH_PACK=1`.) Whoever changes a file of [`MAKER`]
     /// compares again (`make-pack --against`), then either writes the new word here or makes [`MADE_AS`] the new files. Where the packs do change for all
     /// cards, as they did for the calibration buffer, [`CALIBRATION`] is what makes them again, and the new word goes here.
     #[test]
@@ -989,7 +1036,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "1652c645d0c1b416";
+        const LOOKED_AT: &str = "21b834f4d0f96109";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
@@ -1093,6 +1140,51 @@ mod tests {
         assert!(!Tight::of(all.iter().map(|c| &c[..]), amd).has(&mesh, Stage::Mesh));
     }
 
+    #[test]
+    fn a_pack_has_packed_forms_only_when_asked() {
+        let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let [mesh, pixel] = pair(true, ["COLOR", "TEXCOORD"]);
+        let tight = |packed| Tight::made([&mesh[..], &pixel].into_iter(), CARD, How { packed, ssa: None });
+        assert!(tight(true).has(&mesh, Stage::Mesh) && tight(true).has(&pixel, Stage::Pixel));
+        assert!(!tight(false).has(&mesh, Stage::Mesh) && !tight(false).has(&pixel, Stage::Pixel));
+        assert!(Tight::made([&mesh[..]].into_iter(), Card { no_rays: true, ..CARD }, How::default()).no_rays);
+        // Every way has a recipe of its own, and one pack is not taken for another.
+        let ssa = Some(&pack_dedup::tests::FITS);
+        let ways = [How::default(), How { packed: true, ssa: None }, How { packed: false, ssa }, How { packed: true, ssa }];
+        let recipes = ways.map(|how| recipe_as(CARD, how));
+        for (i, one) in recipes.iter().enumerate() {
+            for (j, other) in recipes.iter().enumerate() {
+                assert_eq!(Before { pack: Path::new(""), recipe: one }.changed(other), (i == j).then(HashSet::new));
+            }
+        }
+    }
+
+    /// The pack is smaller by exactly the packed forms, and what else is in it is the same.
+    #[test]
+    fn packed_forms_stay_behind_in_the_pack_before() {
+        let at = Folder::new("unpacked");
+        let [old, with, without] = ["old", "with", "without"].map(|f| at.0.join(f));
+        [&old, &with, &without].iter().for_each(|f| std::fs::create_dir_all(f).unwrap());
+        let of = |stage, form, code: &[u8]| Made { form, bindings: if form == PACKED { Vec::new() } else { vec![7; 5] }, ..one(3 + u64::from(stage != Stage::Mesh), stage, code) };
+        let plain = Made { form: PACKED, ..one(9, Stage::Compute, b"a plain alternate") };
+        let packed = [of(Stage::Mesh, PACKED, b"mesh, packed"), of(Stage::Mesh, NATIVE_PACKED, b"ours, packed"), of(Stage::Pixel, PACKED, b"pixel, packed"), of(Stage::Quad, PACKED, b"masked, packed")];
+        let usual = [of(Stage::Mesh, NATIVE, b"ours"), plain, of(Stage::Mesh, USUAL, b"mesh"), of(Stage::Pixel, USUAL, b"pixel"), of(Stage::Quad, USUAL, b"masked"), one(9, Stage::Compute, b"compute")];
+        let mut pack = Pack::open(&old, CARD).unwrap();
+        packed.iter().chain(&usual).for_each(|m| pack.put(m.hash, m).unwrap());
+        let before = at.0.join("render.pack");
+        pack.finish(&before).unwrap();
+        let taken = |work: &Path, packed| {
+            let mut pack = Pack::open(work, CARD).unwrap();
+            pack.take_over(&before, &HashSet::new(), packed).unwrap();
+            let list: BTreeMap<_, _> = pack.list.iter().map(|(key, e)| (*key, e.mark)).collect();
+            (pack.at, list)
+        };
+        let ((large, all), (small, rest)) = (taken(&with, true), taken(&without, false));
+        assert_eq!((all.len(), rest.len()), (packed.len() + usual.len(), usual.len()));
+        assert_eq!(large - small, packed.iter().map(|m| (m.bindings.len() + m.code.len()) as u64).sum::<u64>());
+        assert!(usual.iter().all(|m| rest[&(m.hash, m.stage, m.form)] == all[&(m.hash, m.stage, m.form)]));
+    }
+
     struct Folder(PathBuf);
 
     impl Folder {
@@ -1186,7 +1278,7 @@ mod tests {
 
         let mut pack = Pack::open(&new, CARD).unwrap();
         pack.put(4, &one(4, Stage::Pixel, b"four")).unwrap();
-        pack.take_over(&before, &HashSet::from([5])).unwrap();
+        pack.take_over(&before, &HashSet::from([5]), false).unwrap();
         assert_eq!(pack.kept(3).unwrap().unwrap()[0].code, b"three");
         assert!(pack.list.contains_key(&(3, Stage::Compute, TITLES)));
         assert_eq!(pack.kept(4).unwrap().unwrap().iter().map(|m| &m.code[..]).collect::<Vec<_>>(), [&b"four"[..], b"four, masked"]);
@@ -1197,7 +1289,7 @@ mod tests {
         drop(pack);
         assert_eq!(Pack::open(&new, CARD).unwrap().list.len(), 4);
         std::fs::write(&before, b"no pack").unwrap();
-        assert!(Pack::open(&new, CARD).unwrap().take_over(&before, &HashSet::new()).is_err());
+        assert!(Pack::open(&new, CARD).unwrap().take_over(&before, &HashSet::new(), false).is_err());
     }
 
     #[test]
