@@ -21,6 +21,7 @@ use super::overlap;
 use super::passes::{Batch, Is, turn_batch, turn_pair};
 use super::recorder::Recorder;
 use super::raw;
+use super::raw_seen;
 use super::raw_shadows;
 use super::rr;
 use super::sharpen;
@@ -1602,6 +1603,21 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
         });
         // A guide allocation can fail before sanitization starts. SR still needs its inputs.
         let clean = clean.unwrap_or_else(standalone);
+        if found.is_some() && raw::goes() && !said.vectors_jittered && area == render {
+            let seen = |t: &'_ Arc<super::textures::Tex>| dlss_inputs::of_numbers(t.format);
+            if let (Some(c), Some(v), Some(d)) = (seen(&color), seen(&vectors), depth.view_format(0, false, 0)) {
+                let drawn = raw_seen::Drawn {
+                    color: (clean[0].as_ref().unwrap_or(&color.resource), c),
+                    vectors: (clean[1].as_ref().unwrap_or(&vectors.resource), v),
+                    depth: (&depth.resource, DXGI_FORMAT(d as i32)),
+                    size: render, jitter, vectors_scale: numbers.vectors_scale, bright: numbers.before_exposure,
+                    inverted: said.inverted, reset, frame, source: color.id,
+                };
+                if let Err(why) = raw_seen::keep(&renderer.device, batch, &drawn) {
+                    once(&why);
+                }
+            }
+        }
         let paths = guides.as_ref().and_then(|g| g.as_ref().ok()).and_then(|g| {
             let colour = clean[0].as_ref().unwrap_or(&color.resource);
             let given = vipt::guides::Given { guides: g.surfaces, mask: g.mask, colour, view: found.as_ref().and_then(|f| f.view.as_ref()) };
