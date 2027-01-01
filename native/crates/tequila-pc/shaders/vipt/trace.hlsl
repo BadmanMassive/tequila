@@ -10,7 +10,7 @@ cbuffer Settings : register(b0)
 {
     uint bounces, samples;
     float plantsReach; // how far a pixel looks for plants in the picture
-    uint shades;       // the title's own shade: 10 bits each of 1/100
+    uint shades;       // the title's own shade: 10 bits each of 1/100; tile mask in the sun passes
     float strength, split;
     uint mode, second; // 8 bits of what is ours, 8 of the merge, 5 of what is cut
     float farFade, clampMax;
@@ -128,9 +128,9 @@ uint hilbert(uint2 p)
     }
     return i;
 }
-float2 evenly(uint2 p, uint t, uint2 shift = 0u)
+float2 evenly(uint2 p, uint t, uint2 shift = 0u, uint phase = 0u)
 {
-    uint i = hilbert(p) + 288u * (t & 1023u);
+    uint i = phase + hilbert(p) + 288u * (t & 1023u);
     return float2(i * 3242174889u + shift.x, i * 2447445414u + shift.y) * (1.0 / 4294967296.0);
 }
 float3 cosineSample(float3 n, float2 u)
@@ -1700,6 +1700,16 @@ float treeAt(uint v) { uint k = (v >> 4) & 15u; return k ? 0.7 * exp2(0.5 * floa
 float2 unpackSun(uint v) { return float2(v & 1u, float((v >> 1) & 7u) / 7.0); }
 
 #define SUN_DISC 0.0047
+// hilbert repeats every 64 pixels. Along a long penumbra that gives RR the
+// same error, in the same columns, frame after frame. Shift the sequence per
+// tile, keeping neighbouring samples stratified and the temporal step intact.
+// Both sun passes must use the same shift. A zero mask gives hash32(0) == 0.
+float2 sunSample(uint2 p, uint2 shift)
+{
+    uint2 tile = p & shades;
+    uint phase = hash32(tile.x | (tile.y << 16));
+    return evenly(p, gTick, shift, phase);
+}
 // Whose shade it is, in the sun's two passes. The rays' alone ("fine" at 0), or no light
 // where the title's own mask has less than one part of that. The title's is drawn from
 // other shapes, at another edge: where both have the shade of one thing it is seen twice.
@@ -2008,7 +2018,7 @@ void sunTrace(uint3 id : SV_DispatchThreadID)
         place = outside(p, n, back, z);
         known = true;
         float3 o = startOf(place, p, n, back, z);
-        float2 u = evenly(id.xy, gTick, uint2(0x9e3779b9u, 0x7f4a7c15u));
+        float2 u = sunSample(id.xy, uint2(0x9e3779b9u, 0x7f4a7c15u));
         float3 side, up;
         across(s, side, up);
         float r = SUN_DISC * sqrt(u.x), a = 6.2831853 * u.y;
@@ -2210,7 +2220,7 @@ bool drawnToSun(uint2 id, float3 p, float3 n, float z, bool person)
     float3 s = -normalize(asfloat(world.Load3(880))), yz = cross(y, f), zx = cross(f, x);
     float whole = dot(yz, x), pixel = z * 2.0 * length(y) / float(gSize.y), to = person ? 0.12 : 0.5, from = max(0.004, 1.5 * pixel);
     if (z > 40.0 || from >= to || abs(whole) < 1e-9 || dot(s, n) <= 0.0) return false;
-    float off = 0.003 + 0.0008 * z, thick = 0.05 + 0.005 * z, turn = evenly(id, gTick, uint2(0x51ed270bu, 0x2127599bu)).x;
+    float off = 0.003 + 0.0008 * z, thick = 0.05 + 0.005 * z, turn = sunSample(id, uint2(0x51ed270bu, 0x2127599bu)).x;
     float3 start = p + n * off;
     [loop] for (uint i = 0; i < 10u; i++)
     {
@@ -2269,11 +2279,11 @@ void sunCompose(uint3 id : SV_DispatchThreadID)
     bool told = false, coarse = false;
     Casts k;
     if (ALONE && MOVING && !person && !(lump && TREES >= 1u) && (kept.x > 0.5 || tree > 0.0)
-        && castsAt(sunRay(id.xy) * z, evenly(id.xy, gTick, uint2(0x510e527fu, 0x9b05688cu)).x, k))
+        && castsAt(sunRay(id.xy) * z, sunSample(id.xy, uint2(0x510e527fu, 0x9b05688cu)).x, k))
     {
         float3 n = sunNormal(id.xy), s = -normalize(asfloat(world.Load3(880)));
         float c = max(dot(n, s), 0.15), least = 0.05 + 2.0 * k.grain * sqrt(1.0 - c * c) / c, met = tree;
-        float2 turn = evenly(id.xy, gTick, uint2(0x6a09e667u, 0xbb67ae85u)), grid = evenly(id.xy, gTick, uint2(0x9e3779b9u, 0x7f4a7c15u));
+        float2 turn = sunSample(id.xy, uint2(0x6a09e667u, 0xbb67ae85u)), grid = sunSample(id.xy, uint2(0x9e3779b9u, 0x7f4a7c15u));
         // (The coarsest of its pictures has buildings and the crowns of trees, but no ledge, no plant
         // on a wall and no pole: farther off than the third one reaches, the title follows rays of its
         // own and what is drawn. There the title's own shade counts too, further down. Which one it is
@@ -2296,7 +2306,7 @@ void sunCompose(uint3 id : SV_DispatchThreadID)
             bool near = tree > 0.0;
             float light = castPast(k, near ? tree : 12.0, least, turn, grid, near && !woodNear(id.xy, z));
             // The picture has no such plant: the ray's word stands, however much of the sun it shows.
-            if (k.grain > 0.03 && kept.x < 0.5 && met > 0.0 && light > PLANT_LIGHT && !castKnown(k, met, least, evenly(id.xy, gTick, uint2(0x3c6ef372u, 0xa54ff53au)).x)) light = 0.0;
+            if (k.grain > 0.03 && kept.x < 0.5 && met > 0.0 && light > PLANT_LIGHT && !castKnown(k, met, least, sunSample(id.xy, uint2(0x3c6ef372u, 0xa54ff53au)).x)) light = 0.0;
             // (Sooner than "gone": ledges and awnings are not in the rays' scene from twenty metres on.)
             float mapped = NO_FAR ? 0.0 : max(far_, smoothstep(CAST_OWN, 2.0 * CAST_OWN, gCastAt));
             // (Near by too, what the rays do not have at all.)

@@ -184,11 +184,18 @@ pub(in crate::render) fn pane_words(p: &Profile, near: bool, split: bool, water:
     words
 }
 
+/// Keep one phase per 8x8 group in both sun passes. A zero mask restores the original 64-pixel repetition.
+fn sun_tile_mask(setting: Option<&str>) -> u32 {
+    if setting.is_some_and(|s| s.trim() == "0" || s.trim().eq_ignore_ascii_case("off")) { 0 } else { !7 }
+}
+
 /// And for the sun's shade. `seconds`: the wind in the leaves goes by the clock, not by the frames.
 pub(in crate::render) fn sun_words(p: &Profile, near: bool, split: bool, seconds: f32, [x, y]: [u32; 2]) -> [u32; 16] {
+    static MASK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     let mut words = [0; 16];
     // (The engine's shade of trees that are solid lumps in the scene of the rays; its own shade of the sun does not count beside that.)
     words[1] = 1;
+    words[3] = *MASK.get_or_init(|| sun_tile_mask(std::env::var("LARP_VIPT_SUN_SCRAMBLE").ok().as_deref()));
     words[4] = 1f32.to_bits();
     words[5] = if split { HALF_WAY } else { 0.0 }.to_bits();
     words[7] = u32::from(near);
@@ -209,6 +216,21 @@ pub(in crate::render) mod at {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sun_tiles_keep_local_samples_together_without_repeating_every_64_pixels() {
+        // Input to the shader's hash32, a permutation of u32.
+        let tile = |x: u32, y: u32, mask: u32| (x & mask) | ((y & mask) << 16);
+        let mask = sun_tile_mask(None);
+        for (x, y) in [(0, 0), (128, 64), (1640, 888)] {
+            let key = tile(x, y, mask);
+            assert_eq!(key, tile(x + 7, y + 7, mask));
+            assert_ne!(key, tile(x + 8, y, mask));
+            assert_ne!(key, tile(x + 64, y, mask));
+            assert_ne!(key, tile(x, y + 64, mask));
+            assert_eq!(tile(x, y, sun_tile_mask(Some("0"))), 0);
+        }
+    }
 
     /// The words VIPT 0.4.2 itself makes of its settings (`words` in its `full_pt.rs`), written down from there.
     #[test]
