@@ -1,5 +1,5 @@
 // From EngineHook 3.5.0 (GPL-3.0-or-later); adapted for Tequila.
-//! What single programs of the game need on a PC and do not say: eleven corrections, and two options that give another picture.
+//! What single programs of the game need on a PC and do not say: twelve corrections, and two options that give another picture.
 //!
 //! They change a clean program of `tequila-ssa-decompiler`: [`tune`] is what a backend that goes through it ([`crate::pack_dedup::Ssa`]) gives to
 //! `engine::Request::tune`. What the pack's own translation takes of them stands in [`crate::eh_tuning_rows`], where nothing of a program's bindings
@@ -32,6 +32,7 @@ mod steady_halos;
 mod tests;
 mod turned_probes;
 mod untraced_neighbours;
+mod water_texel;
 
 // The pieces the decompiler's own tests build and run programs with.
 #[cfg(test)]
@@ -74,7 +75,7 @@ const fn shared(name: &'static str, run: fn(&mut Clean) -> bool, programs: &'sta
     Row { name, run, programs, together: Some(together) }
 }
 
-pub(crate) const CORRECTIONS: [Row; 12] = [
+pub(crate) const CORRECTIONS: [Row; 13] = [
     // Every program that writes or reads the records of the traced reflections.
     shared("ray-records", ray_records::repair, &programs::RAY_RECORDS, "the records of rays"),
     // The lists of lamps by tiles of 32 pixels, and the fog that gathers the lamps along the view out of them.
@@ -97,6 +98,8 @@ pub(crate) const CORRECTIONS: [Row; 12] = [
     row("drop-fade", drop_fade::repair, &programs::DROP_FADE),
     // What lights a probe of the screen from the four of the frame around it.
     row("turned-probes", turned_probes::repair, &programs::TURNED_PROBES),
+    // What makes the maps of the simulated water out of its cells, and what looks its height up in them.
+    row("water-texel", water_texel::repair, &programs::WATER_TEXEL),
 ];
 
 /// With the variable that asks for each.

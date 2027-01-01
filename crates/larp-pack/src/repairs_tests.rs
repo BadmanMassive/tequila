@@ -116,15 +116,138 @@ fn a_switch_makes_only_its_own_programs_again() {
         append(&mut recipe, asked);
         recipe
     };
-    let (usual, off, halos, skin) = (of(&[]), of(&[(SWITCH, "0")]), of(&[(STEADY_HALOS, "1")]), of(&[(SWITCH, "-skin-tiles")]));
+    let (usual, off, halos) = (of(&[]), of(&[(SWITCH, "0")]), of(&[(STEADY_HALOS, "1")]));
+    let [skin, water] = ["-skin-tiles", "-water-texel"].map(|row| of(&[(SWITCH, row)]));
     assert_eq!(off, "all same");
-    assert_eq!((usual.lines().count(), halos.lines().count()), (8, 9));
+    assert_eq!((usual.lines().count(), halos.lines().count()), (11, 12));
     let changed = |then: &str, now: &str| Before { pack: Path::new("unused"), recipe: then }.changed(now).unwrap();
     let all = |row: &str| REPAIRS.iter().filter(|r| r.row == row).map(hash_of).collect::<HashSet<_>>();
     assert_eq!(changed(&usual, &usual), HashSet::new());
     assert_eq!(changed(&usual, &halos), all("steady-halos"));
     assert_eq!(changed(&usual, &skin), all("skin-tiles"));
-    assert_eq!(changed(&off, &usual).len(), 7);
+    assert_eq!((changed(&usual, &water), all("water-texel").len()), (all("water-texel"), 3));
+    assert_eq!(changed(&off, &usual).len(), 10);
+}
+
+/// What one lane of a console's card has after `code`: only what the repair of the water's maps is made of. The picture in s16 to s23 has `texels` a side.
+struct Lane {
+    s: [u32; 108],
+    v: [u32; 32],
+    scc: bool,
+    texels: [u32; 2],
+}
+
+impl Lane {
+    fn of(&self, operand: u32) -> u32 {
+        match operand {
+            0..=107 => self.s[operand as usize],
+            128..=192 => operand - 128,
+            EXEC => 1,
+            256.. => self.v[operand as usize - 256],
+            _ => panic!("the operand {operand}"),
+        }
+    }
+
+    fn run(&mut self, code: &[u32]) {
+        let float = f32::from_bits;
+        let mut code = code.iter().copied();
+        while let Some(w) = code.next() {
+            let (a, b) = (w & 0x1FF, v(w >> 9 & 0xFF));
+            let (to, low, high) = ((w >> 17 & 0xFF) as usize, w & 0xFF, w >> 8 & 0xFF);
+            if w == WAIT_IMAGES {
+            } else if w >> 16 == 0xBF06 {
+                self.scc = self.of(low) == self.of(high);
+            } else if w >> 26 == 0x3C {
+                // A picture's size, of its first level.
+                let place = code.next().unwrap();
+                assert_eq!((w, place & 0x1F_00FF, self.v[0]), (0xF038_0308, 0x0004_0000, 0));
+                let to = (place >> 8 & 0xFF) as usize;
+                self.v[to..to + 2].copy_from_slice(&self.texels);
+            } else if w & 0xFFFF_00FF == vop3(CMP_NE_U32, VCC) {
+                let pair = code.next().unwrap();
+                self.s[VCC as usize] = u32::from(self.of(pair & 0x1FF) != self.of(pair >> 9 & 0x1FF));
+            } else if w >> 30 == 2 {
+                let to = (w >> 16 & 0x7F) as usize;
+                assert_eq!(w >> 23 & 0x7F, S_CSELECT_B32);
+                self.s[to] = self.of(if self.scc { low } else { high });
+            } else if w >> 25 == 0x3F {
+                // `vop1`, `vopc` and, below, `vop2`.
+                let x = self.of(a);
+                match w >> 9 & 0xFF {
+                    super::MOV => self.v[to] = x,
+                    READFIRSTLANE => self.s[to] = x,
+                    CVT_F32_U32 => self.v[to] = (x as f32).to_bits(),
+                    RCP => self.v[to] = (1.0 / float(x)).to_bits(),
+                    op => panic!("{op:#x}"),
+                }
+            } else if w >> 25 == 0x3E {
+                assert_eq!(w >> 17 & 0xFF, CMP_NE_U32);
+                self.s[VCC as usize] = u32::from(self.of(a) != self.of(b));
+            } else {
+                self.v[to] = match w >> 25 {
+                    CNDMASK => self.of(if self.s[VCC as usize] != 0 { b } else { a }),
+                    MUL => (float(self.of(a)) * float(self.of(b))).to_bits(),
+                    op => panic!("{op:#x}"),
+                };
+            }
+        }
+    }
+}
+
+/// The side of the near water in metres, and the texels of its maps.
+const WATER: (f32, u32) = (64.0, 512);
+
+/// The console's own words of the repair, in front of what the program works out with them, at every level of `water_simulation`.
+#[test]
+fn the_waters_side_is_a_texels_in_the_consoles_registers() {
+    let level = |n: u32| (64 << (n + 1), 64.0 / (64 << (n + 1)) as f32);
+    let water: Vec<Vec<_>> = REPAIRS.iter().filter(|r| r.row == "water-texel").map(|r| (r.edits)().into_iter().map(|e| e.put).collect()).collect();
+    let [speed @ .., height] = &water[..] else { panic!("three programs") };
+    assert_eq!(speed.len(), 2);
+    for three in speed {
+        assert_eq!(three.len(), 3);
+        // The cells come from the words in front of the side, into registers of their own.
+        let (own, title) = three[0].split_at(2);
+        assert_eq!((own[0] >> 6 & 0x7F, own[1]), (6, 0xFA00_0010));
+        assert_eq!((own[0] & 0x3F, title[1]), (title[0] & 0x3F, 0xFA00_0018));
+        let over = |cells: u32, side: f32, told: [u32; 2]| {
+            let mut lane = Lane { s: [0; 108], v: [0; 32], scc: false, texels: [0; 2] };
+            (lane.s[2], lane.s[3], lane.s[6], lane.s[7], lane.s[10], lane.s[11]) = (side.to_bits(), side.to_bits(), cells, cells, told[0], told[1]);
+            let before = lane.s;
+            lane.run(&three[1]);
+            lane.run(&three[2]);
+            // What is read behind it is there: what the title was told, and the side of a cell.
+            assert_eq!([2, 3, 10, 11].map(|n| lane.s[n]), [2, 3, 10, 11].map(|n| before[n]));
+            [lane.v[10], lane.v[9]].map(f32::from_bits)
+        };
+        for n in 0..4 {
+            let (cells, side) = level(n);
+            let told = if cells == WATER.1 { [0, 0] } else { [cells.max(WATER.1) / cells.min(WATER.1), WATER.1] };
+            assert_eq!(over(cells, side, told), [WATER.1 as f32 / WATER.0; 2], "level {n}");
+        }
+        for (cells, side) in [(256, 1.0f32), (512, 0.3), (100, 0.07)] {
+            assert_eq!(over(cells, side, [0, 0]), [1.0 / side; 2]);
+        }
+    }
+
+    let [put] = &height[..] else { panic!("one place in one program") };
+    let square = |cells: u32, side: f32, texels: u32| {
+        let mut lane = Lane { s: [0; 108], v: [0; 32], scc: false, texels: [texels; 2] };
+        (lane.s[32], lane.s[33], lane.s[34], lane.s[35]) = (cells, cells, side.to_bits(), side.to_bits());
+        lane.v[9] = 0xC61C_4000; // (The title's number for no height, which it set before.)
+        lane.run(put);
+        assert_eq!((lane.v[9], lane.v[0], lane.s[32], lane.s[34]), (0xC61C_4000, (1.0 / f32::from_bits(lane.s[34])).to_bits(), lane.s[33], lane.s[35]));
+        (lane.s[32], f32::from_bits(lane.s[34]))
+    };
+    for n in 0..4 {
+        let (cells, side) = level(n);
+        assert_eq!(square(cells, side, WATER.1), (WATER.1, WATER.0 / WATER.1 as f32), "level {n}");
+        // Without a map all is the title's.
+        assert_eq!(square(cells, side, 0), (cells, side));
+    }
+    for (cells, side) in [(256, 1.0f32), (512, 0.3), (100, 0.07)] {
+        assert_eq!(square(cells, side, cells), (cells, side));
+    }
 }
 
 #[test]

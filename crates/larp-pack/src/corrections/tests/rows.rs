@@ -82,7 +82,7 @@ fn rows_that_share_a_form_of_data_are_named_together() {
     assert_eq!(with("probe-rays"), ["probe-rays", "probe-hits"]);
     assert_eq!(with("ray-records"), ["ray-records"]);
     assert!(with("skin-tiles").is_empty());
-    assert_eq!((CORRECTIONS.len(), OPTIONS.len()), (12, 2));
+    assert_eq!((CORRECTIONS.len(), OPTIONS.len()), (13, 2));
 }
 
 /// Each row finds its form in every program it is for, what comes out is sound, and Windows' validator takes the DXIL of it for each driver.

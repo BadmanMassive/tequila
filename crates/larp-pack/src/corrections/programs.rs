@@ -158,3 +158,10 @@ pub(super) const MOVING_LIGHT: [[u8; 16]; 2] = digests([
 pub(super) const STEADY_HALOS: [[u8; 16]; 1] = digests([
     0xdf41aba1af01002298e727b49de58c8e,
 ]);
+
+#[rustfmt::skip]
+pub(super) const WATER_TEXEL: [[u8; 16]; 3] = digests([
+    0x9572cd74784388d067270d12029912c4,
+    0x1e3c4cf1c70382f80e684b74d739a847,
+    0x44afe0be81ef023e0e7f4758b06d9622,
+]);
