@@ -51,7 +51,7 @@ const MOVES: [(usize, u64); 2] = [(48, 8 << 20), (256, 48 << 20)];
 /// The same for a whole frame, however often the worker wakes in it (`LARP_PC_DEFRAG_PACE_OPT`). A heap of small textures still empties long before
 /// [`STUBBORN`]. While no frames go by, as when the game loads, [`MOVES`] alone counts.
 const MOVES_A_FRAME: [(usize, u64); 2] = [(48, 8 << 20), (64, 16 << 20)];
-/// A new heap so soon after compaction gave one back: the moves gained nothing. For a while only the ordinary amount of holes starts another.
+/// A new heap so soon after compaction gave one back: the moves gained nothing.
 const REBOUND: Duration = Duration::from_secs(5);
 const CALM: Duration = Duration::from_secs(10);
 /// Empty heaps the worker itself lets go of at a time when the card is short of memory.
@@ -392,9 +392,12 @@ struct Holes {
 }
 
 impl Holes {
-    /// Whether one more heap is to become empty. `defer`: textures stream in just now. `calm`: such a heap was made again right after it had gone.
-    fn may_move(self, defer: bool, short: bool, compact: bool, calm: bool) -> bool {
-        (!defer || severe_holes(self.all, self.free))
+    /// Whether one more heap is to become empty. A replacement heap itself adds holes, enough to trigger
+    /// another compaction on the next tidy pass. Give incoming textures one burst to fill it, even on
+    /// small cards, then keep the ordinary fragmentation threshold for the rest of the cooldown.
+    fn may_move(self, defer: bool, short: bool, compact: bool, rebound_age: Duration) -> bool {
+        let calm = rebound_age < CALM;
+        ((!defer && rebound_age >= BURST_QUIET) || severe_holes(self.all, self.free))
             && self.closing < if short && !calm { 3 } else { 1 }
             && fragmented(self.all, self.free, self.heap, short, compact && !calm)
     }
@@ -536,8 +539,8 @@ impl Heaps {
         back
     }
 
-    fn calm(&self, kind: usize, now: Instant) -> bool {
-        self.rebounded[kind].is_some_and(|at| now.saturating_duration_since(at) < CALM)
+    fn rebound_age(&self, kind: usize, now: Instant, paced: bool) -> Duration {
+        self.rebounded[kind].filter(|_| paced).map_or(Duration::MAX, |at| now.saturating_duration_since(at))
     }
 }
 
@@ -1728,7 +1731,7 @@ impl Card {
         for kind in 0..HEAP.len() {
             let nominal = self.heap_size(kind);
             let mut held = lock(&self.heaps);
-            let calm = paced && held.calm(kind, Instant::now());
+            let rebound_age = held.rebound_age(kind, Instant::now(), paced);
             let heaps = &mut held.all[kind];
             let (mut all, mut free, mut closing) = (0, 0, 0);
             for h in heaps.iter_mut().flatten() {
@@ -1766,7 +1769,7 @@ impl Card {
                 queue.extend(h.of.values().map(|t| (t.clone(), Move::Turn)));
                 continue;
             }
-            if !(Holes { all, free, closing, heap: nominal }).may_move(defer, short, compact, calm) {
+            if !(Holes { all, free, closing, heap: nominal }).may_move(defer, short, compact, rebound_age) {
                 continue;
             }
             // (Some is lost where the others have it in short stretches.)
@@ -1815,13 +1818,13 @@ impl Card {
             }
             let mut held = lock(&self.heaps);
             // (Asked again: a heap may have been made meanwhile, just after one was given back.)
-            let calm = paced && held.calm(kind, Instant::now());
+            let rebound_age = held.rebound_age(kind, Instant::now(), paced);
             let heaps = &mut held.all[kind];
             let closing = heaps.iter().flatten().filter(|h| h.closing.is_some()).count();
             let (all, free) = heaps.iter().flatten().filter(|h| !h.beside).fold((0u64, 0u64), |(all, free), h| {
                 (all + h.bytes, free + if h.closing.is_none() { h.bytes - h.used } else { 0 })
             });
-            if !(Holes { all, free, closing, heap: nominal }).may_move(defer, short, compact, calm) {
+            if !(Holes { all, free, closing, heap: nominal }).may_move(defer, short, compact, rebound_age) {
                 continue;
             }
             let Some(Some(h)) = heaps.get_mut(source.index) else { continue };
@@ -3669,7 +3672,7 @@ mod tests {
                 assert_eq!((card.memory().0, lock(&card.heaps).compacted[1].is_some()), (0, counts == 1), "{nominal}");
                 take(bytes);
                 assert_eq!(card.counts.rebounds.load(Relaxed), counts, "{nominal}");
-                assert_eq!(lock(&card.heaps).calm(1, Instant::now()), counts == 1);
+                assert_eq!(lock(&card.heaps).rebound_age(1, Instant::now(), true) < CALM, counts == 1);
                 lock(&card.heaps).all[1].clear();
             }
         }
@@ -3985,7 +3988,26 @@ mod tests {
         heaps.compacted = [Some(t), Some(t)];
         assert!(!heaps.grew(1, t + REBOUND) && heaps.grew(0, t + REBOUND / 2));
         assert!(!heaps.grew(0, t + REBOUND / 2), "one heap given back counts once");
-        assert!(heaps.calm(0, t + REBOUND / 2 + CALM / 2) && !heaps.calm(0, t + REBOUND / 2 + CALM) && !heaps.calm(1, t));
+        assert_eq!(heaps.rebound_age(0, t + REBOUND / 2 + CALM / 2, true), CALM / 2);
+        assert_eq!(heaps.rebound_age(1, t, true), Duration::MAX);
+    }
+
+    #[test]
+    fn a_replacement_heap_gets_one_upload_burst_before_compacting_again() {
+        let (now, mut heaps) = (Instant::now(), Heaps::default());
+        heaps.compacted[1] = Some(now);
+        assert!(heaps.grew(1, now));
+        let holes = Holes { all: 1024 << 20, free: 96 << 20, closing: 0, heap: HEAP[1] };
+        let age = |after, paced| heaps.rebound_age(1, now + after, paced);
+        assert!(!holes.may_move(false, true, true, age(TIDY, true)));
+        assert!(holes.may_move(false, true, true, age(BURST_QUIET, true)));
+        // Urgent memory recovery and the pacing rollback bypass the pause. Severe holes also go immediately.
+        assert!(holes.may_move(false, true, true, age(Duration::ZERO, false)));
+        let severe = Holes { free: 384 << 20, ..holes };
+        assert!(severe.may_move(false, true, true, age(Duration::ZERO, true)));
+        let few = Holes { free: 48 << 20, ..holes };
+        assert!(!few.may_move(false, true, true, age(BURST_QUIET, true)));
+        assert!(few.may_move(false, true, true, age(CALM, true)));
     }
 
     fn paced_card(gpu: &Gpu, pace: bool) -> Arc<Card> {
@@ -5324,12 +5346,12 @@ mod tests {
         const MIB: u64 = 1 << 20;
         let of = |all: u64, free: u64, closing| Holes { all: all * MIB, free: free * MIB, closing, heap: HEAP[1] };
         // Enough holes to go on, not enough while textures stream in.
-        assert!(of(1000, 200, 0).may_move(false, true, true, false) && !of(1000, 200, 0).may_move(true, true, true, false));
-        assert!(of(768, 256, 0).may_move(true, true, true, false) && of(768, 256, 0).may_move(true, false, false, false));
+        assert!(of(1000, 200, 0).may_move(false, true, true, CALM) && !of(1000, 200, 0).may_move(true, true, true, CALM));
+        assert!(of(768, 256, 0).may_move(true, true, true, CALM) && of(768, 256, 0).may_move(true, false, false, CALM));
         // Three at once where memory is short, one after a rebound, and that only for as many holes as ordinarily.
-        assert!(of(768, 256, 2).may_move(true, true, true, false) && !of(768, 256, 3).may_move(true, true, true, false));
-        assert!(of(768, 256, 0).may_move(true, true, true, true) && !of(768, 256, 1).may_move(true, true, true, true));
-        assert!(of(320, 48, 0).may_move(false, true, true, false) && !of(320, 48, 0).may_move(false, true, true, true));
+        assert!(of(768, 256, 2).may_move(true, true, true, CALM) && !of(768, 256, 3).may_move(true, true, true, CALM));
+        assert!(of(768, 256, 0).may_move(true, true, true, BURST_QUIET) && !of(768, 256, 1).may_move(true, true, true, BURST_QUIET));
+        assert!(of(320, 48, 0).may_move(false, true, true, CALM) && !of(320, 48, 0).may_move(false, true, true, BURST_QUIET));
     }
 
     #[test]
