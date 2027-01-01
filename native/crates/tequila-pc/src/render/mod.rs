@@ -78,6 +78,7 @@ pub(crate) mod figures;
 mod filling;
 mod finished;
 mod gbuffer_fast;
+mod gdeflate_store;
 pub mod generate;
 mod given_back;
 pub(crate) mod files;
