@@ -15321,6 +15321,12 @@ impl Host {
         Ok(())
     }
 
+    /// Orders `GRAPHICS` behind another queue's `fence` reaching `value`.
+    pub(crate) fn graphics_wait_behind(&self, fence: &ID3D12Fence, value: u64) -> windows::core::Result<()> {
+        // SAFETY: our graphics queue and a live fence.
+        unsafe { self.queues[crate::queues::GRAPHICS].Wait(fence, value) }
+    }
+
     /// The adapter selected for this device, never the title's emulated adapter.
     pub(crate) fn nr_adapter(&self) -> Option<DXGI_ADAPTER_DESC1> {
         // SAFETY: a live DXGI adapter, queried once when NR is requested.

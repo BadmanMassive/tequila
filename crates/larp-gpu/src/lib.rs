@@ -53,6 +53,7 @@ pub mod nvprofile;
 pub(crate) mod pacing;
 #[allow(dead_code)]
 pub(crate) mod present_queue;
+pub(crate) mod fgqueue;
 #[allow(dead_code)]
 pub(crate) mod ramtrim;
 mod leaf_shadows;
