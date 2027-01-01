@@ -114,6 +114,7 @@ export interface LaunchOptions {
   dsHaptics: boolean
   dsSpeaker: 'off' | 'police' | 'all'
   dsPhoneCalls: boolean
+  dsCarFeel: boolean
   dsPs5Feel: string
   dsHapticsGainDb: number | null
   dsSpeakerGainDb: number | null

@@ -122,6 +122,7 @@ export const nativeOnlyFields: string[] = [
   'sharper_textures',
   'padMenu',
   'dsPhoneCalls',
+  'dsCarFeel',
   'smoothTurns',
   'fgFillGaps',
   // Upscaling / DLSS / FSR / Neural Rendering (Native)
@@ -424,6 +425,12 @@ export const launchFields: LaunchFieldMeta[] = [
       ['weak', 'Weak'],
       ['off', 'Off'],
     ],
+  },
+  {
+    key: 'dsCarFeel',
+    label: 'Better car feeling',
+    description: 'Off by default: feel the car in L2 and R2 of a DualSense. L2 shakes when the brakes lock, R2 when the wheels spin or the gear changes, and both on rough ground and in crashes. Needs DualSense Adaptive Triggers.',
+    control: 'toggle',
   },
   {
     key: 'dsLightbar',
@@ -959,6 +966,7 @@ export function autoResolution(
 export const dualsenseFields: string[] = [
   'dsTriggers',
   'dsTriggerStrength',
+  'dsCarFeel',
   'dsLightbar',
   'xboxLed',
   'xboxTriggers',

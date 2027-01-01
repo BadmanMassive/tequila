@@ -131,7 +131,7 @@ fn the_log_says_what_is_read() {
 #[ignore = "needs the game's program"]
 fn a_car_in_the_titles_own_tables_is_read_and_one_that_is_gone_is_not() {
     let this = concat!(module_path!(), "::a_car_in_the_titles_own_tables_is_read_and_one_that_is_gone_is_not");
-    if !crate::alone(this, &[("LARP_SANDWICH_DUALSENSE", &"1")]) {
+    if !crate::alone(this, &[("LARP_DS_CAR_FEEL", &"1")]) {
         return;
     }
     let (base, size) = crate::program_tests::mapped();
@@ -201,7 +201,7 @@ fn a_car_in_the_titles_own_tables_is_read_and_one_that_is_gone_is_not() {
 #[ignore = "needs the game's program"]
 fn from_the_titles_own_look_at_its_players_car_to_the_pad() {
     let this = concat!(module_path!(), "::from_the_titles_own_look_at_its_players_car_to_the_pad");
-    if !crate::alone(this, &[("LARP_DS_TRIGGERS", &"1"), ("LARP_SANDWICH_DUALSENSE", &"0"), ("LARP_SANDWICH_DUALSENSE_LOG", &"1")]) {
+    if !crate::alone(this, &[("LARP_DS_TRIGGERS", &"1"), ("LARP_DS_CAR_FEEL", &"0"), ("LARP_DS_CAR_FEEL_LOG", &"1")]) {
         return;
     }
     let (base, size) = crate::program_tests::mapped();

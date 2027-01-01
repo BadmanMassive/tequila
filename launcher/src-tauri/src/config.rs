@@ -234,6 +234,9 @@ pub struct LaunchOptions {
     /// Voices of phone calls on the DualSense's speaker too, with `ds_speaker` "all" (`LARP_DS_PHONE_CALLS=1`, native). Opt-in.
     #[serde(default)]
     pub ds_phone_calls: bool,
+    /// "Better car feeling": what the car does, in the DualSense's triggers (`LARP_DS_CAR_FEEL=1`, native). Opt-in.
+    #[serde(default)]
+    pub ds_car_feel: bool,
     pub ds_ps5_feel: String,
     pub ds_haptics_gain_db: Option<i32>,
     pub ds_speaker_gain_db: Option<i32>,
@@ -434,6 +437,7 @@ impl Default for LaunchOptions {
             ds_speaker: "off".into(),
             ds_speaker_reviewed: true,
             ds_phone_calls: false,
+            ds_car_feel: false,
             ds_ps5_feel: "auto".into(),
             ds_haptics_gain_db: None,
             ds_speaker_gain_db: None,
@@ -1920,6 +1924,16 @@ mod tests {
         config.launch.ds_phone_calls = true;
         let reloaded: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert!(reloaded.launch.ds_phone_calls);
+    }
+
+    #[test]
+    fn better_car_feeling_is_opt_in_for_saved_profiles_too() {
+        assert!(!LaunchOptions::default().ds_car_feel);
+        let mut config: Config = serde_json::from_str(r#"{"launch":{"dsTriggers":true}}"#).unwrap();
+        assert!(!config.launch.ds_car_feel);
+        config.launch.ds_car_feel = true;
+        let reloaded: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert!(reloaded.launch.ds_car_feel);
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! What the car does, felt in L2 and R2 of a DualSense while driving (`LARP_SANDWICH_DUALSENSE=1`, or `soft` for half as
-//! hard; off unless asked for). Ported from LarpSandwich Native by MochaMishu (`hustler-input/src/driving/`, GPL-3.0-or-later), sent in by BailufanSy.
+//! What the car does, felt in L2 and R2 of a DualSense while driving: the launcher's "Better car feeling", which sets
+//! `LARP_DS_CAR_FEEL=1` (`soft`: half as hard). Off unless asked for. Ported from LarpSandwich Native by MochaMishu (`hustler-input/src/driving/`, GPL-3.0-or-later), sent in by BailufanSy.
 //!
 //! The title hands a pad two levels for its triggers that are always zero in this build (`+0x7A45D4`), so there is no rumble of its own to pass on. What
 //! it does have are the PS5's effects, which reach the pad already ([`crate::playstation`]). For a car those are, by its own code: resistance of the
@@ -14,7 +14,7 @@
 //! The idea of making it from what the car does is ImpulseTriggersVI's (okone1995) and Darner's (`impulse/mod.rs`, both GPL-3.0-or-later), for the motors
 //! in an Xbox pad's triggers. Those have their own model here ([`crate::impulse`]), and nothing of this.
 //!
-//! `LARP_SANDWICH_DUALSENSE_LOG=1`: what is read, what comes of it and what the title sends, twice a second, also with this off.
+//! `LARP_DS_CAR_FEEL_LOG=1`: what is read, what comes of it and what the title sends, twice a second, also with this off.
 
 mod car;
 mod model;
@@ -40,7 +40,7 @@ static SHAKES: AtomicU64 = AtomicU64::new(0);
 const OLD: u32 = 150;
 
 fn logged() -> bool {
-    static LOG: LazyLock<bool> = LazyLock::new(|| larp_core::switch::on("LARP_SANDWICH_DUALSENSE_LOG"));
+    static LOG: LazyLock<bool> = LazyLock::new(|| larp_core::switch::on("LARP_DS_CAR_FEEL_LOG"));
     *LOG
 }
 
@@ -49,7 +49,7 @@ fn clock() -> Duration {
     BEGAN.elapsed()
 }
 
-/// `LARP_SANDWICH_DUALSENSE` in words: 0 off, 1 soft, 2 strong.
+/// `LARP_DS_CAR_FEEL` in words: 0 off, 1 soft, 2 strong.
 fn asked(word: Option<&str>) -> u32 {
     match word.map(|w| w.trim().to_ascii_lowercase()).as_deref() {
         Some("1" | "on" | "true" | "yes" | "strong") => 2,
@@ -75,7 +75,7 @@ fn listen() {
 /// # Safety
 /// The program of our build, of `size` bytes, is mapped at `base`, and nothing of it runs yet.
 pub(super) unsafe fn install(base: usize, size: usize) {
-    STRENGTH.store(asked(std::env::var("LARP_SANDWICH_DUALSENSE").ok().as_deref()), Relaxed);
+    STRENGTH.store(asked(std::env::var("LARP_DS_CAR_FEEL").ok().as_deref()), Relaxed);
     if STRENGTH.load(Relaxed) == 0 && !logged() {
         return;
     }
@@ -86,7 +86,7 @@ pub(super) unsafe fn install(base: usize, size: usize) {
         return;
     }
     BASE.store(base, Release);
-    tracing::info!(strength = STRENGTH.load(Relaxed), "driving on the triggers: on (LARP_SANDWICH_DUALSENSE)");
+    tracing::info!(strength = STRENGTH.load(Relaxed), "driving on the triggers: on (LARP_DS_CAR_FEEL)");
     listen();
 }
 
