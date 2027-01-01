@@ -74,6 +74,7 @@ In addition to Tequila's own development (**recompdev**, **Xmarc**), Tequila bui
 - **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): copies of the saves at each start (`crates/larp-backups`, after `system/backups.rs`). Both versions of Tequila have them.
 - **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): Windows' HDR for the time of the game (`crates/larp-hdr`, there after **larp-more-better**'s `hdrauto.rs`, GPL-3.0-or-later, and **RankFTW**'s HDR Auto-Toggle in RHI). Both versions of Tequila have it.
 - **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): the idea of the whole of the water's volume (`shaders/replace/water_transmission.hlsli`), made anew here and in `crates/larp-shader/src/emit/bitcode/edits.rs`. Both versions of Tequila have it.
+- **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): the idea of the whole of the water's volume (`shaders/replace/water_transmission.hlsli`), lit windows read at four places (`shaders/native/tower_window.hlsli`), made anew here and in `crates/larp-shader/src/emit/bitcode/edits.rs`. Both versions of Tequila have it.
 
 ## The native version (`native/`, `crates/larp-pack`, `crates/larp-archive`)
 
