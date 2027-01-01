@@ -383,6 +383,109 @@ pub(super) fn trims() -> &'static Trims {
     })
 }
 
+// ---- What saves memory of a card of 6 to 12 GB and is not to be seen ------------------------------------------------------------------------
+//
+// From Xiaohu (`larpxiaohu/xiaohu-launcher` v4.2.3 to v4.3.0, GPL-3.0-or-later): `render/limit.rs` (`CARD_SET`), `render/card.rs` (`VRAM_RESERVE`) and
+// `panels/f1/base/begin.rs` (`FULL_CARD`, `SMALL_ONES`, `EIGHT_GB_PACK_VARS`). Its `CARD_LINE` and `VRAM_PRESSURE` are in no list here: both take
+// detail from textures. What it calls `VRAM_HEADROOM`, `KEPT_BY_ROOM` and `FG_SPARE_BACK` Native has for every card already: [`headroom`] with
+// `super::pressure`, `LARP_PC_KEPT_BY_ROOM`, and the idle copies of `super::screen`.
+
+/// `LARP_PC_VRAM_PACK`: all of it in one word. Without one it is on by itself on NVIDIA's cards sold with 12 GB or less, by [`parts_for`]. `=1`: all of
+/// it on any card. `=0`: none. What a part's own switch says goes before it, so each can be left out, or had alone.
+const PACK: &str = "LARP_PC_VRAM_PACK";
+pub(super) const FREE_DEAD: &str = "LARP_PC_FREE_DEAD_TARGETS";
+pub(super) const BY_PAGES: &str = "LARP_PC_DEAD_BY_PAGES";
+pub(super) const PROACTIVE: &str = "LARP_PC_FREE_DEAD_PROACTIVE";
+pub(super) const LAZY_UAV: &str = "LARP_PC_LAZY_UAV_BIRTH";
+pub(super) const TIGHT_HEAPS: &str = "LARP_PC_SPACE_TIGHT_HEAPS";
+pub(super) const LAZY_COPIES: &str = "LARP_PC_LAZY_COPIES";
+pub(super) const SMALL_ROOMS: &str = "LARP_PC_FIXED_ROOM_SMALL";
+const RESERVE: &str = "LARP_PC_VRAM_RESERVE";
+
+/// Cards sold with 8 GB and less show less than this, and those with 12 GB less than the other.
+const EIGHT_BELOW: u64 = 9 << 30;
+const TWELVE_BELOW: u64 = 25 << 29;
+const EIGHT: &[&str] = &[SMALL_ROOMS, FREE_DEAD, BY_PAGES, PROACTIVE, LAZY_UAV, TIGHT_HEAPS, LAZY_COPIES, RESERVE];
+/// (The rooms set aside for good are some ten MiB: too little to matter there.)
+const TWELVE: &[&str] = &[FREE_DEAD, BY_PAGES, PROACTIVE, LAZY_UAV, TIGHT_HEAPS, LAZY_COPIES, RESERVE];
+
+/// The parts for a card of `vendor`, or a limit of the player's, with so many bytes (0: nobody knows). `said`: what [`PACK`] says, if anything.
+fn parts_for(said: Option<bool>, vendor: u32, bytes: u64) -> &'static [&'static str] {
+    match said {
+        Some(true) => EIGHT,
+        Some(false) => &[],
+        // (Nobody has tried it on other makers' cards.)
+        None if vendor != super::driver_profile::NVIDIA || bytes == 0 => &[],
+        None if bytes < EIGHT_BELOW => EIGHT,
+        None if bytes < TWELVE_BELOW => TWELVE,
+        None => &[],
+    }
+}
+
+/// What a switch says, if it says anything.
+fn own_word(switch: &str) -> Option<bool> {
+    std::env::var_os(switch).is_some_and(|v| !v.is_empty()).then(|| larp_core::switch::on(switch))
+}
+
+fn decided(own: Option<bool>, switch: &str, parts: &[&str]) -> bool {
+    own.unwrap_or_else(|| parts.contains(&switch))
+}
+
+/// Whether the part with this switch is on: as its own switch says; without a word of its own, where it is one of [`PACK`]'s.
+pub(super) fn in_pack(switch: &str) -> bool {
+    decided(own_word(switch), switch, pack())
+}
+
+fn pack() -> &'static [&'static str] {
+    static PARTS: OnceLock<&[&str]> = OnceLock::new();
+    if let Some(parts) = PARTS.get() {
+        return parts;
+    }
+    let (said, card) = (own_word(PACK), super::card::get());
+    if said.is_none() && card.is_none() {
+        // (Too early to say. Asked again later.)
+        return &[];
+    }
+    PARTS.get_or_init(|| {
+        let (vendor, bytes) = card.map_or((0, 0), |card| (card.vendor, capped(card.memory)));
+        let parts = parts_for(said, vendor, bytes);
+        if !parts.is_empty() {
+            let names: Vec<&str> = parts.iter().map(|name| name.trim_start_matches("LARP_PC_")).collect();
+            tracing::info!("PC renderer: what saves the card's memory unseen is on, on {} MiB ({PACK}=0: not): {}", bytes >> 20, names.join(", "));
+        }
+        parts
+    })
+}
+
+/// How much of a card's memory Windows is asked to keep for us: what it offers, and no more than we may have. Nothing on larger cards.
+fn to_reserve(budget: u64, offered: u64, most: u64) -> u64 {
+    if (2 << 30..TWELVE_BELOW).contains(&budget) { offered.min(most) } else { 0 }
+}
+
+/// `LARP_PC_VRAM_RESERVE=1`: Windows is told once how much of the card we need, so that it takes from other programs first when there is not enough for
+/// all. Nothing of ours is larger for it.
+pub(super) fn reserve() {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3, IDXGIFactory4};
+    let Some(card) = super::card::get().filter(|_| in_pack(RESERVE)) else { return };
+    // SAFETY: plain creations and questions, and the answer goes into a structure of ours.
+    let done = unsafe {
+        CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).and_then(|all| all.EnumAdapterByLuid::<IDXGIAdapter3>(card.device.GetAdapterLuid())).and_then(|adapter| {
+            let mut said = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+            adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut said)?;
+            let bytes = to_reserve(said.Budget, said.AvailableForReservation, capped(said.Budget));
+            if bytes != 0 {
+                adapter.SetVideoMemoryReservation(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, bytes)?;
+            }
+            Ok(bytes)
+        })
+    };
+    match done {
+        Ok(0) => {}
+        Ok(bytes) => tracing::info!("PC renderer: Windows keeps {} MiB of the card for the game first ({RESERVE}=0: not asked)", bytes >> 20),
+        Err(why) => tracing::info!(%why, "PC renderer: Windows keeps nothing of the card for the game"),
+    }
+}
+
 /// The game is to stay under so many MiB of the card's memory; none: under what Windows gives it. Counts at once.
 pub(crate) fn set_most(mib: Option<u64>) {
     let bytes = mib.unwrap_or(0) << 20;
@@ -515,6 +618,49 @@ fn fits_beside([budget, used]: [u64; 2], bytes: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_not_seen_is_chosen_by_the_size_of_the_card() {
+        const NVIDIA: u32 = super::super::driver_profile::NVIDIA;
+        let parts = |said, vendor, mib: u64| parts_for(said, vendor, mib << 20);
+        // Cards of 6 and 8 GB; of 10 and 12; of 16 and 24, and nobody knows.
+        assert!([5_920, 7_891, 8_192].iter().all(|&mib| parts(None, NVIDIA, mib) == EIGHT));
+        assert!([10_053, 11_995, 12_288].iter().all(|&mib| parts(None, NVIDIA, mib) == TWELVE));
+        assert!([16_048, 24_576, 0].iter().all(|&mib| parts(None, NVIDIA, mib).is_empty()));
+        // Other makers' by a word alone, as larger ones.
+        assert!(parts(None, 0x1002, 8_192).is_empty() && parts(None, 0x8086, 8_192).is_empty());
+        assert!(parts(Some(true), 0x1002, 8_192) == EIGHT && parts(Some(true), NVIDIA, 16_048) == EIGHT);
+        assert!([5_920, 8_192, 12_288].iter().all(|&mib| parts(Some(false), NVIDIA, mib).is_empty()));
+    }
+
+    #[test]
+    fn nothing_of_it_takes_detail_from_textures() {
+        assert!(TWELVE.iter().all(|part| EIGHT.contains(part)) && EIGHT.iter().filter(|part| !TWELVE.contains(part)).eq([&SMALL_ROOMS]));
+        for seen in ["CARD_LINE", "VRAM_PRESSURE", "TARGET_ALIASING", "TEXTURE_STEP"] {
+            assert!(!EIGHT.iter().any(|part| part.contains(seen)), "{seen}");
+        }
+        for small_one in [PROACTIVE, LAZY_UAV, TIGHT_HEAPS, LAZY_COPIES] {
+            assert!(EIGHT.contains(&small_one) && TWELVE.contains(&small_one), "{small_one}");
+        }
+    }
+
+    #[test]
+    fn a_parts_own_switch_goes_before_the_pack() {
+        for &part in EIGHT {
+            assert!(decided(None, part, EIGHT) && !decided(None, part, &[]), "{part}");
+            assert!(!decided(Some(false), part, EIGHT) && decided(Some(true), part, &[]), "{part}");
+        }
+        assert!(!in_pack("LARP_PC_TEST_NOBODY_SETS_THIS"));
+    }
+
+    #[test]
+    fn windows_keeps_no_more_than_it_offers_and_we_may_have() {
+        const MIB: u64 = 1 << 20;
+        let of = |budget: u64, offered: u64, most: u64| to_reserve(budget * MIB, offered * MIB, most * MIB) / MIB;
+        assert_eq!(of(7_073, 3_900, 7_073), 3_900);
+        assert_eq!(of(7_073, 3_900, 3_000), 3_000, "the player's limit");
+        assert_eq!([of(1_500, 900, 1_500), of(15_200, 7_900, 15_200), of(0, 0, 0)], [0; 3]);
+    }
 
     #[test]
     fn the_margin_is_how_far_the_card_s_memory_fell_within_seconds_lately() {

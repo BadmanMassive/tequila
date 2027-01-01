@@ -82,10 +82,41 @@ const PER: u64 = STEP / GRANULE;
 const HEAP: u64 = 2 << 20;
 /// Frames such a heap stays with nothing in it.
 const KEPT: u64 = 300;
+/// The same with [`tight_heaps`].
+const KEPT_TIGHT: u64 = 60;
 /// With fewer free granules than this, heaps are made ahead of need ...
 const LOW: usize = (32 << 20) / GRANULE as usize;
 /// ... and so many empty heaps stay available at normal pressure (no less than [`LOW`]).
 const SPARE: usize = (48 << 20) / HEAP as usize;
+
+/// Empty heaps that stay in any case where what is free in the others counts, too.
+const SPARE_LEAST: usize = (4 << 20) / HEAP as usize;
+
+#[cfg(test)]
+thread_local! {
+    static TEST_TIGHT: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// `LARP_PC_SPACE_TIGHT_HEAPS` (from Xiaohu v4.2.4, `render/space.rs`, GPL-3.0-or-later; on by itself with `LARP_PC_VRAM_PACK`): free granules in heaps
+/// something lies in are part of the reserve, for a granule goes into any heap, and empty heaps wait for [`KEPT_TIGHT`] frames and not for [`KEPT`]. In
+/// logs there were 48 MiB of empty heaps beside 50 to 500 MiB of such holes. No less is free in all than without it, so a burst makes no more heaps. (That
+/// granules come out of the fullest heap first, its other half, Native does in any case: [`TilePool`].)
+fn tight_heaps() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_TIGHT.get() {
+        return on;
+    }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| limit::in_pack(limit::TIGHT_HEAPS))
+}
+
+/// Of `spare` empty heaps so many stay where so many granules are free in others.
+fn spare_beside(spare: usize, holes: usize) -> usize {
+    spare.saturating_sub(holes / TILES_PER_HEAP).max(SPARE_LEAST.min(spare))
+}
+
+/// Bytes of empty heaps that went for it, and would have stayed otherwise.
+static TIGHT_WENT: AtomicU64 = AtomicU64::new(0);
 
 /// The worker's refill threshold must not undo the trim on the next round.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2333,19 +2364,35 @@ impl Space {
         }
         let (mut going, mut spared) = (Vec::new(), Vec::new());
         let idle = |t: &Tiles| t.used == 0 && t.heap.is_some() && !t.shows.is_empty();
+        let tight = tight_heaps();
+        let kept = if tight { KEPT_TIGHT } else { KEPT };
+        let mut spare = reserve.spare;
         let mut remaining = None;
         while let Some(&(since, n, at)) = b.empty.front()
-            && (reserve.immediate || since + KEPT <= now || card::is_done_with(at))
+            && (reserve.immediate || since + kept <= now || card::is_done_with(at))
         {
             b.empty.pop_front();
             // (Used again since: if it ran empty again, that is written down behind this one.)
             if !idle(&b.heaps[n as usize]) || b.empty.iter().any(|e| e.1 == n) {
                 continue;
             }
-            let left = remaining.get_or_insert_with(|| b.heaps.iter().filter(|t| idle(t)).count());
-            if *left <= reserve.spare {
+            let left = remaining.get_or_insert_with(|| {
+                let (mut empty, mut on_card) = (0, 0);
+                for t in b.heaps.iter().filter(|t| idle(t)) {
+                    empty += 1;
+                    on_card += usize::from(t.heap.as_ref().is_some_and(|heap| !heap.spill));
+                }
+                if tight {
+                    spare = spare_beside(reserve.spare, b.free.len().saturating_sub(on_card * TILES_PER_HEAP));
+                }
+                empty
+            });
+            if *left <= spare {
                 spared.push((now, n, Instant::now()));
                 continue;
+            }
+            if *left <= reserve.spare {
+                TIGHT_WENT.fetch_add(HEAP, Relaxed);
             }
             *left -= 1;
             going.extend(self.nothing_leads_to(b, n));
@@ -3152,6 +3199,7 @@ impl Space {
                 format!("; the frames' data: {} MiB of the card's and {} MiB of ordinary memory{cached}", b.on_card >> 20, (b.len - b.on_card) >> 20)
             })
             + if self.staged { "; staged buffers" } else if cvv::using_shared_fallback() { "; shared fallback in use" } else { "" }
+            + &if tight_heaps() { format!("; {} MiB of empty heaps went for room in others", TIGHT_WENT.load(Relaxed) >> 20) } else { String::new() }
             + "; "
             + &self.mapper.line()
     }
@@ -4287,8 +4335,57 @@ mod tests {
     }
 
     #[test]
+    fn holes_in_other_heaps_are_part_of_the_reserve() {
+        if std::env::var_os(limit::TIGHT_HEAPS).is_none() && std::env::var_os("LARP_PC_VRAM_PACK").is_none() && card::get().is_none() {
+            assert!(!limit::in_pack(limit::TIGHT_HEAPS), "no card asks for it");
+        }
+        assert_eq!([0, TILES_PER_HEAP - 1, TILES_PER_HEAP, 10 * TILES_PER_HEAP, 1000 * TILES_PER_HEAP].map(|holes| spare_beside(SPARE, holes)), [SPARE, SPARE, SPARE - 1, SPARE - 10, SPARE_LEAST]);
+        assert_eq!(spare_beside(0, 500), 0);
+        // No less is free in all than without it.
+        for spare in [8, 12, SPARE] {
+            assert!((0..2000).all(|holes| spare_beside(spare, holes) * TILES_PER_HEAP + holes >= spare * TILES_PER_HEAP), "{spare}");
+        }
+    }
+
+    #[test]
+    fn empty_heaps_go_sooner_where_others_have_room() {
+        let Some(gpu) = Gpu::get() else { return };
+        for tight in [false, true] {
+            TEST_TIGHT.set(Some(tight));
+            let space = Space::new(&gpu.device).unwrap();
+            let reserve = Reserve::for_budget(Pressure::Normal, true, true, true, true);
+            for _ in 0..reserve.spare {
+                assert!(space.stock(space.heap(HEAP).unwrap()));
+            }
+            // One granule of each of twenty heaps is somebody's: twenty heaps less one granule each are free beside the empty ones.
+            {
+                let mut b = space.lock();
+                for _ in 0..20 {
+                    let heap = space.heap(HEAP).unwrap();
+                    let n = Space::deal(&mut b, heap);
+                    b.heaps[n as usize].used = 1;
+                    b.free.drop_heap(n);
+                    (1..TILES_PER_HEAP as u32).for_each(|tile| assert!(b.free.insert((n, tile))));
+                }
+                space.heaps_go(&mut b, KEPT_TIGHT - 1, reserve);
+                assert_eq!(b.gone.len(), 0);
+                space.heaps_go(&mut b, KEPT_TIGHT, reserve);
+                let stay = if tight { spare_beside(reserve.spare, 20 * (TILES_PER_HEAP - 1)) } else { reserve.spare };
+                assert_eq!(b.gone.len(), reserve.spare - stay);
+                assert!(!tight || b.gone.len() > 10);
+                for t in &mut b.heaps {
+                    t.used = 0;
+                }
+            }
+            TEST_TIGHT.set(None);
+        }
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    #[test]
     fn pressure_can_return_untouched_worker_heaps_but_not_a_live_tile() {
         let Some(gpu) = Gpu::get() else { return };
+        TEST_TIGHT.set(Some(false));
         let space = Space::new(&gpu.device).unwrap();
         let normal_spare = Reserve::for_budget(Pressure::Normal, true, true, true, true).spare;
         let small_spare = Reserve::for_budget(Pressure::Small, true, true, true, true).spare;

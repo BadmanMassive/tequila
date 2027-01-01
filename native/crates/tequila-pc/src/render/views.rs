@@ -264,6 +264,15 @@ struct Copies {
 
 /// Bytes for all of them.
 const COPIES: u64 = 32 << 20;
+/// `LARP_PC_LAZY_COPIES`: their memory is there from the first copy on, and not from the start. In most runs there is none. (Without a word: as
+/// `LARP_PC_VRAM_TRIM_OPT` says, which is on by itself.)
+fn lazy_copies() -> bool {
+    super::dlss_inputs::vram_trim() && !is_off("LARP_PC_LAZY_COPIES") || super::limit::in_pack(super::limit::LAZY_COPIES)
+}
+
+fn is_off(switch: &str) -> bool {
+    std::env::var_os(switch).is_some_and(|v| !v.is_empty()) && !larp_core::switch::on(switch)
+}
 /// Copies of a frame that are looked at again.
 const LOOKS: usize = 64;
 
@@ -1115,7 +1124,7 @@ impl Views {
         options: Options,
     ) -> Result<Arc<Views>, String> {
         let copies_at = space.reserve_near(COPIES)?;
-        let copies = if super::dlss_inputs::vram_trim() { None } else { Some(Copies::new(space.back_near(&copies_at)?)) };
+        let copies = if lazy_copies() { None } else { Some(Copies::new(space.back_near(&copies_at)?)) };
         let kind = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         let mut v = Views {
             device: device.clone(),
@@ -4434,7 +4443,7 @@ mod tests {
         let tables = Arc::new(Mapped::new(&gpu.device, WORDS + 65536).unwrap());
         let v = Views::new(&gpu.device, space.clone(), textures, tables, Files::new(&gpu.device).unwrap()).unwrap();
         v.frame();
-        let lazy = super::super::dlss_inputs::vram_trim();
+        let lazy = lazy_copies();
         assert_eq!(v.copies.lock().unwrap().is_none(), lazy);
         let address = (9u64 << 30) + 16;
         space.hold(address, 256).unwrap();
@@ -5229,7 +5238,7 @@ mod tests {
                 assert_eq!(reads(std::array::from_fn(|n| end + 4 - n as u32)), read);
                 seen.push(read);
             }
-            assert_eq!(v.copies.lock().unwrap().is_none(), super::super::dlss_inputs::vram_trim(), "no constants were copied");
+            assert_eq!(v.copies.lock().unwrap().is_none(), lazy_copies(), "no constants were copied");
             assert_eq!(gpu.complaints(), Vec::<String>::new());
             seen
         };
@@ -5333,6 +5342,64 @@ mod tests {
     /// Without `get`, which counts as a use.
     fn there(textures: &Textures, object: usize) -> Option<u32> {
         textures.all().iter().find(|(o, _)| *o == object).map(|(_, t)| t.id)
+    }
+
+    /// Targets whose pages others were written on give their memory back, as do those nobody ever wrote; whatever may still be read stays.
+    #[test]
+    fn targets_with_nothing_left_in_them_go_and_come_back() {
+        let Some(gpu) = Gpu::get() else { return };
+        let space = Arc::new(Space::new(&gpu.device).expect("space"));
+        let textures = Arc::new(Textures::with_rest_targets(&gpu.device, false).expect("textures").with_dead(true));
+        let tables = Arc::new(Mapped::new(&gpu.device, WORDS + 65536).expect("tables"));
+        let v = Views::new(&gpu.device, space, textures.clone(), tables, Files::new(&gpu.device).expect("the books")).expect("views");
+        let of = Arc::downgrade(&v);
+        textures.on_birth(Box::new(move |object| of.upgrade().expect("the views").born(object)));
+        let of = Arc::downgrade(&v);
+        textures.on_rest(Box::new(move |object| of.upgrade().expect("the views").rested(object)));
+        let shape = target(1024, 1024);
+        // Two that lie over the first together, one that lies over half of the fourth, one nobody writes.
+        let pages: [&[u64]; 5] = [&[10, 11, 12], &[10, 11], &[12, 13, 20], &[20, 21], &[30]];
+        let objects = [0, 1, 2, 3, 4].map(|n| 0x2000 + n * 0x1000usize);
+        let ids = [0, 1, 2, 3, 4].map(|n: usize| {
+            textures.lay_on_pages(objects[n], pages[n]);
+            v.own(200 + n as u32, objects[n], &shape, None, false);
+            textures.of(objects[n], &shape).expect("a target").id
+        });
+        let wrote = |these: &[usize]| {
+            these.iter().for_each(|&n| textures.get(objects[n]).expect("there").watch.writes());
+            textures.frame();
+        };
+        wrote(&[0, 3]);
+        wrote(&[1, 2]);
+        let all = || objects.map(|object| there(&textures, object));
+        let whole = ids.map(Some);
+        textures.advance_play_frame(119);
+        assert_eq!((textures.dead_go_now().0, all()), (0, whole), "too soon");
+        textures.advance_play_frame(1);
+        let (count, bytes) = textures.dead_go_now();
+        assert!(count == 1 && bytes >= 4 << 20);
+        assert_eq!(all(), [whole[0], whole[1], whole[2], whole[3], None], "nobody ever wrote it");
+        textures.advance_play_frame(180);
+        assert_eq!((textures.dead_go_now().0, all()), (1, [None, whole[1], whole[2], whole[3], None]), "half of the fourth is left");
+        assert_eq!((v.shown(200), v.shown(201), v.shown(204)), (None, Some(format!("tex{}", ids[1])), None));
+        // The engine uses it again: the place shows the new one, and it waits four times as long for the next time.
+        let next = textures.of(objects[0], &shape).expect("made anew");
+        assert_eq!((v.shown(200), textures.counts.dead[2].load(Relaxed)), (Some(format!("tex{}", next.id)), 1));
+        next.watch.writes();
+        let next = next.id;
+        textures.frame();
+        wrote(&[1, 2]);
+        textures.advance_play_frame(1190);
+        assert_eq!(textures.dead_go_now().0, 0);
+        textures.advance_play_frame(10);
+        assert_eq!((textures.dead_go_now().0, there(&textures, objects[0])), (1, None), "tex{next}");
+        assert!(textures.line().contains("with nothing left in them"));
+        // Without a word of anybody's none of it happens.
+        let plain = Textures::with_rest_targets(&gpu.device, false).expect("textures").with_dead(false);
+        plain.of(objects[4], &shape).expect("a target");
+        plain.advance_play_frame(100_000);
+        assert_eq!(plain.dead_go_now(), (0, 0));
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 
     /// The map's targets are used while it is open and never after: their memory goes, and comes back when the engine uses them again.
