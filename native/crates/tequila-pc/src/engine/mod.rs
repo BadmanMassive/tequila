@@ -114,6 +114,7 @@ mod small;
 mod sound_flags;
 mod spins;
 mod split;
+mod stability_fixes;
 mod steady_areas;
 mod steady_reflections;
 mod streamed_geom_eh;
@@ -399,6 +400,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Only on AMD processors from Zen to Zen 4, and not with `LARP_MASKED_STORES=0`.)
     // SAFETY: by contract.
     unsafe { masked_stores::install(base) };
+    // (Each on unless its own `LARP_FIX_*=0`.)
+    // SAFETY: by contract.
+    unsafe { stability_fixes::install(base) };
     Ok(())
 }
 
