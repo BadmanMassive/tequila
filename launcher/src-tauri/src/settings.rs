@@ -143,7 +143,7 @@ fn file_settings() -> impl Iterator<Item = FileSetting> {
         // that are active in Native F10 (`rr_mode` is retired and listed in `LEGACY_DEAD`).
         FileSetting {
             key: "rr_preset", page: Page::Picture, label: "Ray Reconstruction preset",
-            about: "The model Ray Reconstruction works with. Auto: D.",
+            about: "The model Ray Reconstruction works with. Auto: D. E leaves a ghost behind fast vehicles and spots of light in their shadows.",
             choices: TitleChoices::Fixed(&[
                 Choice { text: "auto", value: 0.0 },
                 Choice { text: "d", value: 4.0 },
