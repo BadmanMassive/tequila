@@ -138,6 +138,7 @@ mod screen;
 pub(crate) mod sharpen;
 mod sheet;
 mod shelf;
+mod shader_budget;
 pub(crate) mod places;
 mod preload;
 mod prepare;

@@ -1142,7 +1142,8 @@ impl Pipelines {
             }
         }
         drop(s);
-        if !all_stay && count > KEPT.min(self.most) && (1..ROOMY / 2).contains(&free) { KEPT.min(self.most) } else { self.most }
+        let most = super::shader_budget::states_allowed(self.most, crate::rows::shader_heap());
+        if !all_stay && count > KEPT.min(most) && (1..ROOMY / 2).contains(&free) { KEPT.min(most) } else { most }
     }
 
     /// A draw is about to use the state of `made`: true if there is one, and then it stays for [`STAYS`] turns. If not, [`Self::get`] asks for it.
