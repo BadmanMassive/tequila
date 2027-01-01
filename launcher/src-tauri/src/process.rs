@@ -125,6 +125,9 @@ struct Active {
     child: Option<Child>,
     /// The native game, which goes on after `tequila.exe` has started it.
     native: Option<native::Game>,
+    /// Since when either of them has ended and is still there.
+    child_leaves: native::Leaves,
+    native_leaves: native::Leaves,
     /// Folder used for embedded native preparation progress and Play-now/Cancel commands.
     embed_dir: Option<PathBuf>,
     cancelled: bool,
@@ -1554,6 +1557,8 @@ fn read_lines(stream: impl Read, source: &'static str, output: mpsc::Sender<Line
 
 struct RunReport {
     exit: ExitStatus,
+    /// The process has ended and Windows cannot remove it ([`native::Leaves`]).
+    stuck: bool,
     unknown_prepare: bool,
     compatibility_mode: bool,
     /// The first Rust panic VK printed (`panicked at <file>:<line>`), if any.
@@ -1621,6 +1626,7 @@ impl Findings {
     fn report(self, exit: ExitStatus) -> RunReport {
         RunReport {
             exit,
+            stuck: false,
             unknown_prepare: self.unknown_prepare,
             compatibility_mode: false,
             panic: self.panic,
@@ -1708,6 +1714,8 @@ struct Follow {
     why: Option<String>,
     /// How the last native game ended, while `tequila.exe` was still there.
     ended: Option<ExitStatus>,
+    /// How it ended, when Windows cannot remove it.
+    stuck: Option<ExitStatus>,
     /// Another player than the first plays. The classic version has no profiles: it would play with the first one's saves.
     own_saves: bool,
     /// A flicker test, which the classic version cannot run.
@@ -1723,7 +1731,7 @@ impl Follow {
             .and_then(|(_, value)| value.map(Into::into))
             .or_else(|| std::env::var_os("LARP_LOG_FILE"))?;
         let log = native::log_beside(Path::new(&log));
-        Some(Self { folder, tail: Tail::of(&log), findings: Findings::default(), looked: None, classic: false, chosen: false, why: None, ended: None, own_saves: own_saves(first), scene: first.get_envs().any(|(key, value)| key == "LARP_SCENE_END" && value.is_some()) })
+        Some(Self { folder, tail: Tail::of(&log), findings: Findings::default(), looked: None, classic: false, chosen: false, why: None, ended: None, stuck: None, own_saves: own_saves(first), scene: first.get_envs().any(|(key, value)| key == "LARP_SCENE_END" && value.is_some()) })
     }
 
     /// The classic version is there, or about to be, with the saves of somebody else.
@@ -1879,13 +1887,17 @@ impl Runner {
             }
             if let Some(child) = active.child.as_mut()
                 && child.try_wait()?.is_none()
+                && native::left(child).is_none()
             {
                 let helpers = native::helpers_of(child.id());
                 let killed = child.kill();
                 for helper in helpers {
                     let _ = helper.stop();
                 }
-                killed.context("Stopping tequila.exe")?;
+                // (It may have ended by itself in between.)
+                if native::left(child).is_none() {
+                    killed.context("Stopping tequila.exe")?;
+                }
             }
             // (The native game sees that `tequila.exe` is gone, saves and ends: `Runner::follow` waits for that.)
         }
@@ -1937,7 +1949,7 @@ impl Runner {
     ) -> Result<()> {
         let mut active = self.active.lock().unwrap();
         ensure!(active.kind.is_none(), "An operation is already running");
-        ensure!(!native::running(), native::RUNNING);
+        native::none_runs()?;
         // A flicker test is a native start on a copy of the player's data: nothing below sees the real one.
         let flicker = match flicker {
             Some(request) => {
@@ -2049,6 +2061,8 @@ impl Runner {
             kind: Some(kind),
             child: None,
             native: None,
+            child_leaves: native::Leaves::default(),
+            native_leaves: native::Leaves::default(),
             embed_dir: embed_dir.clone(),
             cancelled: false,
             stopped: None,
@@ -2125,10 +2139,22 @@ impl Runner {
             output.note(format!("Ended {}{}", sessions::stamp_now(), code.map(|code| format!(" with {:#010x}", code as u32)).unwrap_or_default()));
             let mut active = runner.active.lock().unwrap();
             output.status.active = false;
-            if kind==Kind::Play && !benchmark && !testing && !active.cancelled {
+            let stuck = result.as_ref().is_ok_and(|report| report.stuck);
+            if kind==Kind::Play && !benchmark && !testing && !active.cancelled && !stuck {
                 if let Err(e)=crate::mods::library::session(&root,result.as_ref().is_ok_and(|r| r.exit.success() && !r.lost)){output.note(format!("Mod Manager: {e}"))}
             }
-            let message = if active.cancelled {
+            let message = if stuck {
+                // (Also for who pressed Stop: nothing starts until this is known.)
+                output.status.failed = true;
+                if let Ok(report) = &result
+                    && !active.cancelled
+                    && !report.exit.success()
+                {
+                    // (Why it ended is in the log all the same.)
+                    output.note(diagnose_exit(kind, report, &root, &config.paths.data_dir, unlocker));
+                }
+                native::STUCK.into()
+            } else if active.cancelled {
                 if kind == Kind::Play {
                     "Game stopped".into()
                 } else {
@@ -2278,9 +2304,13 @@ impl Runner {
             return;
         }
         follow.looked = Some(Instant::now());
-        let mut active = self.active.lock().unwrap();
+        let mut guard = self.active.lock().unwrap();
+        let active = &mut *guard;
         if let Some(game) = &active.native {
-            let Ok(Some(ended)) = game.ended() else { return };
+            follow.stuck = active.native_leaves.stuck(game.pid, game.left(), Instant::now());
+            let anew = follow.stuck.filter(|_| native::lives(&follow.folder));
+            let Some(ended) = anew.or_else(|| game.ended().ok().flatten()) else { return };
+            follow.stuck = None;
             // `tequila.exe` ends now too, or goes on without it: with the classic version, or with the game that this
             // one began anew as.
             follow.ended = Some(ended);
@@ -2306,7 +2336,7 @@ impl Runner {
             }
             None => return,
         };
-        drop(active);
+        drop(guard);
         output
             .app
             .state::<crate::Launcher>()
@@ -2333,11 +2363,20 @@ impl Runner {
             }
             loop {
                 let ended = {
-                    let active = self.active.lock().unwrap();
+                    let mut guard = self.active.lock().unwrap();
+                    let active = &mut *guard;
                     let Some(game) = &active.native else {
                         return Ok(last.map(|last| follow.findings.report(last)));
                     };
-                    let ended = game.ended().context("Watching the native game")?;
+                    let stuck = active.native_leaves.stuck(game.pid, game.left(), Instant::now());
+                    let anew = stuck.is_some() && native::lives(&follow.folder);
+                    if let Some(exit) = stuck.filter(|_| !anew) {
+                        active.native = None;
+                        drop(guard);
+                        output.lines(follow.read());
+                        return Ok(Some(RunReport { stuck: true, ..follow.findings.report(exit) }));
+                    }
+                    let ended = if anew { stuck } else { game.ended().context("Watching the native game")? };
                     if ended.is_none() && active.stopped.is_some_and(|at| at.elapsed() > native::ENDS_WITHIN) {
                         output.note("The native game did not end by itself and was stopped.");
                         game.stop().context("Stopping the native game")?;
@@ -2392,6 +2431,7 @@ impl Runner {
         let mut disconnected = false;
         let mut exited_at = None;
         let mut refused = false;
+        let mut stuck = false;
         let play = output.status.kind == Kind::Play;
         let (pace, most) = if play { (PLAY_PACE, 4096) } else { (JOB_PACE, 256) };
         while exit.is_none() || !disconnected {
@@ -2452,17 +2492,25 @@ impl Runner {
                 if !follow.classic {
                     output.lines(follow.read());
                 }
+                // (`tequila.exe` would wait for the game for good.)
+                if follow.stuck.is_some()
+                    && let Some(child) = self.active.lock().unwrap().child.as_mut()
+                {
+                    let _ = child.kill();
+                }
             }
             if exit.is_none() {
                 output.hand_off_to_game();
-                exit = self
-                    .active
-                    .lock()
-                    .unwrap()
-                    .child
-                    .as_mut()
-                    .unwrap()
-                    .try_wait()?;
+                {
+                    let mut guard = self.active.lock().unwrap();
+                    let active = &mut *guard;
+                    let child = active.child.as_mut().unwrap();
+                    exit = child.try_wait()?;
+                    if exit.is_none() {
+                        exit = active.child_leaves.stuck(child_pid, native::left(child), Instant::now());
+                        stuck = exit.is_some();
+                    }
+                }
                 if exit.is_some() {
                     exited_at = Some(Instant::now());
                 } else {
@@ -2485,6 +2533,9 @@ impl Runner {
         if refused {
             let why = follow.and_then(|follow| follow.why).map(|why| format!(" Reason: {why}")).unwrap_or_default();
             anyhow::bail!("The classic version has no player profiles and would use the first player's saves, so it was stopped. To play it, choose the first player.{why}");
+        }
+        if stuck {
+            return Ok(RunReport { stuck, ..findings.report(exit) });
         }
         if let Some(follow) = follow
             && !follow.classic
@@ -2843,6 +2894,28 @@ mod tests {
         assert!(active.stopped.unwrap() > long_ago);
     }
 
+    /// As a game whose threads wait in the graphics driver: Windows refuses to end it once more, and says it still runs.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_ended_and_is_still_there_can_be_asked_to_stop_again_and_again() {
+        let runner = Runner::default();
+        let mut child = command("cmd.exe").arg("/k").stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+        let held = native::tests_held::Held::new(child.id());
+        child.kill().unwrap();
+        held.ended(&child);
+        assert!(child.try_wait().unwrap().is_none());
+        *runner.active.lock().unwrap() = Active { kind: Some(Kind::Play), child: Some(child), ..Active::default() };
+        for _ in 0..3 {
+            runner.stop().unwrap();
+        }
+        let mut active = runner.active.lock().unwrap();
+        assert!(active.cancelled);
+        let child = active.child.as_mut().unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+        drop(held);
+        child.wait().unwrap();
+    }
+
     #[test]
     fn the_preparation_is_looked_for_seldom_once_the_game_is_played() {
         let (short, long) = (Duration::from_secs(1), EMBED_QUIET);
@@ -2914,6 +2987,7 @@ mod tests {
                 chosen: false,
                 why: None,
                 ended: None,
+                stuck: None,
                 own_saves: false,
                 scene: false,
             };
