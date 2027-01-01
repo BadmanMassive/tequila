@@ -673,21 +673,9 @@ impl Deferred {
         if index == 0 { first } else { &self.strides[index - 1] }
     }
 
-    /// Tells the heap in use the stride of a slot, as [`Views::write_pair`] does its view: the others hear of it when
-    /// their turn comes, with the view. What is not the title's is never written while a list may read it: all hear of it.
-    fn stride(&self, v: &Views, slot: u32, stride: u32, shadow: &AtomicU32) {
-        let mut dirty = self.dirty.lock().unwrap_or_else(|e| e.into_inner());
-        shadow.store(stride, Relaxed);
-        if slot >= TITLE {
-            return (0..FRAMES as usize).for_each(|i| self.strides(&v.strides, i).put(slot, stride));
-        }
-        let active = self.active.load(Relaxed);
-        self.strides(&v.strides, active).put(slot, stride);
-        for (i, pending) in dirty.iter_mut().enumerate() {
-            if i != active {
-                pending[slot as usize / 64] |= 1 << (slot % 64);
-            }
-        }
+    /// The stride of a slot of the ring. Nobody reads it there before its list is through, so every copy hears of it at once.
+    fn ring_stride(&self, v: &Views, slot: u32, stride: u32) {
+        (0..FRAMES as usize).for_each(|i| self.strides(&v.strides, i).put(slot, stride));
     }
 
     fn rotate(&self, v: &Views) {
@@ -1302,8 +1290,8 @@ impl Views {
     /// Writes a view into both heaps. The plain one is the processor's to read, so the visible one gets a copy of what the driver
     /// made there: it need not make it twice. (The caller owns the slot, as for any write.)
     #[inline]
-    fn write(&self, slot: u32, make: impl Fn(D3D12_CPU_DESCRIPTOR_HANDLE)) {
-        self.write_pair(slot, |seen| {
+    fn write(&self, slot: u32, stride: u32, make: impl Fn(D3D12_CPU_DESCRIPTOR_HANDLE)) {
+        self.write_with(slot, Some(stride), |seen| {
             make(self.plain.at(slot));
             if self.options.opt2 {
                 // SAFETY: one slot of our own heaps, written just now in the plain one.
@@ -1314,13 +1302,33 @@ impl Views {
         });
     }
 
-    // Also used when only the visible heap gets a fractional mip view.
+    // Used when only the visible heap gets a fractional mip view: the slot's stride stays.
     #[inline]
     fn write_pair(&self, slot: u32, write: impl FnOnce(&Heap)) {
+        self.write_with(slot, None, write);
+    }
+
+    /// With [`Deferred`] a persistent slot's stride is written here and not in [`Self::says_all`]: a frame that ends between the
+    /// two would leave the copy it turns away from with the new view and the old stride, or the other way round.
+    #[inline]
+    fn write_with(&self, slot: u32, stride: Option<u32>, write: impl FnOnce(&Heap)) {
         if let Some(d) = &self.deferred && slot < TITLE {
             let mut dirty = d.dirty.lock().unwrap_or_else(|e| e.into_inner());
             let active = d.active.load(Relaxed);
+            let shadow = self.stride_of.as_ref().map(|s| &s[slot as usize]);
+            let new = stride.filter(|&stride| shadow.is_none_or(|s| s.load(Relaxed) != stride));
+            // (A list of this frame may be running: the slot says that it has no buffer before it loses it, and that it has one after.)
+            let put = |when: bool| {
+                if let Some(stride) = new && when {
+                    d.strides(&self.strides, active).put(slot, stride);
+                    if let Some(s) = shadow {
+                        s.store(stride, Relaxed);
+                    }
+                }
+            };
+            put(new == Some(0));
             write(&d.heap(&self.visible, active).seen);
+            put(new != Some(0));
             for (i, pending) in dirty.iter_mut().enumerate() {
                 if i != active {
                     pending[slot as usize / 64] |= 1 << (slot % 64);
@@ -1365,7 +1373,7 @@ impl Views {
         }
         let desc = as_desc::<D3D12_UNORDERED_ACCESS_VIEW_DESC, 10>(&w);
         // SAFETY: a view of nothing in our own heap.
-        self.write(slot, |at| unsafe { self.device.CreateUnorderedAccessView(None, None, Some(&desc), at) });
+        self.write(slot, 0, |at| unsafe { self.device.CreateUnorderedAccessView(None, None, Some(&desc), at) });
         if let Some(g) = &self.guards {
             g.replace(slot, None);
         }
@@ -1385,7 +1393,7 @@ impl Views {
         }
         let desc = as_desc::<D3D12_SHADER_RESOURCE_VIEW_DESC, 10>(&w);
         // SAFETY: a view of nothing in our own heap.
-        self.write(slot, |at| unsafe { self.device.CreateShaderResourceView(None, Some(&desc), at) });
+        self.write(slot, 0, |at| unsafe { self.device.CreateShaderResourceView(None, Some(&desc), at) });
         if let Some(g) = &self.guards {
             g.replace(slot, None);
         }
@@ -1412,13 +1420,13 @@ impl Views {
             if !self.options.metadata || u32::from(self.shift_of[at].load(Relaxed)) * 4 != shift {
                 self.shifts.put(slot, shift);
             }
-            if strides[at].load(Relaxed) != stride {
-                if let Some(d) = &self.deferred {
-                    d.stride(self, slot, stride, &strides[at]);
-                } else {
-                    self.strides.put(slot, stride);
-                    strides[at].store(stride, Relaxed);
+            // (With copies of the heap a persistent slot's went with its view: [`Self::write_with`].)
+            if (self.deferred.is_none() || slot >= TITLE) && strides[at].load(Relaxed) != stride {
+                match &self.deferred {
+                    Some(d) => d.ring_stride(self, slot, stride),
+                    None => self.strides.put(slot, stride),
                 }
+                strides[at].store(stride, Relaxed);
             }
         } else {
             self.shifts.put(slot, shift);
@@ -1678,7 +1686,7 @@ impl Views {
                 },
             };
             // SAFETY: a view inside a live window, in our own heap.
-            self.write(slot, |h| unsafe { self.device.CreateUnorderedAccessView(window, None, Some(&desc), h) });
+            self.write(slot, v.stride, |h| unsafe { self.device.CreateUnorderedAccessView(window, None, Some(&desc), h) });
         } else {
             let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
                 Format: format,
@@ -1694,7 +1702,7 @@ impl Views {
                 },
             };
             // SAFETY: as above.
-            self.write(slot, |h| unsafe { self.device.CreateShaderResourceView(window, Some(&desc), h) });
+            self.write(slot, v.stride, |h| unsafe { self.device.CreateShaderResourceView(window, Some(&desc), h) });
         }
         if let Some(g) = &self.guards {
             g.replace(slot, guard);
@@ -1748,7 +1756,7 @@ impl Views {
             self.why_of("constants where none can be", || format!("slot {slot}: {size} bytes at {address:#x}"));
         }
         // SAFETY: a view inside a live window (or of nothing), in our own heap.
-        self.write(slot, |at| unsafe { self.device.CreateConstantBufferView(Some(&desc), at) });
+        self.write(slot, 0, |at| unsafe { self.device.CreateConstantBufferView(Some(&desc), at) });
         if let Some(g) = &self.guards {
             g.replace(slot, None);
         }
@@ -1846,11 +1854,11 @@ impl Views {
         if unordered {
             let d = words.map(as_desc::<D3D12_UNORDERED_ACCESS_VIEW_DESC, 10>);
             // SAFETY: a view of a live texture (the slot keeps it), in our own heap.
-            self.write(slot, |at| unsafe { self.device.CreateUnorderedAccessView(resource, None, d.as_ref().map(std::ptr::from_ref), at) });
+            self.write(slot, 0, |at| unsafe { self.device.CreateUnorderedAccessView(resource, None, d.as_ref().map(std::ptr::from_ref), at) });
         } else {
             let d = words.map(as_desc::<D3D12_SHADER_RESOURCE_VIEW_DESC, 10>);
             // SAFETY: as above.
-            self.write(slot, |at| unsafe { self.device.CreateShaderResourceView(resource, d.as_ref().map(std::ptr::from_ref), at) });
+            self.write(slot, 0, |at| unsafe { self.device.CreateShaderResourceView(resource, d.as_ref().map(std::ptr::from_ref), at) });
         }
         if let Some(g) = &self.guards {
             g.replace(slot, None);
@@ -2492,7 +2500,7 @@ impl Views {
             Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { RaytracingAccelerationStructure: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV { Location: at } },
         };
         // SAFETY: a structure that is built, in memory that outlasts the view, and a slot of our own heaps.
-        self.write(slot, |h| unsafe { self.device.CreateShaderResourceView(None, Some(&desc), h) });
+        self.write(slot, 0, |h| unsafe { self.device.CreateShaderResourceView(None, Some(&desc), h) });
         if let Some(g) = &self.guards {
             g.replace(slot, None);
         }
@@ -4310,6 +4318,24 @@ mod tests {
             assert_eq!(reused.1.ptr, first.1.ptr);
             assert_eq!(read(&reused), [0; 4]);
             assert_eq!(read(&second), [22; 4]);
+            // A frame that ends while the slot is written: no copy, used or left, has the view of one and the stride of the other.
+            let d = v.deferred.as_ref().unwrap();
+            for round in 0..300 {
+                let start = std::sync::Barrier::new(2);
+                std::thread::scope(|s| {
+                    s.spawn(|| {
+                        start.wait();
+                        v.frame();
+                    });
+                    start.wait();
+                    if round % 2 == 0 { install(address) } else { v.null(slot, decode::BUFFER) }
+                });
+                for i in 0..FRAMES as usize {
+                    let (h, slots) = (d.heap(&v.visible, i), [slot, SYSTEM + STRIDES]);
+                    let [shown, strides] = slots.map(|slot| h.seen.card(slot));
+                    read(&([Some(h.seen.heap.clone()), Some(h.samplers.heap.clone())], shown, h.samplers.card(0), strides));
+                }
+            }
             assert_eq!(gpu.complaints(), Vec::<String>::new());
         }
         assert_eq!(gpu.complaints(), Vec::<String>::new());
@@ -5253,7 +5279,7 @@ mod tests {
             v.null(no_buffer, decode::BUFFER);
             v.constants(no_constants, 0, 0, &NOTHING, false);
             // SAFETY: a view of nothing in our own heap.
-            v.write(no_write, |at| unsafe {
+            v.write(no_write, 0, |at| unsafe {
                 let buffer = D3D12_BUFFER_UAV { NumElements: 1, Flags: D3D12_BUFFER_UAV_FLAG_RAW, ..Default::default() };
                 let desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
                     Format: DXGI_FORMAT_R32_TYPELESS,
