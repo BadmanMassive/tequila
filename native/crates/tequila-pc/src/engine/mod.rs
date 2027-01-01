@@ -67,6 +67,7 @@ mod job_wake;
 mod jobpool;
 mod joinwake;
 mod kind_lookup;
+mod light_halves;
 mod model_check;
 mod model_detail;
 mod lock_retry;
@@ -214,6 +215,9 @@ pub(crate) fn thread_block() -> usize {
 /// # Safety
 /// As [`install`], and nothing else is put in after it.
 pub unsafe fn finish(base: usize, info: &larp_pe::ImageInfo) {
+    // (Behind `order`, which says whether `split` has the lighting, and behind path tracing, which compares some of the job's calls and takes others.)
+    // SAFETY: by contract.
+    unsafe { light_halves::install(base) };
     // (It compares all of the walk's code, in which the hint of `hotspots` goes, and is called by `pt_plants`, which compares its head.)
     rt_gather::install(base);
     // Join wake and jobs have checked the original scheduler. The scan's hash
