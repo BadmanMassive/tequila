@@ -135,6 +135,7 @@ mod present;
 mod listing;
 mod looks;
 mod screen;
+mod shading_rate;
 pub(crate) mod sharpen;
 mod sheet;
 mod shelf;

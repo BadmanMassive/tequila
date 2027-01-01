@@ -47,6 +47,7 @@ use super::programs::{Program, Programs};
 use super::rays::Rays;
 use super::raw;
 use super::raw_shadows::{self, Does};
+use super::shading_rate;
 use super::pack;
 use super::rr;
 use super::records::{self, Says, Words};
@@ -1174,6 +1175,8 @@ pub(crate) struct Recorder {
     barrier_storage: Vec<Said>,
     /// Something was recorded that is worth running.
     worked: bool,
+    /// The shading rate our open list has.
+    shading_rate: u8,
     pub(crate) tracker: Tracker,
     tally: Tally,
     /// Graphics, compute.
@@ -1387,6 +1390,7 @@ impl Recorder {
             ctx,
             block: ctx + if compute_queue { engine::COMPUTE_BLOCK } else { engine::GRAPHICS_BLOCK },
             compute_queue,
+            shading_rate: 0,
             static_cbv: super::rootsig::static_cbv(),
             dedup: super::dlss_inputs::says("LARP_PC_RECORDER_STATE_DEDUP"),
             opt2: opt2(),
@@ -1640,6 +1644,8 @@ impl Recorder {
                 unsafe { open.list.SetDescriptorHeaps(&r.views.heaps()) };
                 work::begins(&open);
                 self.open = Some(open);
+                // (A new list shades 1x1. Not in `reset_list_state`: that also runs within a list, which keeps its rate.)
+                self.shading_rate = 0;
             }
             Err(why) => {
                 r.why(&why);
@@ -2327,6 +2333,10 @@ impl Recorder {
                 self.list().map(|cmd| self.prove(&cmd, Pipe::Graphics, made, prove::Call::Draw(work)))
             } else { None };
             let Some(cmd) = commands(&self.open, list) else { return };
+            if !self.compute_queue && shading_rate::enabled() {
+                let requested = super::objects::List::shading_rate_of(self.token);
+                shading_rate::apply(cmd, requested, &mut self.shading_rate);
+            }
             let began = slow::begins();
             match work {
                 Work::Vertices { count, instances, first } => cmd.DrawInstanced(count, instances, first, 0),
