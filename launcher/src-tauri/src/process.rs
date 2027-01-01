@@ -2967,6 +2967,11 @@ fn removal_message(reason: u32, exit: Option<i32>) -> String {
 }
 
 fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, unlocker: bool) -> String {
+    diagnose_exit_code_on(crate::pcinfo::wine().is_some(), kind, code, crash_tail, unlocker)
+}
+
+/// `wine`: under Wine or Proton there is no pagefile to set; memory is the PC's and its swap (issue 660).
+fn diagnose_exit_code_on(wine: bool, kind: Kind, code: Option<i32>, crash_tail: &str, unlocker: bool) -> String {
     let Some(raw) = code else {
         return format!("{} ended unexpectedly", kind.label());
     };
@@ -2979,9 +2984,15 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, unlocker:
         || lower.contains("paging file is too small")
         || lower.contains("llvm error: out of memory")
     {
+        if wine {
+            return "The PC ran out of memory (RAM and swap). Close other programs, or add a larger swap file in Linux, and start again.".into();
+        }
         return "Windows ran out of virtual memory / pagefile (os error 1455): Your Windows commit limit was exhausted. Set Windows pagefile to System Managed in PC Setup (with 20+ GB free on your Windows drive), close heavy background apps, and restart Windows.".into();
     }
     match hex {
+        0xC000_0005 if kind == Kind::Shaders && wine => {
+            "Shader preparation crashed (0xC0000005). Click Prepare Shaders again: finished shaders are kept, so it continues where it stopped. If it keeps crashing, try another Proton version, update your GPU driver, and close other heavy apps.".into()
+        }
         0xC000_0005 if kind == Kind::Shaders => {
             "Shader preparation crashed (0xC0000005). Click Prepare Shaders again: finished shaders are kept, so it continues where it stopped. If it keeps crashing, update your GPU driver, set your Windows pagefile to System Managed, and close other heavy apps.".into()
         }
@@ -2995,11 +3006,14 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, unlocker:
             } else if lower.contains("nvwgf2umx.dll") || lower.contains("sl.interposer") || lower.contains("mfgunlocker") {
                 let off = if unlocker { "Built-in MFG-Unlocker or Frame Generation" } else { "Frame Generation" };
                 format!("Crash (0xC0000005 in NVIDIA / Frame Gen driver): Try turning off {off}, and update your NVIDIA driver.")
+            } else if lower.contains("larp-image-") && wine {
+                "Crash (0xC0000005 inside game code): Check that there is enough free RAM and swap, and verify your game .rpf files are not corrupted.".into()
             } else if lower.contains("larp-image-") {
                 "Crash (0xC0000005 inside game code): Check that your Windows pagefile is System Managed (at least 2x RAM) and verify your game .rpf files are not corrupted.".into()
             } else {
                 let first = if unlocker { "Try disabling Built-in MFG-Unlocker in Settings -> Upscaling, ensure" } else { "Ensure" };
-                format!("Crash (0xC0000005 access violation): {first} Windows pagefile is System Managed, and check crashes.log in Open Logs Folder.")
+                let memory = if wine { "there is enough free RAM and swap" } else { "Windows pagefile is System Managed" };
+                format!("Crash (0xC0000005 access violation): {first} {memory}, and check crashes.log in Open Logs Folder.")
             }
         }
         0xC000_0409 => {
@@ -3011,7 +3025,8 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, unlocker:
             } else if lower.contains("+0x2237178") || lower.contains("+0x2237320") {
                 "Game Assertion (0x80000003): Missing or corrupted appdata0.rpf. Ensure game_scarlett_master.exe is in the same folder as your .rpf files.".into()
             } else if lower.contains("+0x2219650") {
-                "Game Assertion (0x80000003): the game could not get a block of memory it needed. Lower texture quality or resolution, close other programs, and keep the Windows pagefile System Managed.".into()
+                let keep = if wine { "make sure there is enough swap" } else { "keep the Windows pagefile System Managed" };
+                format!("Game Assertion (0x80000003): the game could not get a block of memory it needed. Lower texture quality or resolution, close other programs, and {keep}.")
             } else if lower.contains("+0x1ce6e13") || lower.contains("+0x29defb1") {
                 "Game Assertion (0x80000003): Corrupted or truncated .rpf archive in your game folder. Re-copy your game files.".into()
             } else if lower.contains("+0x56abfa5") {
@@ -3022,7 +3037,7 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, unlocker:
                 "Game Assertion / Breakpoint (0x80000003): Check data\\7952987A\\crashes.log for the +0x offset, or verify your game files.".into()
             }
         }
-        0xE06D_7363 => diagnose_cpp_exception(kind, crash_tail, unlocker),
+        0xE06D_7363 => diagnose_cpp_exception(wine, kind, crash_tail, unlocker),
         78 => {
             "Unsupported GPU (exit 78): Your GPU does not support DirectX 12 Hardware Ray Tracing (DXR), which this title requires (RTX 20-series / RX 6000-series or newer).".into()
         }
@@ -3039,7 +3054,7 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str, unlocker:
 /// An unhandled C++ exception (0xE06D7363): thrown by the game or by a graphics
 /// component (driver, Streamline, frame generation). VK's crash line names
 /// what was thrown; it is shown, with a hint for the causes it points to.
-fn diagnose_cpp_exception(kind: Kind, crash_tail: &str, unlocker: bool) -> String {
+fn diagnose_cpp_exception(wine: bool, kind: Kind, crash_tail: &str, unlocker: bool) -> String {
     let lower = crash_tail.to_ascii_lowercase();
     let thrown = crash_tail
         .lines()
@@ -3067,7 +3082,11 @@ fn diagnose_cpp_exception(kind: Kind, crash_tail: &str, unlocker: bool) -> Strin
     } else if lower.contains("d3d12 xdxr error") || lower.contains("887e0003") {
         "D3D12 / Agility SDK initialization failed: open Runtimes -> verify Direct3D 12 Agility SDK, set tequila.exe to High Performance NVIDIA GPU in Windows Graphics Settings, and close overlays (RivaTuner/MSI Afterburner)."
     } else if lower.contains("8007000e") || lower.contains("bad_alloc") || lower.contains("out of memory") {
-        "Windows ran out of memory: set your pagefile to System Managed and close other heavy apps."
+        if wine {
+            "The PC ran out of memory: add swap in Linux and close other heavy apps."
+        } else {
+            "Windows ran out of memory: set your pagefile to System Managed and close other heavy apps."
+        }
     } else if lower.contains("sl.") || lower.contains("mfgunlocker") || lower.contains("nvngx") {
         if unlocker {
             "It came from DLSS / Frame Generation: turn off Built-in MFG-Unlocker or Frame Generation and update your NVIDIA driver."
@@ -3487,6 +3506,23 @@ mod tests {
         assert!(loads_mfg_unlocker(&child));
         child.env_remove("LARP_MFG_UNLOCKER");
         assert!(!loads_mfg_unlocker(&child));
+    }
+
+    #[test]
+    fn nobody_under_wine_is_sent_to_the_windows_pagefile() {
+        let tails = ["", "os error 1455", "The paging file is too small", "LLVM ERROR: out of memory", "larp-image-7952987A", "+0x2219650", "bad_alloc", "8007000e"];
+        let codes = [Some(0xC000_0005_u32 as i32), Some(0x8000_0003_u32 as i32), Some(0xE06D_7363_u32 as i32), Some(0xC000_0409_u32 as i32), Some(1), Some(78), None];
+        let mut told = 0;
+        for (tail, code) in tails.iter().flat_map(|&tail| codes.map(|code| (tail, code))) {
+            for (kind, unlocker) in [(Kind::Play, false), (Kind::Play, true), (Kind::Shaders, false)] {
+                let say = |wine| diagnose_exit_code_on(wine, kind, code, tail, unlocker);
+                let (wine, windows) = (say(true), say(false));
+                assert!(!wine.to_lowercase().contains("pagefile") && !wine.contains("1455"), "{wine}");
+                assert_eq!(wine != windows, windows.contains("pagefile"), "{windows}\n{wine}");
+                told += usize::from(windows.contains("pagefile"));
+            }
+        }
+        assert!(told > 20, "{told}");
     }
 
     #[test]
