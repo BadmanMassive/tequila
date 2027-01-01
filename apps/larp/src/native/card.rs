@@ -193,7 +193,7 @@ fn is_off(value: Option<&str>) -> bool {
 }
 
 /// (Wine calls itself an older Windows.)
-fn on_wine() -> bool {
+pub(super) fn on_wine() -> bool {
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
     // SAFETY: plain lookups in ntdll, always loaded.
     unsafe {

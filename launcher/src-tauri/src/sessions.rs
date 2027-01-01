@@ -235,6 +235,7 @@ impl Session {
                 || line.contains("Unsupported GPU")
                 || line.contains("ended")
                 || line.contains("ran out of virtual memory")
+                || line.contains("ran out of memory")
                 || line.starts_with("Missing ")
         })
         .filter(|line| !NOTES.iter().any(|note| line.starts_with(note)))

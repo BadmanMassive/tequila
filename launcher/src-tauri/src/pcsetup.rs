@@ -394,6 +394,9 @@ fn managed_pagefile_drives(paging_files: &str, existing: Option<&str>, sys_drive
 
 fn check_pagefile(facts: &Facts) -> Check {
     let title = "Windows pagefile";
+    if crate::pcinfo::wine().is_some() {
+        return Check::new("pagefile", title, Status::Info, "Not used under Wine or Proton: the game's memory is the PC's RAM and Linux swap.");
+    }
     let raw = reg_value(MEMORY_KEY, "PagingFiles");
     let state = raw.as_deref().map(parse_pagefile);
     let ram_mb = (facts.ram_gb.max(0.0) * 1024.0) as u64;
