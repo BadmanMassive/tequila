@@ -895,6 +895,7 @@
 {"name": "LARP_PC_GI_34FB_TRIM", "in": "native"},
 {"name": "LARP_PC_GUARD_OPT", "in": "native"},
 {"name": "LARP_PC_GUIDE_OPT", "in": "native", "about": "LARP_PC_GUIDE_OPT=0: distances end at a roughness of 0.48 and a bright spark on smooth surfaces forgets the frames before it under Max Ray Tracing too", "value": "0"},
+{"name": "LARP_PC_HAIR_RAYS", "in": "native", "about": "An experiment, off by default: LARP_PC_HAIR_RAYS=1 makes ray-traced shadows and mirror images of long hair from thinner strands. Needs finer hair (LARP_PC_RENDER_HAIR). Takes more video memory.", "value": "1"},
 {"name": "LARP_PC_HAIR_SEARCH", "in": "native", "about": "LARP_PC_ROAD_NORMALS=0 returns just the concrete road pixel and quad programs to the pack. LARP_PC_HAIR_SEARCH=0 or off restores the pack's linear hair index search.", "value": "0"},
 {"name": "LARP_PC_HAND_OVER", "in": "native", "about": "# Safety As for place."},
 {"name": "LARP_PC_HEAPS_QUICK", "in": "classic", "about": "LARP_PC_HEAPS_QUICK (on by default, 0 or off turns it off): heaps of the PC's memory that take less time to make, for other threads' textures and heaps wait meanwhile."},

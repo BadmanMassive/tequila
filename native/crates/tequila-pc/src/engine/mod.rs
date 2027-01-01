@@ -61,6 +61,7 @@ pub mod gdeflate_mod_guard;
 pub(crate) mod gradient;
 pub(crate) mod guards;
 mod hair;
+mod hair_rays;
 mod hand_over;
 mod hotspots;
 mod tick_world;
@@ -355,6 +356,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // SAFETY: by contract.
     unsafe { ultra::full_reflections(base) };
     hair::install(base, image::BYTES);
+    // (Before the renderer's `rays::room`, see there.)
+    hair_rays::install(base, image::BYTES);
     // SAFETY: by contract.
     let trees = unsafe { tree_quality::install(crate::title::BUILD, base) }?;
     if tree_quality::gap_closed() {
