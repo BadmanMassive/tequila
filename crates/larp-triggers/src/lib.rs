@@ -1,4 +1,4 @@
-//! The Enhanced style of a DualSense's trigger effects, for both versions: `LARP_DS_TRIGGER_STYLE=enhanced`, off by default (the PS5's own).
+//! The Enhanced style of a DualSense's trigger effects, for both versions: `LARP_DS_TRIGGER_STYLE`, on unless it is `ps5` (the PS5's own).
 //!
 //! - R2 has a pull of its own for each kind of gun, and while a gun keeps firing, a buzz at that kind's pace;
 //! - L2 is a pedal that gets firmer along its way in a car, an even lever on a motorcycle, and pulses while the wheels lock under the brakes;
@@ -156,14 +156,14 @@ fn styled([mut left, mut right]: [Effect; 2], now: &Now) -> [Effect; 2] {
     [left, right]
 }
 
-/// Whether the player asks for the Enhanced style.
+/// Whether the player leaves the Enhanced style on.
 pub fn enhanced() -> bool {
     static ASKED: LazyLock<bool> = LazyLock::new(|| asks(std::env::var("LARP_DS_TRIGGER_STYLE").ok().as_deref()));
     *ASKED
 }
 
 fn asks(word: Option<&str>) -> bool {
-    word.is_some_and(|word| word.trim().eq_ignore_ascii_case("enhanced"))
+    !word.is_some_and(|word| ["ps5", "off", "0"].iter().any(|own| word.trim().eq_ignore_ascii_case(own)))
 }
 
 fn now_ms() -> u64 {
@@ -270,9 +270,21 @@ pub fn asked() -> bool {
     enhanced() || road::strength() > 0.0
 }
 
-/// Whether the wheels are to be read: something is asked for, and the player drives a car or a motorcycle.
+/// A DualSense that can feel any of this is there: without one nothing is read of the title.
+static PAD: AtomicBool = AtomicBool::new(false);
+
+/// Whether a DualSense is there now, told by whoever reads the pads.
+pub fn felt(there: bool) {
+    PAD.store(there, Relaxed);
+}
+
+/// Whether the wheels are to be read: something is asked for and can be felt, and the player drives a car or a motorcycle.
 pub fn wants_wheels() -> bool {
-    asked() && matches!(drive().class, Some(CAR | MOTORCYCLE))
+    asked() && looks(PAD.load(Relaxed), drive().class)
+}
+
+fn looks(pad: bool, class: Option<u8>) -> bool {
+    pad && matches!(class, Some(CAR | MOTORCYCLE))
 }
 
 /// How hard the wheels slip under the brakes, 0 to 1, with the brake pulled so far.
@@ -342,6 +354,9 @@ unsafe extern "system" fn weapon(out: *mut u32, held: usize) -> u32 {
     let base = BASE.load(Relaxed);
     // SAFETY: the function the title calls here, with what it calls it with.
     let done = unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(*mut u32, usize) -> u32>(base + WEAPON)(out, held) };
+    if !PAD.load(Relaxed) {
+        return done;
+    }
     let hash = read::<usize>(held.wrapping_add(0x28)).and_then(|info| read::<u32>(info.wrapping_add(0x20))).unwrap_or(0);
     if HASH.swap(hash, Relaxed) != hash {
         // SAFETY: a lookup of the title's that only reads, on the title's thread; its start was checked.
@@ -358,7 +373,7 @@ unsafe extern "system" fn weapon(out: *mut u32, held: usize) -> u32 {
 /// On the title's thread; `vehicle` is the title's object.
 pub unsafe fn vehicle(vehicle: usize) {
     let base = BASE.load(Relaxed);
-    if base == 0 {
+    if base == 0 || !PAD.load(Relaxed) {
         return;
     }
     let class = (vehicle != 0).then(|| read::<u8>(vehicle + 250)).flatten();
@@ -370,7 +385,9 @@ pub unsafe fn vehicle(vehicle: usize) {
     drives(class, gear);
 }
 
+pub mod range;
 pub mod road;
+pub mod twin;
 
 #[cfg(test)]
 mod tests;

@@ -404,6 +404,8 @@ impl Reader {
                 sony = pad;
             }
         });
+        self.auto.streams = crate::haptics::streams();
+        playstation::beside_remapper(self.auto.twins.any());
         let mut pads = self.pads;
         if focused {
             self.auto.motor_targets(mode, &pads, &self.reports, &mut self.motors);

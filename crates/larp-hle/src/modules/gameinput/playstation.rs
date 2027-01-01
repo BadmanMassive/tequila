@@ -426,6 +426,21 @@ fn per_trigger(built: Triggers, levels: Triggers) -> Triggers {
     }
 }
 
+/// Whether a remapper (DS4Windows, Steam Input) works on the same pad: it writes reports of its own, with its trigger effects and its motors,
+/// and those would end ours.
+static BESIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn beside_remapper(there: bool) {
+    if BESIDE.swap(there, std::sync::atomic::Ordering::Relaxed) != there && there {
+        tracing::info!("PlayStation pad: a remapper (DS4Windows, Steam Input) works on it too; triggers and haptics are sent again and again");
+    }
+}
+
+/// Whether a DualSense that plays haptics is told all again, `since` the last report.
+fn told_again(beside: bool, streams: bool, since: std::time::Duration) -> bool {
+    beside && streams && since >= std::time::Duration::from_millis(250)
+}
+
 /// The title's effects in the style the player asks for (`LARP_DS_TRIGGER_STYLE`).
 fn in_style(title: Triggers) -> Triggers {
     let [left, right] = larp_triggers::effects([title.left, title.right]);
@@ -2281,6 +2296,7 @@ mod host {
         // Clear any leftover adaptive-trigger resistance from a previous
         // session before the title sets new effects (#1285).
         release_adaptive_triggers(handle, wrote, kind, bluetooth, reports.output);
+        let mut told_at = Instant::now();
         let why = 'pad: loop {
             if RELEASING.load(Ordering::Acquire) {
                 break 'pad "exiting";
@@ -2323,6 +2339,7 @@ mod host {
                 super::super::haptics::set_motors((0, 0));
             }
             let need_mode = sent_haptics_mode != Some(haptics_mode);
+            let repeat = super::told_again(super::BESIDE.load(Ordering::Relaxed), haptics_mode, told_at.elapsed());
             let sending = output.check();
             let mut failed = sending == Sending::Failed;
             // While one is on its way the newest is kept for the report after
@@ -2331,13 +2348,15 @@ mod host {
                 || wanted_triggers != sent_triggers
                 || need_lightbar
                 || need_path
-                || need_mode)
+                || need_mode
+                || repeat)
                 && sending != Sending::Busy
                 && reports.output > 0
                 && !wrote.is_null()
             {
                 let outgoing_triggers = resolve_trigger_transition(sent_triggers, wanted_triggers);
                 sent = wanted;
+                told_at = Instant::now();
                 sent_triggers = wanted_triggers;
                 sent_lightbar = lightbar;
                 light_again = false;
@@ -2571,6 +2590,13 @@ mod host {
             )
         };
         if handle == INVALID_HANDLE_VALUE {
+            // SAFETY: plain query.
+            if unsafe { GetLastError() } == windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| {
+                    tracing::warn!("a PlayStation pad is there, but another program keeps it for itself (HidHide, or DS4Windows' exclusive mode): no adaptive triggers, and no haptics over Bluetooth");
+                });
+            }
             return None;
         }
         let mut attributes = HIDD_ATTRIBUTES {
@@ -3366,6 +3392,14 @@ mod tests {
         assert_eq!(triggers().right, weapon);
     }
 
+    #[test]
+    fn beside_a_remapper_a_dualsense_is_told_again_while_it_plays_haptics() {
+        let (soon, late) = (std::time::Duration::from_millis(100), std::time::Duration::from_millis(300));
+        assert!(told_again(true, true, late) && !told_again(true, true, soon));
+        // Alone nothing is repeated; without haptics a report would stop the remapper's motors.
+        assert!(!told_again(false, true, late) && !told_again(true, false, late));
+    }
+
     #[cfg(windows)]
     #[test]
     fn the_enhanced_style_reaches_the_pad() {
@@ -3486,6 +3520,69 @@ mod tests {
         // Late `set_levels` during shutdown must not repopulate trigger state.
         set_levels(super::super::Feedback::current(), 1.0, 1.0);
         assert_eq!(triggers(), Triggers::default());
+    }
+
+    /// Another program on the same DualSense lets the triggers go, as DS4Windows does with each report of its own: the pad itself says
+    /// which effects it has.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs a DualSense on USB: cargo test -p larp-hle a_real_dualsense_keeps -- --ignored --nocapture"]
+    fn a_real_dualsense_keeps_its_triggers_beside_a_remapper() {
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::{
+            Devices::HumanInterfaceDevice::HidD_FlushQueue,
+            Storage::FileSystem::ReadFile,
+            System::{IO::{GetOverlappedResult, OVERLAPPED}, Threading::CreateEventW},
+        };
+        super::super::haptics::start_for_test();
+        let began = Instant::now();
+        while pads().is_empty() || !super::super::haptics::streaming(false) {
+            assert!(began.elapsed() < Duration::from_secs(8), "no DualSense on USB");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let path = hid_paths().into_iter().find(|path| in_path(&String::from_utf16_lossy(path)) == Some(Sony::DualSense)).unwrap();
+        let (other, reports, _, _) = host::open(&path).unwrap();
+        // SAFETY: an unnamed event of ours.
+        let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+        // The pad's own word for the effects on R2 and L2 (0: none).
+        let effects = || {
+            let (mut report, mut got) = ([0u8; 64], 0);
+            // SAFETY: an open pad and room for its report; the read has ended before they go.
+            unsafe {
+                let mut overlapped: OVERLAPPED = std::mem::zeroed();
+                overlapped.hEvent = event;
+                HidD_FlushQueue(other);
+                ReadFile(other, report.as_mut_ptr(), 64, std::ptr::null_mut(), &mut overlapped);
+                assert!(GetOverlappedResult(other, &overlapped, &mut got, 1) != 0 && got == 64 && report[0] == 1);
+            }
+            report[48]
+        };
+        let lets_go = || {
+            let off = Triggers { left: effect_off(), right: effect_off() };
+            assert!(host::write(other, event, &output_report(Sony::DualSense, false, reports.output, Some((0, 0)), off, None)));
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        set_levels(super::super::Feedback::current(), 1.0, 1.0);
+        std::thread::sleep(Duration::from_millis(300));
+        let ours = effects();
+        eprintln!("ours {ours:#04x}");
+        assert_ne!(ours, 0);
+        beside_remapper(false);
+        lets_go();
+        std::thread::sleep(Duration::from_millis(500));
+        eprintln!("let go, no repeat: {:#04x}", effects());
+        assert_eq!(effects(), 0, "the other program's word is the last one");
+        beside_remapper(true);
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(effects(), ours);
+        for _ in 0..5 {
+            lets_go();
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(effects(), ours, "sent again");
+        }
+        eprintln!("kept beside the other program: {:#04x}", effects());
+        assert!(host::stop_rumble());
+        super::super::haptics::stop();
     }
 
     /// With a pad connected: rumbles each PlayStation pad for a second, then

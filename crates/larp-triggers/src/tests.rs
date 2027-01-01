@@ -179,11 +179,14 @@ fn the_pulses_alternate_and_end_with_the_news() {
 }
 
 #[test]
-fn the_ps5s_style_is_for_everyone_who_does_not_ask() {
-    assert!(asks(Some("enhanced")) && asks(Some(" Enhanced ")));
-    for word in [None, Some(""), Some("ps5"), Some("0"), Some("1")] {
-        assert!(!asks(word), "{word:?}");
+fn the_enhanced_style_is_for_everyone_who_does_not_ask_for_the_ps5s() {
+    for word in [None, Some(""), Some("enhanced"), Some(" Enhanced "), Some("1")] {
+        assert!(asks(word), "{word:?}");
     }
+    for word in ["ps5", " PS5 ", "0", "off"] {
+        assert!(!asks(Some(word)), "{word}");
+    }
+    // Before the title has told of a weapon or a vehicle its own stay.
     let title = [resists(TITLES_BRAKE), titles_pull()];
     assert_eq!(effects(title), title);
 }
@@ -205,4 +208,10 @@ fn the_places_are_as_expected_in_the_games_program() {
     assert_eq!(WEAPON_CALL + 5 + 0x3a9, WEAPON);
     assert!(program[at(GROUP_OF)..].starts_with(&GROUP_OF_IS));
     assert!(program[at(HANDLING)..].starts_with(&HANDLING_IS));
+}
+
+#[test]
+fn without_a_dualsense_the_wheels_are_not_read() {
+    assert!(looks(true, Some(CAR)) && looks(true, Some(MOTORCYCLE)));
+    assert!(!looks(false, Some(CAR)) && !looks(true, None));
 }

@@ -220,10 +220,15 @@ unsafe fn for_trigger_style(base: usize) {
     static AT: AtomicU64 = AtomicU64::new(0);
     let now = now_ms();
     // SAFETY: the caller's promise.
-    if !larp_triggers::wants_wheels() || now < AT.load(Ordering::Relaxed) + APART_MS || unsafe { crate::mouselook::paused(base) } {
+    if now < AT.load(Ordering::Relaxed) + APART_MS {
         return;
     }
     AT.store(now, Ordering::Relaxed);
+    larp_triggers::felt(super::playstation::dualsense_transport().is_some() || super::haptics::streams());
+    // SAFETY: the caller's promise.
+    if !larp_triggers::wants_wheels() || unsafe { crate::mouselook::paused(base) } {
+        return;
+    }
     let (throttle, brake) = (load(&THROTTLE), load(&BRAKE));
     // SAFETY: the caller's promise.
     let slip = unsafe { WHEELS.lock().unwrap_or_else(PoisonError::into_inner).read(base, throttle, brake, now) };

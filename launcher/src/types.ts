@@ -108,6 +108,8 @@ export interface LaunchOptions {
   dsTriggerStrength: string
   dsTriggerStyle: string
   dsRoadFeel: string
+  triggerFullLeft: string
+  triggerFullRight: string
   dsLightbar: string
   xboxLed: string
   xboxTriggers: boolean

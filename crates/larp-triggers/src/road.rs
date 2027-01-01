@@ -1,4 +1,4 @@
-//! The road in the grips of a DualSense, for both versions: `LARP_DS_ROAD_FEEL=1` or `strong`, off by default. The title has nothing for the
+//! The road in the grips of a DualSense, for both versions: `LARP_DS_ROAD_FEEL=off`, `normal` (the default) or `strong`. The title has nothing for the
 //! kind of ground a car drives on; this adds it to what it plays. Each hand has the wheel on its side: with two wheels beside the road only
 //! that hand feels the gravel. It is felt more the faster the wheels roll.
 //!
@@ -188,9 +188,9 @@ pub fn strength() -> f32 {
 
 fn asks(word: Option<&str>) -> f32 {
     match word.map(|word| word.trim().to_ascii_lowercase()).as_deref() {
-        Some("1" | "on" | "normal") => 1.0,
+        Some("0" | "off" | "no") => 0.0,
         Some("2" | "strong") => STRONG,
-        _ => 0.0,
+        _ => 1.0,
     }
 }
 
@@ -241,7 +241,8 @@ fn now() -> Option<Rolls> {
 
 /// The wheel on each side, left first: the title's number of the ground under it and its speed over it (m/s); none in the air.
 pub fn rolls(wheels: [Option<(u32, f32)>; 2]) {
-    if strength() == 0.0 {
+    // (The mod this is from has the road in the grips too.)
+    if strength() == 0.0 || super::left_to_mod() {
         return;
     }
     let base = super::BASE.load(Relaxed);
@@ -361,9 +362,9 @@ mod tests {
     }
 
     #[test]
-    fn it_is_off_for_everyone_who_does_not_ask() {
-        assert_eq!(["", "0", "off", "no"].map(|word| asks(Some(word))), [0.0; 4]);
-        assert_eq!(asks(None), 0.0);
+    fn it_is_on_for_everyone_who_does_not_ask_otherwise() {
+        assert_eq!(["0", "off", " Off ", "no"].map(|word| asks(Some(word))), [0.0; 4]);
+        assert_eq!((asks(None), asks(Some(""))), (1.0, 1.0));
         assert_eq!((asks(Some("1")), asks(Some(" normal ")), asks(Some("Strong"))), (1.0, 1.0, STRONG));
     }
 }

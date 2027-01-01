@@ -709,6 +709,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_TRIGGER_STRENGTH",
     "LARP_DS_TRIGGER_STYLE",
     "LARP_DS_ROAD_FEEL",
+    "LARP_TRIGGER_FULL_AT",
     "LARP_DS_LIGHTBAR",
     "LARP_XBOX_LED",
     "LARP_IMPULSE_TRIGGERS",
@@ -1608,11 +1609,16 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if matches!(launch.ds_trigger_strength.as_str(), "strong" | "medium" | "weak" | "off") {
         child.env("LARP_DS_TRIGGER_STRENGTH", &launch.ds_trigger_strength);
     }
-    if matches!(launch.ds_road_feel.as_str(), "normal" | "strong") {
+    // (Both are on in the engine unless it is told otherwise.)
+    if matches!(launch.ds_road_feel.as_str(), "off" | "strong") {
         child.env("LARP_DS_ROAD_FEEL", &launch.ds_road_feel);
     }
-    if launch.ds_trigger_style == "enhanced" {
-        child.env("LARP_DS_TRIGGER_STYLE", "enhanced");
+    if launch.ds_trigger_style == "ps5" {
+        child.env("LARP_DS_TRIGGER_STYLE", "ps5");
+    }
+    let full_at = [&launch.trigger_full_left, &launch.trigger_full_right].map(|at| at.parse::<u8>().map_or(100, |at| at.clamp(20, 100)));
+    if full_at != [100; 2] {
+        child.env("LARP_TRIGGER_FULL_AT", format!("{},{}", full_at[0], full_at[1]));
     }
     if launch.ds_lightbar != "dynamic" && !launch.ds_lightbar.is_empty() {
         child.env("LARP_DS_LIGHTBAR", &launch.ds_lightbar);
@@ -4906,7 +4912,8 @@ mod tests {
         launch.ds_triggers = false;
         launch.ds_haptics = false;
         launch.ds_trigger_strength = "weak".into();
-        launch.ds_trigger_style = "enhanced".into();
+        launch.ds_trigger_style = "ps5".into();
+        launch.trigger_full_right = "70".into();
         launch.ds_road_feel = "strong".into();
         launch.ds_lightbar = "off".into();
         launch.xbox_led = "dynamic".into();
@@ -4963,8 +4970,7 @@ mod tests {
     }
 
     #[test]
-    fn the_trigger_style_and_the_road_feel_reach_the_engine_only_when_chosen() {
-        use std::ffi::OsStr;
+    fn the_trigger_style_and_the_road_feel_are_on_unless_switched_off() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         fs::write(root.join(GAME_EXE), b"exe").unwrap();
@@ -4973,20 +4979,25 @@ mod tests {
         config.paths.larp_exe = root.join("tequila.exe");
         config.paths.cache_dir = root.join("cache");
         config.paths.data_dir = root.join("data");
-        assert_eq!(config.launch.ds_trigger_style, "ps5");
-        for (style, expected) in [("ps5", None), ("", None), ("other", None), ("enhanced", Some(OsStr::new("enhanced")))] {
+        let sets = |config: &Config, name: &str| {
+            let child = prepare_command(config, root, Kind::Play).unwrap();
+            child.get_envs().find(|(key, _)| *key == name).and_then(|(_, value)| value).map(|value| value.to_string_lossy().into_owned())
+        };
+        assert!(config.launch.ds_triggers && config.launch.ds_haptics);
+        assert_eq!((config.launch.ds_trigger_style.as_str(), config.launch.ds_road_feel.as_str()), ("enhanced", "normal"));
+        for (style, expected) in [("enhanced", None), ("", None), ("ps5", Some("ps5"))] {
             config.launch.ds_trigger_style = style.into();
-            let child = prepare_command(&config, root, Kind::Play).unwrap();
-            let set = child.get_envs().find(|(key, _)| *key == "LARP_DS_TRIGGER_STYLE").and_then(|(_, value)| value);
-            assert_eq!(set, expected, "{style}");
+            assert_eq!(sets(&config, "LARP_DS_TRIGGER_STYLE").as_deref(), expected, "{style}");
         }
-        assert_eq!(config.launch.ds_road_feel, "off");
-        for (feel, expected) in [("off", None), ("", None), ("normal", Some(OsStr::new("normal"))), ("strong", Some(OsStr::new("strong")))] {
+        for (feel, expected) in [("normal", None), ("", None), ("off", Some("off")), ("strong", Some("strong"))] {
             config.launch.ds_road_feel = feel.into();
-            let child = prepare_command(&config, root, Kind::Play).unwrap();
-            let set = child.get_envs().find(|(key, _)| *key == "LARP_DS_ROAD_FEEL").and_then(|(_, value)| value);
-            assert_eq!(set, expected, "{feel}");
+            assert_eq!(sets(&config, "LARP_DS_ROAD_FEEL").as_deref(), expected, "{feel}");
         }
+        assert_eq!(sets(&config, "LARP_TRIGGER_FULL_AT"), None, "as the pad says");
+        config.launch.trigger_full_right = "70".into();
+        assert_eq!(sets(&config, "LARP_TRIGGER_FULL_AT").as_deref(), Some("100,70"));
+        config.launch.trigger_full_right = "x".into();
+        assert_eq!(sets(&config, "LARP_TRIGGER_FULL_AT"), None);
     }
 
     #[test]

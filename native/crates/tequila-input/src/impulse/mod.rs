@@ -176,10 +176,15 @@ pub unsafe fn for_trigger_style(base: usize) {
     static AT: AtomicU64 = AtomicU64::new(0);
     let now = now_ms();
     // SAFETY: the caller's promise.
-    if !larp_triggers::wants_wheels() || now < AT.load(Ordering::Relaxed) + APART_MS || unsafe { crate::mouselook::paused(base) } {
+    if now < AT.load(Ordering::Relaxed) + APART_MS {
         return;
     }
     AT.store(now, Ordering::Relaxed);
+    larp_triggers::felt(crate::playstation::dualsense_connected() || crate::haptics::streams());
+    // SAFETY: the caller's promise.
+    if !larp_triggers::wants_wheels() || unsafe { crate::mouselook::paused(base) } {
+        return;
+    }
     let pad = frame::pads_now();
     let (throttle, brake) = (pad.right_trigger, pad.left_trigger);
     // SAFETY: the caller's promise.

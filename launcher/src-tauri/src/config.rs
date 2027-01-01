@@ -223,6 +223,9 @@ pub struct LaunchOptions {
     pub ds_trigger_style: String,
     /// `off`, `normal` or `strong` (`LARP_DS_ROAD_FEEL`).
     pub ds_road_feel: String,
+    /// At how many percent of its way a trigger of any pad counts as pulled whole (`LARP_TRIGGER_FULL_AT=left,right`).
+    pub trigger_full_left: String,
+    pub trigger_full_right: String,
     pub ds_lightbar: String,
     pub xbox_led: String,
     /// Off stops the Xbox trigger motors alone (`LARP_IMPULSE_TRIGGERS=0`); grip rumble stays.
@@ -421,8 +424,10 @@ impl Default for LaunchOptions {
             pad_menu_chord: String::new(),
             ds_triggers: true,
             ds_trigger_strength: "strong".into(),
-            ds_trigger_style: "ps5".into(),
-            ds_road_feel: "off".into(),
+            ds_trigger_style: "enhanced".into(),
+            ds_road_feel: "normal".into(),
+            trigger_full_left: "100".into(),
+            trigger_full_right: "100".into(),
             ds_lightbar: "dynamic".into(),
             xbox_led: "auto".into(),
             xbox_triggers: true,
