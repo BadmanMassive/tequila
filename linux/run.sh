@@ -68,6 +68,18 @@ for key in LARP_FSR_PATH LARP_DLSS_PATH LARP_STREAMLINE_DIR LARP_XESS_PATH LARP_
     export "$key=$mapped"
 done
 export VKD3D_CONFIG=${VKD3D_CONFIG-pipeline_library_app_cache,no_descriptor_heap}
+# Append required entries to any user list without duplicating them.
+VKD3D_DISABLE_EXTENSIONS=${VKD3D_DISABLE_EXTENSIONS:-}
+for ext in VK_EXT_descriptor_heap VK_NV_memory_decompression; do
+    [[ ,${VKD3D_DISABLE_EXTENSIONS//;/,}, == *,"$ext",* ]] ||
+        VKD3D_DISABLE_EXTENSIONS=${VKD3D_DISABLE_EXTENSIONS:+$VKD3D_DISABLE_EXTENSIONS,}$ext
+done
+export VKD3D_DISABLE_EXTENSIONS
+# Driver shader cache and allocator defaults; user values take precedence.
+export __GL_SHADER_DISK_CACHE_SIZE=${__GL_SHADER_DISK_CACHE_SIZE:-68719476736}
+export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=${__GL_SHADER_DISK_CACHE_SKIP_CLEANUP:-1}
+export MESA_SHADER_CACHE_MAX_SIZE=${MESA_SHADER_CACHE_MAX_SIZE:-64G}
+export MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-4}
 if [[ $runner == proton ]]; then
     export STEAM_COMPAT_INSTALL_PATH=${STEAM_COMPAT_INSTALL_PATH:-$bin}
     expose_paths "$bin" "$shaders" "$data" "$cache" "$WINEPREFIX" "${extra_paths[@]}"

@@ -94,6 +94,19 @@ impl LeftOut {
 
 static DLSS_LEFT_OUT: LeftOut = LeftOut::new();
 
+/// FSR 3.1 is picked for the card without being asked for ([`auto_3_1`]). Settled at the start.
+static AUTO_3_1: AtomicBool = AtomicBool::new(false);
+
+/// Whether it is one of the RX 6000 cards (Navi 21 to 24), by PCI's numbers. (Not the chips inside processors, and not 73f0, which is RDNA 3.)
+fn is_rx_6000(vendor_id: u32, device_id: u32) -> bool {
+    vendor_id == 0x1002 && matches!(device_id, 0x73a0..=0x73ef | 0x73f1..=0x73ff | 0x7420..=0x743f)
+}
+
+/// Whether FSR is 3.1 on this card unasked: on an RX 6000, unless the player chose an FSR 4 upscaler of their own.
+fn auto_3_1(vendor_id: u32, device_id: u32, own_fsr4: bool) -> bool {
+    !own_fsr4 && is_rx_6000(vendor_id, device_id)
+}
+
 /// Whether DLSS may make the picture: it was chosen, it stands in, or the engine has not asked yet.
 #[inline]
 pub(super) fn may_be_dlss() -> bool {
@@ -130,7 +143,7 @@ fn asked() -> Choice {
     let which = ASKED.load(Relaxed);
     let who = super::raw::held_by(meant(which, Who::there));
     let part = if who == Who::Own { super::true_native::part(which) } else { ASKED_PART.load(Relaxed) };
-    Choice { who, part, three: who == Who::Fsr && super::fsr::asked_3_1() }
+    Choice { who, part, three: who == Who::Fsr && (super::fsr::asked_3_1() || AUTO_3_1.load(Relaxed)) }
 }
 
 /// Who does it if it goes as the player wishes.
@@ -360,6 +373,13 @@ pub unsafe fn install(base: usize, hooks: &'static Hooks, kept: bool) -> Result<
         super::streamline::init(&card.device);
         super::dlss::install(&card.device);
         super::fsr::install(&card.device);
+        let own_fsr4 = crate::settings::value_of("fsr4_int8") == Some(1.0);
+        if let Some((vendor, device, _)) = super::figures::card_ids()
+            && auto_3_1(vendor, device, own_fsr4)
+        {
+            AUTO_3_1.store(true, Relaxed);
+            tracing::info!("upscaler: AMD RX 6000 ({device:#06x}), FSR is 3.1");
+        }
     }
     super::generate::camera_is(base, hooks);
     ABLE.store(base + mode.caps, Relaxed);
@@ -463,6 +483,23 @@ mod tests {
         assert_eq!(said_of_fsr("3.1.5", true), "Runs now: FSR 3.1.5.");
         assert_eq!(said_of_fsr("4.1.0", false), "Runs now: FSR 4.1.0.");
         assert_eq!(said_of_fsr("4.1.0", true), "Runs now: FSR 4.1.0. FSR 3.1 is not to be had here.");
+    }
+
+    #[test]
+    fn only_the_rx_6000_cards_get_fsr_3_1_unasked() {
+        for device in [0x73a0, 0x73bf, 0x73c0, 0x73df, 0x73e0, 0x73ef, 0x73ff, 0x7420, 0x743f] {
+            assert!(auto_3_1(0x1002, device, false), "{device:#06x}");
+            // The player's own FSR 4 upscaler stays as chosen.
+            assert!(!auto_3_1(0x1002, device, true), "{device:#06x}");
+            // The same number of another maker is another card.
+            assert!(!is_rx_6000(0x10de, device) && !is_rx_6000(0x8086, device), "{device:#06x}");
+        }
+        // Around the ranges, RX 7000 (73f0 among them), RX 9000 and a chip inside a processor.
+        for device in [0x739f, 0x73f0, 0x7400, 0x741f, 0x7440, 0x744c, 0x747e, 0x7480, 0x7550, 0x7590, 0x163f] {
+            assert!(!is_rx_6000(0x1002, device), "{device:#06x}");
+        }
+        // An RTX 4090 and an Arc A770.
+        assert!(!is_rx_6000(0x10de, 0x2684) && !is_rx_6000(0x8086, 0x56a0));
     }
 
     #[test]
