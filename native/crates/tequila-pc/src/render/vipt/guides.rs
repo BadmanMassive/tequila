@@ -57,6 +57,7 @@ pub(super) struct Made {
 unsafe impl Send for Made {}
 
 static MADE: Mutex<Option<Made>> = Mutex::new(None);
+static CHARACTER_GUIDES: LazyLock<bool> = LazyLock::new(|| super::super::dlss_inputs::says("LARP_VIPT_CHARACTER_GUIDES"));
 /// What lists on their way may still use, and those that are to come.
 static OLD: Mutex<Vec<Leaves<Made>>> = Mutex::new(Vec::new());
 
@@ -82,18 +83,22 @@ fn make(device: &ID3D12Device, level: usize, size: [u32; 2]) -> Result<Made, Str
 }
 
 /// The constants of the program (`Constants` in `guides.hlsl`).
-fn words([w, h]: [u32; 2], mask: bool, view: Option<&View>, respect_split: bool) -> [u32; WORDS] {
+fn words([w, h]: [u32; 2], mask: bool, view: Option<&View>, respect_split: bool, people: bool) -> [u32; WORDS] {
     const HIT: u32 = 1;
     const MASK: u32 = 2;
     const QUICK: u32 = 8;
     const CAMERA: u32 = 64;
     const RESPECT_SPLIT: u32 = 128;
+    const PEOPLE: u32 = 1 << 16;
     let part = |v: f32, at: u32| ((v * 255.0) as u32).min(255) << at;
     let mut words = [0u32; WORDS];
     (words[0], words[1]) = (w, h);
     words[2] = HIT | DROWNS | if mask { MASK } else { 0 } | QUICK | part(settings::QUICK, 8) | part(settings::RELIEF, 24);
     if respect_split {
         words[2] |= RESPECT_SPLIT;
+    }
+    if people {
+        words[2] |= PEOPLE;
     }
     let Some(view) = view else { return words };
     let (of_world, clip) = (view.of_world(), view.projection);
@@ -152,7 +157,7 @@ pub(in crate::render) unsafe fn tell(device: &ID3D12Device, batch: &Batch, trace
     super::tracer::all_is_seen(list);
     // LARP_VIPT_SPLIT_GUIDES=0 restores the full-screen override for comparison.
     static RESPECT_SPLIT: LazyLock<bool> = LazyLock::new(|| super::super::dlss_inputs::says("LARP_VIPT_SPLIT_GUIDES"));
-    let words = words(render, given.mask.is_some(), given.view, *RESPECT_SPLIT);
+    let words = words(render, given.mask.is_some(), given.view, *RESPECT_SPLIT, *CHARACTER_GUIDES);
     made.pass.run_with(device, batch, &words, &reads, &writes, &[tracer.world_at()], render.map(|s| s.div_ceil(8)));
     turn_batch(list, &made.textures.each_ref().map(|t| (t, Is::Written, Is::Home)));
     HERE.counts.count(&HERE.counts.guides);
@@ -205,7 +210,7 @@ fn split_keeps_the_engine_s_hit_and_history_until_the_first_vipt_tile() {
     };
     for (split, respect, edge) in [(0.5f32, false, 0), (0.5, true, 8), (0.0, true, 0)] {
         gpu.write_buffer(&paths, 108, &split.to_le_bytes());
-        let mut constants = words(size, true, None, respect);
+        let mut constants = words(size, true, None, respect, false);
         constants[2] &= !DROWNS; // No water buffer in this fixture.
         gpu.run(|list| {
             turn_batch(list, &made.textures.each_ref().map(|t| (t, Is::Home, Is::Written)));
@@ -221,5 +226,97 @@ fn split_keeps_the_engine_s_hit_and_history_until_the_first_vipt_tile() {
             let half = |v: &[u8]| u16::from_le_bytes([v[2 * x], v[2 * x + 1]]);
             assert_eq!((half(&hits), bias[x], half(&response) != 0), expected, "split={split} respect={respect} x={x}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Graphics::Direct3D12::{D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE};
+
+    use super::*;
+    use crate::render::testgpu::{Gpu, committed};
+    use world::tests::standard_offset;
+
+    #[test]
+    fn character_guides_only_change_the_people_flag() {
+        for mask in [false, true] {
+            let mut old = words([2560, 1440], mask, None, false, false);
+            assert_eq!(old[2] & (1 << 16), 0);
+            old[2] |= 1 << 16;
+            assert_eq!(words([2560, 1440], mask, None, false, true), old);
+        }
+    }
+
+    #[test]
+    fn people_keep_their_albedo_and_have_no_second_mirror() {
+        if !programs::there() {
+            return;
+        }
+        let Some(gpu) = Gpu::get() else {
+            eprintln!("Skipping the VIPT guide dispatch without a D3D12 device");
+            return;
+        };
+        let device = &gpu.device;
+        let size = [8, 8];
+        let mut made = make(device, 0, size).unwrap();
+        let buffer = |bytes| committed(device, D3D12_HEAP_TYPE_DEFAULT, bytes, D3D12_RESOURCE_FLAG_NONE);
+        let paths = buffer(world::size_for(world::SIZES[0]));
+        let write = |at, data: &[u32]| gpu.write_buffer(&paths, at, &data.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+        let one = 1f32.to_bits();
+        write(16, &size);
+        // Night, one tile with lamps to the right and no sun.
+        write(standard_offset("OFF_RISE") + 16, &[0x3c00, 0, 0, 0]);
+        // Identical sets of four columns, the first marked as people. The tilted
+        // normals catch the light. Columns 1 and 2 also carry wet and velvet layers.
+        let pixels = |i| match i % 4 {
+            1 => [one, 0x8000_8000, 0, 0x8000_0000],
+            2 => [one, 0x8000_aaaa, 0, 0xff00_0000],
+            _ => [one, 0x8000_8000, 0, 0],
+        };
+        write(standard_offset("OFF_FG"), &(0..64).flat_map(pixels).collect::<Vec<_>>());
+        write(standard_offset("OFF_STUFF"), &[0, 0, 0x0040_0000, 0].repeat(16));
+        let lit = |i| [0x3400_3400, if i % 8 < 4 { 0x3c00_3400 } else { 0x3400 }];
+        write(standard_offset("OFF_LIGHT"), &(0..64).flat_map(lit).collect::<Vec<_>>());
+        write(standard_offset("OFF_GLOW"), &[0, 0x4000_0000].repeat(64)); // two metres
+
+        const BASE: u16 = 0x3a00; // 0.75 in half precision
+        let input = texture(device, size, FULL).unwrap();
+        let rows = buffer(256 * 8);
+        gpu.write_buffer(&rows, 0, &BASE.to_le_bytes().repeat(128 * 8));
+        gpu.copy_rows(&input, &rows, FULL, size, 256, true);
+        let reads = [Some((&input, FULL)); READ];
+        let writes: [_; WRITTEN] = std::array::from_fn(|i| (&made.textures[i], OUTPUTS[i].1));
+        let mut run = |people| {
+            let constants = words(size, false, None, false, people);
+            gpu.run(|list| {
+                turn_batch(list, &made.textures.each_ref().map(|t| (t, Is::Home, Is::Written)));
+                // SAFETY: paths holds the standard layout until the dispatch finishes.
+                made.pass.run_with(device, &Batch::new(list), &constants, &reads, &writes, &[unsafe { paths.GetGPUVirtualAddress() }], [1, 1]);
+                turn_batch(list, &made.textures.each_ref().map(|t| (t, Is::Written, Is::Home)));
+            });
+            // Read the first row of diffuse red, specular red, roughness and hit distance.
+            [(0, 8, 0), (1, 8, 0), (2, 8, 6), (4, 2, 0)].map(|(i, stride, channel)| {
+                gpu.copy_rows(&made.textures[i], &rows, OUTPUTS[i].1, size, 256, false);
+                let bytes = gpu.read_buffer(&rows, 0, 64);
+                std::array::from_fn::<_, 8, _>(|x| {
+                    let at = x * stride + channel;
+                    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+                })
+            })
+        };
+        let old = run(false);
+        let new = run(true);
+        for (before, after) in old.iter().zip(&new) {
+            assert_eq!(before[4..], after[4..]);
+        }
+        let [albedo, specular, roughness, hit] = new;
+        assert!(old[0][0] < BASE && old[0][2] > 0x3c00, "relief pushed the same albedo below its base value and above one");
+        assert_ne!(old[1][1], BASE);
+        assert_eq!([old[2][1], old[2][2]], [0, 0x3c00]);
+        for guide in [albedo, specular, roughness] {
+            assert_eq!(guide[..4], [BASE; 4]);
+        }
+        assert_eq!(hit, [0x4000; 8]);
+        assert!(gpu.complaints().is_empty());
     }
 }

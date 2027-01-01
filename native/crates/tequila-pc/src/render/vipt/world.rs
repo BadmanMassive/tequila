@@ -162,8 +162,12 @@ pub(super) fn most(level: usize, now: [u32; 2]) -> [u32; 2] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+
+    pub(in crate::render::vipt) fn standard_offset(name: &str) -> u64 {
+        values::of(include_str!("../../../shaders/vipt/shared.hlsli"), "", name)
+    }
 
     const GB: u64 = 1 << 30;
 
