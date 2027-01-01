@@ -15,6 +15,7 @@
 - **Opt-in tests for Native, all by thefrizzynero:**
   - `LARP_PREINPUT_GPU_WAIT=1` waits for the graphics card before the controls are read, for less input lag without Reflex, Anti-Lag 2 or frame generation (`dev#399`).
   - `LARP_PACK_STEADY_HALOS=1` for steadier halos and `LARP_PACK_MOVING_LIGHT=1`. Both prepare the shaders again (`dev#402`).
+  - `LARP_PC_RENDER_PLACED=1` puts some textures into memory of exactly their size on NVIDIA cards (`dev#411`). It saved nothing on the RTX 4080 it was measured on.
 - **"Better car feeling" for the DualSense (Native, off by default):** a new switch in the launcher under Controls. L2 shakes when the brakes lock or the anti-lock works, and R2 when the wheels spin or the gear changes. Rough ground and crashes are felt too. Needs DualSense Adaptive Triggers. From **LarpSandwich Native** by **MochaMishu**, sent in by **BailufanSy**.
 - **Release notes in the launcher (`recompdev#544`, `recompdev#548`):** a page with the notes of every version, which also installs an earlier one, back to 0.7.0. Your settings, controls and OptiScaler's own settings are kept over the change. By **ranyery**.
 - **Pre-build Cache (Native, `dev#384`):** a button beside Play fills the Fast-Stream Cache from the game's files before you play, for every cache size. You can cancel it and go on later. By **thefrizzynero**.
@@ -48,7 +49,10 @@
 ### Changed
 - **Fast-Stream Cache with LZ4 (Native, `dev#406`):** LZ4 is the default now, unpacked by the processor in place of the graphics card. Full takes about 90 GB in place of 190 GB. What the cache had is not used again, and Clear gives its space back. `LARP_PC_FAST_CACHE_CODEC=gdeflate` goes back. By **thefrizzynero**.
 - **VIPT is faster (Native, `dev#393` to `dev#396`):** smaller programs for long light paths, less waiting between its passes and less reading behind writes. Measured on an RTX 4080 with made-up scenes, not in the game. By **thefrizzynero**.
+- **VIPT shows light more correctly (Native, `dev#410`):** 18 corrections, all on. Mirrored models are lit from the right side, lamps change places less often in busy streets, one bright headlight no longer leaves a round spot on the road, leaves and curtains are judged pixel by pixel, lamps meant for the outdoors light nothing indoors, and clothes have no jagged edges of light. `LARP_VIPT_QUALITY=0` goes back. By **thefrizzynero**, after **Cobalt**.
+- **Sun shadows at full resolution everywhere (Native, `dev#408`):** the game drew them in a chequered pattern on beaches, coast roads and motorways. `LARP_SUN_SHADOW_CHEQUERED=1` goes back. By **thefrizzynero**, after **Xiaohu**.
 - **Less work for the processor (Native):** animation trees and lamp lists (`dev#397`, `LARP_ANIM_WALK=0` and `LARP_LAMP_SORT=0` go back) and the list of objects for ray tracing (`dev#398`, `LARP_RT_GATHER_SIMD=0`). Not measured in the game. By **thefrizzynero**, after **EngineHook**.
+- **Faster reads in Tequila's own shaders (NVIDIA, `dev#409`):** `LARP_PACK_DXIL_ALIGN=0` goes back. In a test on an RTX 4080 only some kinds of reads became faster; not measured in the game. By **thefrizzynero**, after **EngineHook**.
 - **Streamed textures take at most about 1 ms of a frame (Native, `dev#399`):** the rest waits for the next one. `LARP_TEX_PREP_BUDGET_MS=0` goes back. By **thefrizzynero**, after **EngineHook**.
 - **Vibration up to 200% (Native, `recompdev#672`).** By **ranyery**.
 - **Errors stand out in the console (Launcher, `recompdev#677`).** By **ranyery**.
@@ -70,6 +74,11 @@
 
 ### Fixes
 - **High frame rates (Native, `dev#400`):** shallow water, ropes, rain drops, timed fades and the flash of the phone's camera go by the clock, and so do the timers of 32 more script functions. Not seen in the game yet. By **thefrizzynero**, after **EngineHook**.
+- **The graphics card no longer hangs at the start (Native, `recompdev#681`):** now and then the game stood still at its fifth frame with the card at 100%, and only a restart of Windows helped. By **ranyery**.
+- **A game that has ended but cannot be removed (Launcher, `recompdev#682`):** when a hung graphics driver holds its process, the launcher no longer waits for ever. It says after about 15 seconds that Windows has to be restarted. By **ranyery**.
+- **Looking at where a thread is no longer hangs or crashes the game (Native, `recompdev#679`).** By **ranyery**.
+- **Water at Low, Medium and Ultra (`dev#407`):** the simulated water near you moved and was placed right at High only. At Low it was four times too slow, at Ultra twice too fast. By **thefrizzynero**, after **EngineHook**.
+- **A crash when something vanished while work for it was still waiting (Native, `dev#408`).** `LARP_STALE_JOB_GUARD=0` goes back. By **thefrizzynero**.
 - **Seven faults of the game (Native, `dev#401`):** among them lamps that shared one shadow, things that seemed to move as they appeared, and a save that was cut off when the game was put aside. Each has its own `LARP_FIX_...=0`. By **thefrizzynero**, after **EngineHook**.
 - **Corrections to the game's shaders (`dev#402`).** `LARP_PACK_CORRECTIONS=0` turns them off. By **thefrizzynero**, after **EngineHook**.
 - **Power cables are as thin as they should be (Native, `dev#403`).** `LARP_PC_CABLE_WIDTH=0` goes back. By **thefrizzynero**, after **EngineHook**.
