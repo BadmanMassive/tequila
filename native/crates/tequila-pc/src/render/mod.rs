@@ -127,6 +127,7 @@ mod objects;
 mod overlap;
 mod on256;
 pub(crate) mod idle;
+mod input_wait;
 mod pace;
 mod parts;
 mod passes;
@@ -186,6 +187,7 @@ pub(crate) mod streamline {
 pub(crate) mod submit;
 pub(crate) mod targets;
 mod tex_fast_eh;
+pub(crate) mod tex_frame_budget;
 #[path = "textures.rs"]
 mod textures_impl;
 pub(crate) mod textures {
