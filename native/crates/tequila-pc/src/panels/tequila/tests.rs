@@ -486,8 +486,9 @@ fn tracing_cycles_from_off_without_duplicate_defaults() {
     let page = menu::RAY_TRACING_PAGE;
     m.page = page;
     assert_eq!(m.page, page);
+    assert!(!m.rows().contains(&"path_tracing"), "legacy path_tracing is replaced by VIPT");
     for (key, values) in [
-        ("path_tracing", &["lite", "full", "off"][..]),
+        ("vipt_profile", &["light", "high", "max", "normal"][..]),
         ("standalone_rtao", &["on", "off"][..]),
         // (Not "vipt" itself: once on it counts as seen, and its own tests look at it as nobody asked for it.)
         ("vipt_split", &["on", "off"][..]),

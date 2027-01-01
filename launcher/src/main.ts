@@ -1118,7 +1118,11 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   else values[key] = nextValue
   pendingSettingWrites[key] = nextValue
 
-  // Adapted from larp-more-better v0.9.0, GPL-3.0-or-later
+  // VIPT 0.4.2 by noasden replaces legacy Native Path Tracing in v1.2.
+  const enableVipt = key === 'vipt' && nextValue === 'on'
+  if (enableVipt) {
+    values.path_tracing = pendingSettingWrites.path_tracing = 'off'
+  }
   const ptMode: PathTracing = nextValue === 'lite' || nextValue === 'full' ? nextValue : 'off'
   const enablePT = key === 'path_tracing' && ptMode !== 'off'
   if (enablePT) values.standalone_rtao = pendingSettingWrites.standalone_rtao = 'off'
@@ -1128,7 +1132,10 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
       (config.launch.engine === 'native' && losesRR && ['lite', 'full'].includes(settingValue('path_tracing')))) {
     values.path_tracing = pendingSettingWrites.path_tracing = 'off'
   }
-  if (enablePT || (key === 'beer_rr' && nextValue === 'on')) {
+  if (config.launch.engine === 'native' && losesRR && settingValue('vipt') === 'on') {
+    values.vipt = pendingSettingWrites.vipt = 'off'
+  }
+  if (enableVipt || enablePT || (key === 'beer_rr' && nextValue === 'on')) {
     const up = settingValue('upscaler')
     if (up !== 'default' && up !== 'dlss') values.upscaler = pendingSettingWrites.upscaler = 'dlss'
     if (!isRayReconstructionOn(settingValue('ray_reconstruction'))) {
@@ -2644,8 +2651,7 @@ function renderTitleSettingRow(def: Definition): string {
         <div class="setting-label-row">
           <label class="setting-label" for="${id}">${esc(def.label)}</label>
           ${nativeBadgeKeys.has(def.key) ? '<span class="native-badge">Native</span>' : ''}
-          ${def.key === 'path_tracing' ? '<span class="exp-badge">Experimental Path Tracing</span>' : ''}
-          ${def.key === 'vipt' ? '<span class="exp-badge">Experimental</span>' : ''}
+          ${def.key === 'vipt' ? '<span class="exp-badge">VIPT 0.4.2 by noasden</span>' : ''}
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>

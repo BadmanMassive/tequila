@@ -1760,12 +1760,12 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Reset,
         env: Some("LARP_STANDALONE_RTAO"),
     },
-    // VIPT by noasden, GPL-3.0-or-later
+    // VIPT 0.4.2 by noasden (https://github.com/noasden/VIPT), GPL-3.0-or-later
     Setting {
         key: "vipt",
         page: Page::Picture,
         label: "VIPT Path Tracing",
-        about: "Experimental. Path traced sun, lamps, bounced light and reflections by VIPT. Requires ray tracing, DLSS and Ray Reconstruction, and turns none of them on by itself. The first start takes a minute or more.",
+        about: "VIPT 0.4.2 by noasden. Path traced sun, lamps, bounced light and reflections. Requires ray tracing, DLSS and Ray Reconstruction. The first start takes a minute or more.",
         target: Target::Vipt,
         choices: SWITCH,
         when: When::Now,

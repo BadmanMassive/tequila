@@ -713,7 +713,13 @@ fn tell(o: &Opt) {
         Target::RrPreset => crate::render::rr::ask_model(value.map_or(0, |v| v as u32)),
         Target::Fsr4Int8 => crate::render::fsr::ask_own(value == Some(1.0)),
         Target::PathTracing => {
-            let mode = crate::render::pt::ProfileMode::from_u8(value.unwrap_or_default() as u8);
+            // VIPT 0.4.2 by noasden replaces legacy Native Path Tracing unless LARP_LEGACY_PT=1.
+            let legacy = std::env::var("LARP_LEGACY_PT").ok().as_deref() == Some("1");
+            let mode = if legacy {
+                crate::render::pt::ProfileMode::from_u8(value.unwrap_or_default() as u8)
+            } else {
+                crate::render::pt::ProfileMode::Off
+            };
             if let Err(why) = crate::render::pt::ask_mode(mode as u8) {
                 tracing::warn!(why, ?mode, "Path Tracing unavailable");
             }
