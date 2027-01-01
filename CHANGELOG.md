@@ -33,8 +33,17 @@
 - **Memory, pacing and stutter (Native, part of `Ememas07#124`).** By **albiiced**.
 - **Classic:** room for 8 audio commands in place of 2 (`LARP_AUDIO_RING_8=0` goes back, `recompdev#633`) and a faster 16-bit version of one shader on cards that can run it (`LARP_MAX_HALF_PRODUCT=0`, `recompdev#638`, with **NeonHeron**). Classic may prepare its shaders again once. By **BUZZARDGTA**.
 - **F9 shows AL2 (Native, part of `Ememas07#83`)** while AMD Anti-Lag 2 works, and the launcher's memory estimate knows FSR Native AA on Series S. By **zadyma**.
+- **A shorter Mods page (Launcher, `Ememas07#134`):** it has a button for Tequila Mod Tool, which now does all the work with mods, and one row for VISE Runner. It opens without holding up the window. By **albiiced**.
 
 ### Fixes
+- **Graphics card stopped with Fast-Stream Cache (Native, `dev#380`):** with a cache of many files, one could be closed while DirectStorage was still reading it (`0x80070006`). The card then got the bytes of another file and could stop (`0x887A0006`), mostly on a reload or a second benchmark. Files now stay open until they are read. You need not delete your cache. By **thefrizzynero**.
+  - The cache also works beside VISE's texture plugin while no texture mod uses it, and the log says when the drive is too full to go on.
+  - After a stopped card, the log and the crash message say what DirectStorage was doing.
+- **VIPT turned off or made again for another resolution (Native, `dev#381`):** its memory could go while the card still had work with it. By **thefrizzynero**.
+- **Less moving of replacement textures (Native, `dev#382`)** while driving fast. By **thefrizzynero**.
+- **A wrong comparison in some tuned shaders (`dev#383`):** one large number was read as zero when Tequila simplifies shaders. Tequila may prepare its shaders again once. By **thefrizzynero**.
+- **The log says when Ray Reconstruction is back (Native, `recompdev#653`)** after the warning that a picture was made without it. By **napfkuchen1**.
+- **OptiScaler finds the DLSS files (Launcher, part of `recompdev#657`)** where an empty `native\dlss` folder lies beside the full one. Its list of installed files is also read after an editor changed it, and a file that cannot be written is named. After **rx9009**.
 - **No trail of shade or light beside fast vehicles (Native, with Steady Indirect Light, `Ememas07#158`):** the next lane and the pavement stayed darker or brighter for up to a second. It costs some more of the graphics card; how much is not measured. RTX 50 cards also get the steadier light on plants of `Ememas07#133` now, which their own version of this shader lacked. By **breakwinz**.
 - **Fewer shader freezes (`Ememas07#159`), by freshdyn0:**
   - Native: Windows' shader cache sometimes drops finished shaders, and each one missing froze the game for 0.1 s and more. Between two full checks the game now writes down which ones it missed, and the next start makes only those. With more than 256 in one run it does not, as Windows would not keep them. `LARP_PC_STALE_CACHE_REPAIR=0` turns both off. Not tried in the game yet.
