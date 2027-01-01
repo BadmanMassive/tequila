@@ -1,4 +1,4 @@
-//! Tequila's settings menu (F10): the four pages it has in the other way to run the game, and one for what only this way has.
+//! Tequila's settings menu (F10): the four pages it has in the other way to run the game, and those for what only this way has.
 //!
 //! The rows, their order and words, what the keys, a pad and the mouse do, and how the panel is put together are those of
 //! `crates/larp-hle/src/settings/menu.rs` (adapted there from VODKA v0.8.0 and larp-more-better v0.7.0, GPL-3.0-or-later). What a choice does goes
@@ -12,6 +12,7 @@ use tequila_overlay::overlay::{self, Band, MenuHit, Panel, Row, Span, Tone, advi
 
 use super::controls;
 use super::mods_page::ModsPage;
+use super::tune_page::TunePage;
 use crate::panels::f1;
 use crate::render;
 use crate::settings::{self, Shown};
@@ -52,12 +53,14 @@ pub(super) const HDR_FX_PAGE: usize = 4;
 pub(super) const CAMERA_WORLD_PAGE: usize = 5;
 pub(super) const QUALITY_PAGE: usize = 6;
 pub(super) const TEXTURES_LOD_PAGE: usize = 7;
-pub(super) const AUDIO_PAGE: usize = 8;
-pub(super) const INTERFACE_PAGE: usize = 9;
-pub(super) const CONTROLS_PAGE: usize = 10;
+/// "Tune my PC": finds the settings for a frame rate (`tune_page`).
+pub(super) const TUNE_PAGE: usize = 8;
+pub(super) const AUDIO_PAGE: usize = 9;
+pub(super) const INTERFACE_PAGE: usize = 10;
+pub(super) const CONTROLS_PAGE: usize = 11;
 /// The installed mods, to be looked at (`mods_page`).
-pub(super) const MODS_PAGE: usize = 11;
-pub(super) const PAGE_COUNT: usize = 12;
+pub(super) const MODS_PAGE: usize = 12;
+pub(super) const PAGE_COUNT: usize = 13;
 
 pub(super) fn page_names() -> [&'static str; PAGE_COUNT] {
     let t = larp_core::i18n::text;
@@ -70,6 +73,7 @@ pub(super) fn page_names() -> [&'static str; PAGE_COUNT] {
         t("menu.f10.tab.camera_world"),
         t("menu.f10.tab.quality"),
         t("menu.f10.tab.textures_lod"),
+        t("menu.f10.tune.tab"),
         t("menu.f10.tab.audio"),
         t("menu.f10.tab.interface"),
         t("menu.f10.tab.controls"),
@@ -102,7 +106,7 @@ pub(super) struct Menu {
     dragging: bool,
     pub(super) rebind: Option<controls::Rebind>,
     pub(super) capture: Option<controls::Capture>,
-    held: u32,
+    pub(super) held: u32,
     repeat: Option<(u32, Instant)>,
     swallow: Option<(u32, Instant)>,
     /// A line for the next panel.
@@ -113,6 +117,7 @@ pub(super) struct Menu {
     vipt_seen: String,
     exit_pending: bool,
     pub(super) mods: ModsPage,
+    pub(super) tune: TunePage,
 }
 
 /// Explicit category assignment for every setting key. Returns `None` only
@@ -313,7 +318,7 @@ fn pick(index: usize) -> Pick {
     index.checked_sub(1)
 }
 
-fn label(def: &Setting) -> &'static str {
+pub(super) fn label(def: &Setting) -> &'static str {
     let key = format!("setting.{}.label", def.key);
     if let Some(translated) = larp_core::i18n::lookup(&key) {
         return translated;
@@ -381,7 +386,7 @@ fn step(def: &Setting, e: usize, by: usize) -> usize {
     (1..=n).map(|i| (e + i * by) % n).find(|&to| !taken(def, pick(to))).unwrap_or(e)
 }
 
-fn text(o: &Shown, pick: Pick) -> String {
+pub(super) fn text(o: &Shown, pick: Pick) -> String {
     let target = o.def.target;
     if o.def.key.ends_with("_key") {
         return pick.map_or_else(|| format!("default ({})", key_name(&o.usual)), |i| key_name(o.def.choices[i].text));
@@ -642,6 +647,9 @@ impl Menu {
         if self.page == MODS_PAGE {
             return vec![""; 2 + self.mods.snapshot.as_ref().map_or(0, |s| s.mods.len())];
         }
+        if self.page == TUNE_PAGE {
+            return vec![""; self.tune_rows()];
+        }
         let list = on_page(self.page);
         let mut rows: Vec<_> = list.options.iter().map(|o| o.def.key).collect();
         if let Some(i) = list.reset {
@@ -655,6 +663,9 @@ impl Menu {
 
     /// A poll of the input: `held` are the actions, `keys` the keys that are down. Whether the menu has the input, not the game.
     pub(super) fn poll(&mut self, held: u32, keys: &[u8]) -> bool {
+        if let Some(captured) = self.tunes(held) {
+            return captured;
+        }
         let pressed = held & !std::mem::replace(&mut self.held, held);
         // (F10 closes it also while it waits for a key.)
         if pressed & TOGGLE != 0 {
@@ -729,6 +740,7 @@ impl Menu {
         mnk::set_capturing_rebind(false);
         // (The next look at the mods reads the disk anew.)
         self.mods.snapshot = None;
+        self.tune.closes();
         tequila_input::set_capturing_chord(false);
         self.capture = None;
         self.swallow = Some((self.held & by, Instant::now() + SWALLOW_MAX));
@@ -790,6 +802,9 @@ impl Menu {
         }
         if self.page == MODS_PAGE {
             return self.act_on_mods(act);
+        }
+        if self.page == TUNE_PAGE {
+            return self.act_on_tune(act);
         }
         let list = on_page(self.page);
         self.note = None;
@@ -875,7 +890,7 @@ impl Menu {
         }
     }
 
-    fn leave(&mut self) {
+    pub(super) fn leave(&mut self) {
         self.put_back();
         self.dragging = false;
         self.exit_pending = false;
@@ -960,6 +975,8 @@ impl Menu {
                 }
                 if self.page == MODS_PAGE {
                     self.click_on_mods(to, right);
+                } else if self.page == TUNE_PAGE {
+                    self.click_on_tune(to, right);
                 } else if to != self.cursor[self.page] {
                     self.leave();
                     (self.note, self.cursor[self.page]) = (None, to);
@@ -1033,6 +1050,7 @@ impl Menu {
         overlay::show(match self.page {
             CONTROLS_PAGE => self.controls_panel(),
             MODS_PAGE => self.mods_panel(),
+            TUNE_PAGE => self.tune_panel(),
             _ => self.panel(self.raw_seen),
         });
     }
