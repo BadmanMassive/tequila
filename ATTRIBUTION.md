@@ -471,3 +471,7 @@ Making the whole Fast-Stream Cache before play (`native/crates/tequila-pc/src/re
 ## Stability fixes of the title in Native
 
 - **EngineHook** (GPL-3.0-or-later): what is wrong in the title, where, and how it is put right, for compute passes with more rows than D3D12 allows (its tall dispatches), lamps that share a shadow map, the size of the indirect light cache, the corners of the view in double precision and placed things that are marked before they are made (its title fixes), and a save that is waited for before the game is put aside (its title saves). Checked against the title's code and written for Native in `native/crates/tequila-pc/src/engine/stability_fixes/` (`LARP_FIX_*`).
+
+## Shader corrections and decompiler passes of EngineHook 3.5.0
+
+- **EngineHook** v3.5.0 (GPL-3.0-or-later): `crates/tequila-ssa-decompiler` is brought up to its `crates/enginehook-decompiler` of that version (waves of 64 lanes whose halves meet or run apart, `write/dxil/lower/pairs`; questions of a ray's hit only behind one, `write/dxil/lower/no_hit.rs`; the corners of a triangle, `triangle.rs`; what divides an address; buffers of texels). Eleven corrections and two options of its `crates/enginehook-shader-tuning` are ported as `crates/larp-pack/src/corrections`, with their tests and lists of programs. `crates/larp-pack/src/repairs.rs` makes those that stand by themselves in the console's own code, which is Tequila's. Each file names its origin; changed for Tequila on 2027-01-01.

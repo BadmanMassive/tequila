@@ -87,6 +87,12 @@ const fn listed(source: &str, hash: u64) -> bool {
     false
 }
 
+/// Whether the renderer has a program of its own for `hash`.
+#[cfg(test)]
+pub(super) fn has_builtin(hash: u64) -> bool {
+    listed(DLL, hash)
+}
+
 const fn available() -> [bool; RULES.len()] {
     let mut yes = [false; RULES.len()];
     let mut i = 0;

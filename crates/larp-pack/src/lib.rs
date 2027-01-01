@@ -17,11 +17,18 @@ use larp_shader::{Container, FourCC, HwStage, NativeProgram};
 use pack_dedup::How;
 
 mod ballots;
+/// What single programs of the game need on a PC (`LARP_PACK_CORRECTIONS`), and two options.
+pub mod corrections;
+// (By the name the shared pieces of its tests have for it.)
+#[cfg(test)]
+use corrections::compute;
 mod eh_tuning_rows;
 mod strands;
 pub mod bindings;
 pub mod eh_abi_bridge;
 mod handed;
+/// Those of the corrections that the translation takes, in the console's own code.
+mod repairs;
 mod ours;
 /// The passes that only make a program cheaper (`LARP_PACK_SSA_SAVINGS`).
 pub mod ssa_passes;
@@ -281,6 +288,7 @@ fn recipe_as(card: Card, how: How) -> String {
     }
     recipe.push_str(&turned_off(&emit::switched_off()));
     eh_tuning_rows::recipe(&mut recipe);
+    repairs::recipe(&mut recipe);
     // (Last: a pack from before there were stretches ends here.)
     recipe.push_str(&stretches());
     recipe
@@ -379,6 +387,18 @@ fn chosen(container: &[u8], quad: bool) -> Result<(HostShader, bool), String> {
 /// The program of `container` as the renderer wants it, a pixel program also with the quad mask, and before them their other forms. A mesh
 /// program that hands on more than a PC's may hands on the position alone; [`joined`] makes its others. ([`set_card`] first.)
 pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, Missing>> {
+    // (Whole or not at all: where a form of the repaired program cannot be made, all of them are the game's.)
+    if let Some(repaired) = repairs::repaired(hash, container) {
+        let made = program_as_it_is(hash, &repaired, tight);
+        if made.iter().all(Result::is_ok) {
+            return made;
+        }
+        eprintln!("{hash:016x}: its repair does not translate, it stays as the game has it");
+    }
+    program_as_it_is(hash, container, tight)
+}
+
+fn program_as_it_is(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, Missing>> {
     let native = match guarded(|| native(container)) {
         Ok(native) => native,
         Err(why) => return vec![Err(Missing { hash, stage: None, why })],
@@ -597,7 +617,8 @@ struct Half<'a> {
 impl Half<'_> {
     fn made(&self) -> Result<Made, Missing> {
         let made = || -> Result<Made, String> {
-            let container = self.of.container;
+            let repaired = repairs::repaired(self.hash, self.of.container);
+            let container = repaired.as_deref().unwrap_or(self.of.container);
             let usual = self.of.binds.iter().find(|b| b.0 == self.stage).ok_or("its usual form is missing")?;
             let native = guarded(|| native(container))?;
             let link = |heap: bool| -> Result<HostShader, String> {
@@ -607,7 +628,7 @@ impl Half<'_> {
                 })
             };
             // (Bound as the usual form is, whichever way that was: see `chosen`.)
-            let same = |host: &HostShader| bindings::written_for(host, &native, Some(hash(container))).is_ok_and(|b| b == usual.1);
+            let same = |host: &HostShader| bindings::written_for(host, &native, Some(self.hash)).is_ok_and(|b| b == usual.1);
             let host = match link(false)? {
                 host if same(&host) => host,
                 _ => link(true).ok().filter(same).ok_or("it binds something else than the usual form")?,
@@ -1054,7 +1075,8 @@ mod tests {
     /// then only the packed forms are left out as a rule: 649 of the game's programs were made before and after, and all else was the same to the byte; so was
     /// the pack with `LARP_MESH_PACK=1`.) Whoever changes a file of [`MAKER`]
     /// compares again (`make-pack --against`), then either writes the new word here or makes [`MADE_AS`] the new files. Where the packs do change for all
-    /// cards, as they did for the calibration buffer, [`CALIBRATION`] is what makes them again, and the new word goes here.
+    /// cards, as they did for the calibration buffer, [`CALIBRATION`] is what makes them again, and the new word goes here. ([`repairs`] came since: only
+    /// the programs it has a line in the recipe for come out otherwise, and each of them is made again by that line.)
     #[test]
     fn the_maker_makes_what_it_made() {
         let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1064,7 +1086,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "9af5fbd60af6713b";
+        const LOOKED_AT: &str = "96d2f31c184a7f5b";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
@@ -1103,6 +1125,7 @@ mod tests {
             let hair = strands::HASHES.iter().filter(|_| strands::enabled()).map(|hash| format!("\n{hash:016x} {version:016x}")).collect::<String>();
             let mut recipe = format!("all {}{ours}{hair}", all.finalize().to_hex());
             eh_tuning_rows::recipe(&mut recipe);
+            repairs::recipe(&mut recipe);
             *blake3::hash(format!("{recipe}{}", stretches()).as_bytes()).as_bytes()
         };
         for (word, same) in [
