@@ -188,6 +188,23 @@ mod tests {
         assert!(size_for(SIZES[2]) < 1 << 31);
     }
 
+    /// Between cellsAim and cellsSettle, shade can send every cell ray to shadeHeavy, then on to goOn.
+    #[test]
+    fn cell_origins_and_weights_survive_the_ray_lists() {
+        let source = concat!(include_str!("../../../shaders/vipt/shared.hlsli"), "\n", include_str!("../../../shaders/vipt/stages.hlsl"));
+        for defines in ["", "WIDE", "LARGE"] {
+            let at = |name| values::of(source, defines, name);
+            let list = CELLS_LIT * at("CELL_RAYS") * 4;
+            let heavy_end = at("OFF_HEAVY") + 4;
+            let from = at("OFF_FROM");
+            let end = at("OFF_FIRST") + CELLS_LIT * 8; // first ray and packed hint
+            assert!(at("OFF_LEAVES") + list <= heavy_end - list);
+            assert!(heavy_end <= at("OFF_GOING"));
+            assert!(from + CELLS_LIT * 16 <= at("OFF_FIRST"));
+            assert!(at("OFF_GOING") + list <= from && end <= at("OFF_THRU"), "{defines}: cell data {from}..{end} overlaps ray scratch");
+        }
+    }
+
     #[test]
     fn every_picture_is_covered_or_refused() {
         let screens = [[1920, 1080], [2560, 1080], [2560, 1440], [3440, 1440], [3840, 1600], [3840, 2160], [5120, 1440], [5120, 2160], [1080, 1920], [1440, 2560]];

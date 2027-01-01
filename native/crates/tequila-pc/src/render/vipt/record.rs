@@ -259,8 +259,7 @@ impl Recorder {
             let begins = HERE.begins(tracer.level, size, frames)?;
             let scenes = HERE.scenes(&r.rays, frames)?;
             if begins.anew {
-                // (Without its mark the memory counts as new: everything kept is let go. And the surfaces, which are written before "begin", are laid
-                // out by the size that stands there: it is this picture's from the start.)
+                // Restart the tick and lay out surfaces at this picture's size before "begin". "forget" drops the history before tracing.
                 let words = [(4, 0), (16, size[0]), (20, size[1])].map(|(at, Value)| D3D12_WRITEBUFFERIMMEDIATE_PARAMETER { Dest: tracer.world_at() + at, Value });
                 let list = self.list().ok_or("no list to be had")?;
                 tracer::all_is_seen(&list);
@@ -274,7 +273,7 @@ impl Recorder {
             }
             let words = settings::words(begins.profile, scenes.second, HERE.split());
             let list = self.vipt_ours(tracer, &scenes, &words).ok_or("no list to be had")?;
-            self.vipt_steps(tracer, &list, |steps| steps.paths(&words, [x, y]));
+            self.vipt_steps(tracer, &list, |steps| steps.paths(&words, [x, y], begins.anew));
             HERE.look_back(&r.device, &list, tracer, frames);
         }
         Ok(())

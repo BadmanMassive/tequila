@@ -1150,6 +1150,37 @@ float3 skyLight(float3 d)
 }
 
 // ------------------------------------------------------------ once per frame
+// A comparison toggle can keep the allocation. Restarting the tick alone
+// leaves spatial keys live and makes old frame numbers valid again. Drop
+// their indices and pending sums, keeping this frame's surfaces and lamps.
+void forgetRange(uint i, uint first, uint end)
+{
+    for (uint at = first + i * 16u; at < end; at += CELLS * 16u) world.Store4(at, 0u);
+}
+[RootSignature(RS)]
+[numthreads(64, 1, 1)]
+void forget(uint i : SV_DispatchThreadID)
+{
+    forgetRange(i, OFF_LIGHT, OFF_GLOW);
+    forgetRange(i, OFF_CACHE, OFF_PLACE); // header, keys and requests
+    forgetRange(i, OFF_HINT, OFF_HINT_WAY);
+    forgetRange(i, OFF_HINT_NEW, OFF_HINTED);
+    forgetRange(i, OFF_HINT_CUT, OFF_SEEN + 32u);
+    forgetRange(i, OFF_EVEN, OFF_SHORE);
+    forgetRange(i, OFF_FAR_HEAD, OFF_FAR_BODY);
+    forgetRange(i, OFF_LOT, lotAt(0u, 0u)); // counts and both sets of pens
+    if (i != 0u) return;
+    // Tick one reads side zero. Zero itself would be a valid previous tick.
+    world.Store4(OFF_SLOT + 1024u, 0xffffffffu);
+    world.Store2(OFF_FOG, 0xffffffffu);
+    world.Store(OFF_CAM + 12u, 0u);
+    world.Store(76, world.Load(OFF_FAR + 4u));
+    world.Store2(704, 0u);
+    world.Store2(120, 0u);
+    world.Store3(984, 0u);
+    world.Store4(OFF_RAYS + 24u, 0u);
+}
+
 [RootSignature(RS)]
 [numthreads(1, 1, 1)]
 void settings()

@@ -30,12 +30,24 @@ fn every_program_beside_the_game_s_finds_its_arguments() {
             places.dedup();
             assert_eq!(places.len(), many, "{names:?}");
         }
-        for name in ["settings", "lampsDrawn", "guides"] {
+        for name in ["settings", "cellsAim", "cellsSettle", "lampsDrawn", "guides"] {
             assert!(programs::code(name, level).is_ok_and(|code| code.starts_with(b"DXBC")), "{name}");
         }
         assert!(programs::code("nothing of the kind", level).is_err());
     }
     assert_eq!(Title::ALL.len(), JOBS.len());
+}
+
+#[test]
+fn restarting_only_writes_the_private_world_buffer() {
+    if !programs::there() {
+        return;
+    }
+    for level in 0..world::SIZES.len() {
+        let forget = programs::code("forget", level).unwrap();
+        let bindings = programs::declared(forget).unwrap();
+        assert_eq!(bindings, [programs::Declared { kind: programs::Kind::Written, space: 0, register: 0, shape: 11 }]);
+    }
 }
 
 /// A program beside the wrong one of the engine's is refused by name, not given what lies at that register there.

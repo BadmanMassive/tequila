@@ -22,15 +22,17 @@
 #define PART (((mode >> 24) & 3u) * PIXELS)
 #define KNOWN 0x10000000u
 #define OF_CELL 0x20000000u                    // not of a pixel: of a cell of the light cache, by its place in OFF_TODO
-// For each cell that gets light: the place its rays start from (what they meet
-// moves the cells' own), then where they are in the row.
-#define OFF_FROM (OFF_GLOW + PIXELS * 2u)
-#define OFF_FIRST (OFF_FROM + TODO_MAX * 16u)
 #define OFF_LEAVES OFF_GLOW                    // the lists of "shade": written
 #define OFF_GOING (OFF_GLOW + PIXELS * 4u)     // over by "settle"
 // The rays that "shade" leaves to "shadeHeavy", from the end of the same place on. No
 // ray is in both lists but one through the holes of a heavy material: there is room.
 #define OFF_HEAVY (OFF_GLOW + PIXELS * 4u - 4u)
+// The origins, first rays and hints must survive both shade passes. The heavy
+// list grows backwards, so keep them after the largest cell continuation list.
+// Pixel rays can use that space again once cellsSettle has finished.
+#define CELL_RAYS 4u
+#define OFF_FROM (OFF_GOING + TODO_MAX * CELL_RAYS * 4u)
+#define OFF_FIRST (OFF_FROM + TODO_MAX * 16u)
 #define CELL_SHARE 0.5
 #define PACK 256u                              // how many rays "shade" puts in order
 uint rowOf(uint3 group, uint lane) { return (group.y * 256u + group.x) * 64u + lane; }
@@ -114,7 +116,6 @@ void tallyNone() { world.Store(OFF_RAYS, 0u); }
 // ----------------------------------------------------------- the light cache
 // The cells that get new light in this frame (cache.hlsli, "cellsFind"): their
 // rays go the same way as those of the picture, before them.
-#define CELL_RAYS 4u
 struct Cell { float count; uint cell, turns; // "count": for how many turns these rays stand
     float3 p, n; float size, sure; uint4 was, was1; };
 bool cellAsked(uint at, bool aimed, out Cell c)
@@ -210,9 +211,11 @@ void cellsSettle(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
     uint first = world.Load(OFF_FIRST + at * 4u), hinted = USE_HINTS ? world.Load(OFF_FIRST + TODO_MAX * 4u + at * 4u) : 0u;
     gWorth = 0.5 * INV_PI * gCam.exposure / gLevel;
     sun = direct<4>(c.p, c.n, c.n, c.turns, min(0.09 * c.size * c.size, 1.0), false);
+    float3 peak = 0.0;
     [loop] for (uint i = 0; i < c.turns; i++)
     {
         float3 came = unpack9(world.Load(foundAt(first + i))) / gCam.exposure;
+        peak = max(peak, came);
         if (hinted)
         {
             float3 d = unpackNormal(world.Load(rayAt(first + i) + 4u));
@@ -221,7 +224,10 @@ void cellsSettle(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
         }
         rest += bounded(came, top + 8.0 * INV_PI * lum(before1)) * PI;
     }
-    rest /= turns;
+    // A guided sample can weigh twice as much as a cosine sample. In a closed
+    // room the rays can all read the cache itself. Keep the diffuse average
+    // within the incident range in each channel before feeding it back.
+    rest = min(rest / turns, peak * PI);
     // What bounces is much the same on the cells beside: they share what they
     // know, so that each stands for many rays and still follows at once. Far
     // brighter or darker ones lie behind a wall.

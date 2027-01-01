@@ -45,7 +45,7 @@ macro_rules! own {
     };
 }
 own! {
-    settings: "settings", ready: "ready", grid: "grid",
+    forget: "forget", settings: "settings", ready: "ready", grid: "grid",
     far_keep: "farKeep", far_age: "farAge", far_add: "farAdd",
     hints: "hints",
     cells_find: "cellsFind", cells_aim: "cellsAim", cells_settle: "cellsSettle",
@@ -369,12 +369,15 @@ impl Steps<'_> {
     ///
     /// # Safety
     /// As the type says; what the picture shows is in the memory ("gbufferFull").
-    pub(in crate::render) unsafe fn paths(&mut self, words: &[u32; 16], [w, h]: [u32; 2]) {
+    pub(in crate::render) unsafe fn paths(&mut self, words: &[u32; 16], [w, h]: [u32; 2], anew: bool) {
         let own = &self.tracer.own;
         let every = [w, h, 1];
         // SAFETY: the caller's.
         unsafe {
             (self.mark)("VIPT begin");
+            if anew {
+                self.go(&own.forget, [(world::CELLS / 64) as u32, 1, 1]);
+            }
             self.go(&own.settings, [1, 1, 1]);
             self.begin();
             (self.mark)("VIPT hints");

@@ -28,6 +28,7 @@ const SIZES: [(&str, Option<&str>); 3] = [("standard", None), ("wide", Some("-DW
 /// File, entry, name, what is defined.
 const PROGRAMS: &[(&str, &str, &str, &[&str])] = &[
     // Ours alone: the light cache, the paths, what is kept of them, the haze, the sun.
+    ("trace", "forget", "forget", &[]),
     ("trace", "settings", "settings", &[]),
     ("trace", "ready", "ready", &[]),
     ("trace", "grid", "grid", &[]),

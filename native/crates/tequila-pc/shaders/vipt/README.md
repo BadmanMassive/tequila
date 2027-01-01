@@ -10,6 +10,8 @@ what this repository has of it, here and in `src/render/vipt`.
 They are VIPT's files as they are, but for:
 
 - `trace.hlsl`: an instance without triangles is one whose place is `0xfffffffe` or `0xffffffff`. This renderer writes both, VIPT's host only the second.
+- `trace.hlsl`: `forget` invalidates lighting history when the renderer restarts the tick in a retained buffer.
+- `stages.hlsl`: cell data sits beyond the ray lists during shading. The diffuse cache bounds guided estimates by the brightest incident sample per channel.
 - `guides.hlsl`: it reads the memory of the paths at `t7` in space 0, as this renderer's passes put buffers behind their textures (VIPT: `u8`), and its includes are beside it.
 
 VIPT's programs `noPanes`, `paths` and `notes`, and its forms of others for other hosts, are still in these sources but are not compiled here: none of
