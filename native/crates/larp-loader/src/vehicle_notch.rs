@@ -161,6 +161,10 @@ extern "system" fn producer(owner: usize, player: usize) -> u8 {
     if ACTIVE.load(Ordering::Relaxed) {
         // SAFETY: called where the title calls its producer, with its arguments.
         unsafe { notch(owner, player) };
+        if larp_triggers::asked() {
+            // SAFETY: as above; it is told of the title's own vehicle.
+            unsafe { larp_triggers::vehicle(driven(player).0) };
+        }
     }
     let watcher = WATCHER.load(Ordering::Acquire);
     if watcher != 0 {

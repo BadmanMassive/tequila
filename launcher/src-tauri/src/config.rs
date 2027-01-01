@@ -219,10 +219,19 @@ pub struct LaunchOptions {
     pub pad_menu_chord: String,
     pub ds_triggers: bool,
     pub ds_trigger_strength: String,
+    /// `ps5` (the game's own effects) or `enhanced` (`LARP_DS_TRIGGER_STYLE`).
+    pub ds_trigger_style: String,
+    /// `off`, `normal` or `strong` (`LARP_DS_ROAD_FEEL`).
+    pub ds_road_feel: String,
+    /// At how many percent of its way a trigger of any pad counts as pulled whole (`LARP_TRIGGER_FULL_AT=left,right`).
+    pub trigger_full_left: String,
+    pub trigger_full_right: String,
     pub ds_lightbar: String,
     pub xbox_led: String,
     /// Off stops the Xbox trigger motors alone (`LARP_IMPULSE_TRIGGERS=0`); grip rumble stays.
     pub xbox_triggers: bool,
+    /// Hits taken and the car's door in the grips; off is `LARP_DS_KNOCKS=0`.
+    pub ds_knocks: bool,
     pub ds_haptics: bool,
     /// What plays on the DualSense's own speaker: "off", "police" (the police radio alone) or "all".
     #[serde(deserialize_with = "ds_speaker_choice")]
@@ -430,9 +439,14 @@ impl Default for LaunchOptions {
             pad_menu_chord: String::new(),
             ds_triggers: true,
             ds_trigger_strength: "strong".into(),
+            ds_trigger_style: "enhanced".into(),
+            ds_road_feel: "normal".into(),
+            trigger_full_left: "100".into(),
+            trigger_full_right: "100".into(),
             ds_lightbar: "dynamic".into(),
             xbox_led: "auto".into(),
             xbox_triggers: true,
+            ds_knocks: true,
             ds_haptics: true,
             ds_speaker: "off".into(),
             ds_speaker_reviewed: true,

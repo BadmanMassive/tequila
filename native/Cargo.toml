@@ -49,6 +49,7 @@ larp-wide = { path = "../crates/larp-wide" }
 larp-hdr = { path = "../crates/larp-hdr" }
 # People, cars and leaves for reflected rays; the classic version has it too.
 larp-rays = { path = "../crates/larp-rays" }
+larp-triggers = { path = "../crates/larp-triggers" }
 
 
 # External crates

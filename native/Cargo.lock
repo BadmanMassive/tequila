@@ -1327,6 +1327,7 @@ dependencies = [
  "larp-core",
  "larp-pe",
  "larp-tracy",
+ "larp-triggers",
  "thiserror 2.0.21",
  "tracing",
  "windows-sys 0.61.2",
@@ -1364,6 +1365,14 @@ version = "0.1.0"
 dependencies = [
  "tracy-client",
  "tracy-client-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "larp-triggers"
+version = "1.2.0-rc3"
+dependencies = [
+ "tracing",
  "windows-sys 0.61.2",
 ]
 
@@ -2537,6 +2546,7 @@ dependencies = [
  "larp-loader",
  "larp-opus",
  "larp-pe",
+ "larp-triggers",
  "tracing",
  "windows",
  "windows-sys 0.61.2",
@@ -2596,6 +2606,7 @@ dependencies = [
  "larp-modman",
  "larp-pe",
  "larp-rays",
+ "larp-triggers",
  "larp-wide",
  "memchr",
  "serde_json",

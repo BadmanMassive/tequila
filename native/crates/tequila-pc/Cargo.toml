@@ -25,6 +25,7 @@ larp-modman.workspace = true
 larp-pe.workspace = true
 larp-hdr.workspace = true
 larp-rays.workspace = true
+larp-triggers.workspace = true
 larp-wide.workspace = true
 memchr.workspace = true
 tracing.workspace = true

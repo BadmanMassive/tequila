@@ -415,6 +415,29 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'dsRoadFeel',
+    label: 'Road Feel',
+    description: 'Feel the road in the grips while you drive: asphalt, paving, dirt, gravel, grass, sand and mud each feel different, and more so the faster you go. Needs DualSense haptics. From the next start.',
+    control: 'select',
+    choices: [['off', 'Off'], ['normal', 'Normal'], ['strong', 'Strong']],
+  },
+  {
+    key: 'dsKnocks',
+    label: 'Hits and Doors',
+    description: 'Feel it in the grips when you are hit on foot, and when the door of the car you just left falls shut. The game has no vibration for that door. Needs DualSense haptics. From the next start.',
+    control: 'toggle',
+  },
+  {
+    key: 'dsTriggerStyle',
+    label: 'Trigger Style',
+    description: 'Enhanced gives each kind of gun its own trigger pull, makes the brake pulse when the wheels lock, and lets you feel gear changes. Made from the mod by lagman. From the next start.',
+    control: 'select',
+    choices: [
+      ['ps5', 'PS5 (game)'],
+      ['enhanced', 'Enhanced'],
+    ],
+  },
+  {
     key: 'dsTriggerStrength',
     label: 'Trigger Strength',
     description: 'How stiff the adaptive triggers feel.',
@@ -431,6 +454,20 @@ export const launchFields: LaunchFieldMeta[] = [
     label: 'Better car feeling',
     description: 'Off by default: feel the car in L2 and R2 of a DualSense. L2 shakes when the brakes lock, R2 when the wheels spin or the gear changes, and both on rough ground and in crashes. Needs DualSense Adaptive Triggers.',
     control: 'toggle',
+  },
+  {
+    key: 'triggerFullLeft',
+    label: 'L2 / LT Full Press At',
+    description: 'Where the game counts the trigger as fully pressed. Lower it if a worn trigger no longer reaches the end: DS4Windows is not needed for that. Works with every controller. From the next start.',
+    control: 'select',
+    choices: [['100', '100%'], ['90', '90%'], ['80', '80%'], ['70', '70%'], ['60', '60%'], ['50', '50%'], ['40', '40%'], ['30', '30%'], ['20', '20%']],
+  },
+  {
+    key: 'triggerFullRight',
+    label: 'R2 / RT Full Press At',
+    description: 'Where the game counts the trigger as fully pressed. Lower it if a worn trigger no longer reaches the end: DS4Windows is not needed for that. Works with every controller. From the next start.',
+    control: 'select',
+    choices: [['100', '100%'], ['90', '90%'], ['80', '80%'], ['70', '70%'], ['60', '60%'], ['50', '50%'], ['40', '40%'], ['30', '30%'], ['20', '20%']],
   },
   {
     key: 'dsLightbar',
@@ -965,12 +1002,17 @@ export function autoResolution(
 /** DualSense options shown on the Controls page. */
 export const dualsenseFields: string[] = [
   'dsTriggers',
+  'dsTriggerStyle',
   'dsTriggerStrength',
   'dsCarFeel',
   'dsLightbar',
   'xboxLed',
   'xboxTriggers',
+  'triggerFullLeft',
+  'triggerFullRight',
   'dsHaptics',
+  'dsRoadFeel',
+  'dsKnocks',
   'dsHapticsGainDb',
   'dsSpeaker',
   'dsPhoneCalls',

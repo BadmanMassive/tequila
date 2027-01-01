@@ -395,11 +395,32 @@ pub(super) fn triggers() -> Triggers {
         _ => {}
     }
     // (What the car does is scaled with the title's effects, so a trigger that is off stays off.)
-    let raw = off_the_map(crate::driving::over(lock_triggers(&HOOKED)), crate::mouselook::map_active());
+    let raw = off_the_map(crate::driving::over(in_style(lock_triggers(&HOOKED))), crate::mouselook::map_active());
     Triggers {
         left: crate::ps5_trigger::scale_encoded(raw.left, side_intensity(TriggerRow::L2)),
         right: crate::ps5_trigger::scale_encoded(raw.right, side_intensity(TriggerRow::R2)),
     }
+}
+
+/// Whether a remapper (DS4Windows, Steam Input) works on the same pad: it writes reports of its own, with its trigger effects and its motors,
+/// and those would end ours.
+static BESIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn beside_remapper(there: bool) {
+    if BESIDE.swap(there, std::sync::atomic::Ordering::Relaxed) != there && there {
+        tracing::info!("PlayStation pad: a remapper (DS4Windows, Steam Input) works on it too; triggers and haptics are sent again and again");
+    }
+}
+
+/// Whether a DualSense that plays haptics is told all again, `since` the last report.
+fn told_again(beside: bool, streams: bool, since: std::time::Duration) -> bool {
+    beside && streams && since >= std::time::Duration::from_millis(250)
+}
+
+/// The title's effects in the style the player asks for (`LARP_DS_TRIGGER_STYLE`).
+fn in_style(title: Triggers) -> Triggers {
+    let [left, right] = larp_triggers::effects([title.left, title.right]);
+    Triggers { left, right }
 }
 
 /// No trigger effect while the title's map is open: the triggers zoom it, and the
@@ -527,6 +548,7 @@ pub(super) unsafe fn install_hook(base: usize, size: usize) {
     unsafe {
         larp_loader::vehicle_notch::install(base, size, env_flag("LARP_PAD_EFFECTS_LOG"), active);
         larp_loader::ps5_rumble::install(base, size, active);
+        larp_triggers::install(base, size, |call, is, hook| larp_loader::call_site(call, is, hook).map_err(|error| error.to_string()));
     }
 }
 
@@ -2330,6 +2352,7 @@ mod host {
         // Clear any leftover adaptive-trigger resistance from a previous
         // session before the title sets new effects (#1285).
         release_adaptive_triggers(handle, wrote, kind, bluetooth, reports.output);
+        let mut told_at = Instant::now();
         let why = 'pad: loop {
             if RELEASING.load(Ordering::Acquire) {
                 break 'pad "exiting";
@@ -2372,6 +2395,7 @@ mod host {
                 crate::haptics::set_motors((0, 0));
             }
             let need_mode = sent_haptics_mode != Some(haptics_mode);
+            let repeat = super::told_again(super::BESIDE.load(Ordering::Relaxed), haptics_mode, told_at.elapsed());
             let sending = output.check();
             let mut failed = sending == Sending::Failed;
             if on_its_way && sending == Sending::Free {
@@ -2393,6 +2417,7 @@ mod host {
                 || need_lightbar
                 || need_path
                 || need_mode
+                || repeat
                 || ds4_audio.due(wanted_audio)
                 || again)
                 && Instant::now() >= not_before
@@ -2402,6 +2427,7 @@ mod host {
             {
                 let outgoing_triggers = resolve_trigger_transition(sent_triggers, wanted_triggers);
                 sent = wanted;
+                told_at = Instant::now();
                 sent_triggers = wanted_triggers;
                 sent_lightbar = lightbar;
                 light_again = false;
@@ -2647,6 +2673,13 @@ mod host {
             )
         };
         if handle == INVALID_HANDLE_VALUE {
+            // SAFETY: plain query.
+            if unsafe { GetLastError() } == windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| {
+                    tracing::warn!("a PlayStation pad is there, but another program keeps it for itself (HidHide, or DS4Windows' exclusive mode): no adaptive triggers, and no haptics over Bluetooth");
+                });
+            }
             return None;
         }
         let mut attributes = HIDD_ATTRIBUTES {
@@ -3259,6 +3292,30 @@ mod tests {
         // Switching back to strong restores the original full-strength effect immediately.
         set_trigger_strength(TriggerRow::Both, "strong");
         assert_eq!(triggers().right, weapon);
+    }
+
+    #[test]
+    fn beside_a_remapper_a_dualsense_is_told_again_while_it_plays_haptics() {
+        let (soon, late) = (std::time::Duration::from_millis(100), std::time::Duration::from_millis(300));
+        assert!(told_again(true, true, late) && !told_again(true, true, soon));
+        // Alone nothing is repeated; without haptics a report would stop the remapper's motors.
+        assert!(!told_again(false, true, late) && !told_again(true, false, late));
+    }
+
+    #[test]
+    fn the_enhanced_style_reaches_the_pad() {
+        if !crate::alone(concat!(module_path!(), "::the_enhanced_style_reaches_the_pad"), &[("LARP_DS_TRIGGER_STYLE", &"enhanced")]) {
+            return;
+        }
+        CONNECTED_NOW.store(true, std::sync::atomic::Ordering::Release);
+        let wall = |start, end, strength| crate::ps5_trigger::encode(crate::ps5_trigger::Trigger::Weapon { start, end, strength });
+        *HOOKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Triggers { left: [0; 11], right: wall(2, 6, 8) };
+        assert_eq!(triggers().right, wall(2, 6, 8), "nothing is known of the weapon yet");
+        larp_triggers::holds(0x18d5_fa97);
+        assert_eq!(triggers().right, wall(3, 5, 5), "a pistol");
+        // The player's strength goes for these too.
+        set_trigger_strength(TriggerRow::Both, "weak");
+        assert!(triggers().right[3] < wall(3, 5, 5)[3]);
     }
 
     #[test]
