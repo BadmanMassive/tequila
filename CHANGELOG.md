@@ -4,8 +4,31 @@
 
 ### New
 - **Neural Rendering by OptiScaler-F5 (Launcher, experimental, off by default):** DLSS 5 from **janblade**'s fork of OptiScaler instead of Tequila's own, which stays off meanwhile. Works in the OptiScaler mode under Frame generation, on GeForce RTX cards. The Runtimes page downloads it from the project's own release, and Insert opens its menu while you play. `LARP_NEURAL_RENDERING=0` is set for such a start.
+- **Apex Neural Rendering (Native, experimental, off by default, `Ememas07#109`):** an optional upscaler, Ray Reconstruction and frame generation from 2x to 6x. Tequila does not come with it: you bring the files of ANR 0.2.0. 5x and 6x are only for it; the other makers keep their limits. By **aa-stdioh**, with **Apex Compute**'s library.
+- **"Tune my PC" (Native, `dev#379`):** a page in F10 that measures a copy of your game and finds the best-looking settings for 60 fps, your screen's rate or 40 fps. One row puts your old settings back. `LARP_PC_TUNE=0` turns it off. By **thefrizzynero**, after **Xiaohu**.
+- **Free-camera photo mode (Native, off by default, `dev#378`):** turn it on in F10 under Display. End stops the world and frees the camera: fly, zoom, change the hour and the weather, and save a clean picture. With OptiScaler the key is Home, because End turns OptiScaler's frame generation on and off. While it is on, VIPT keeps only Shift + End. `LARP_PC_PHOTO_KEY` names another key. By **thefrizzynero**, after **Xiaohu**.
+- **"Free VRAM now" in F10 (Native, `Ememas07#131`):** gives unused video memory back without loading the save again. By **aa-stdioh**.
+- **Session journal (Native, `Ememas07#132`):** writes down why the game stuttered, popped in or flickered (`TEQUILA_JOURNAL=<level>`). By **aa-stdioh**.
+- **Tequila Mod Tool and Mod Host (`Ememas07#134`):** a tool to install and check mods, an interface for mods with code, and a Discard button for a broken search for the bad mod. By **albiiced**.
+- **Options for Classic, all off by default, all by BUZZARDGTA:**
+  - AMD Anti-Lag 2 on Radeon cards (`LARP_ANTI_LAG=1`, `recompdev#635`). It waits while frame generation is on.
+  - AMD FSR Ray Regeneration on RDNA 4, with the library you bring (`LARP_RAYREGEN=1`, `recompdev#642`).
+  - Smoother fog (`LARP_FOG_SMOOTHING=1`, `recompdev#639`).
+  - FSR frame generation on a queue of its own (`LARP_FG_QUEUE=1`, `recompdev#636`) and without ghosts of the car's outline (`LARP_FG_CAR_FIX=1`, `recompdev#637`).
+  - Hair memory that is only taken where it is needed (`LARP_HAIR_TILED=1`, `recompdev#634`, with **motixo**).
+
+### Changed
+- **Less video memory used (Native, `dev#375`):** on by default on NVIDIA cards with 12 GB or less. Texture detail stays as it is. `LARP_PC_VRAM_PACK=0` turns it off and `=1` turns it on for any card. By **thefrizzynero**, after **Xiaohu**.
+- **Lighting on two threads (Native, `dev#376`):** where the lighting was not split before. It turns itself off after a crash, and `LARP_PC_LIGHT_HALVES=0` turns it off by hand. By **thefrizzynero**, after **Xiaohu**.
+- **Memory, pacing and stutter (Native, part of `Ememas07#124`).** By **albiiced**.
+- **Classic:** room for 8 audio commands in place of 2 (`LARP_AUDIO_RING_8=0` goes back, `recompdev#633`) and a faster 16-bit version of one shader on cards that can run it (`LARP_MAX_HALF_PRODUCT=0`, `recompdev#638`, with **NeonHeron**). Classic may prepare its shaders again once. By **BUZZARDGTA**.
+- **F9 shows AL2 (Native, part of `Ememas07#83`)** while AMD Anti-Lag 2 works, and the launcher's memory estimate knows FSR Native AA on Series S. By **zadyma**.
 
 ### Fixes
+- **Guards against crashes and mistakes at high frame rates (Native, part of `Ememas07#99`):** each checks the game's code first and has a switch of its own (`LARP_FAULT_GUARD=0` for the largest group). By **KevinParnell**.
+- **Trees no longer vanish before their distant pictures begin (Native, `dev#377`)** above Medium tree quality. `LARP_TREE_GAP=0` goes back. By **thefrizzynero**, after **Xiaohu** and **EngineHook**.
+- **Mirrors no longer shake with Max Ray Tracing (Native, `Ememas07#101`).** By **r3d**.
+- **Plants let go of old light together after a door opens or a lamp goes on (Native, `Ememas07#133`).** By **Alfex**, after **Denny**.
 - **Thin leaves and light ropes stay clear with DLSS (Native, `recompdev#615`):** DLSS took the picture for brighter than it is when it found the exposure itself. Not with Ray Reconstruction. `LARP_DLSS_EXPOSURE_SCALE=1` brings the old picture back. By **napfkuchen1**.
 - **Classic, all by BUZZARDGTA:**
   - Saves that are still being written are finished before a graphics card failure ends the game (`recompdev#625`).
