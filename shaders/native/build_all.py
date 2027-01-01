@@ -48,7 +48,7 @@ PROFILES = {"compute": "cs_6_6", "pixel": "ps_6_6", "quad-mask-pixel": "ps_6_6",
 # Programs changed since BASE outside native_overrides and pt (all of those are new).
 CHANGED = {"clean_pair", "estimate_gather", "estimate_gather_more", "estimate_place", "fog_even", "guides", "neural", "plain",
            "programs/0e90505eff274aa4", "programs/117143a278e9a631",
-           "programs/34fb51b8a0312e82", "programs/34fb51b8a0312e82_leaves", "programs/34fb51b8a0312e82_short", "programs/7c649c422f6208e4.pixel", "programs/rays_corners4", "raw_distance", "raw_energy",
+           "programs/34fb51b8a0312e82", "programs/34fb51b8a0312e82_leaves", "programs/34fb51b8a0312e82_short", "programs/7c649c422f6208e4.pixel", "programs/rays_corners4", "raw_distance", "raw_energy", "raw_layers",
            "rays_corners_vector", "rays_instances_vector", "rays_positions_vector", "rays_triangles_vector",
            "rr_objects_take", "rr_objects_ask", "rr_objects_pair", "rr_objects_reset", "rr_objects_keep",
            "screen_corner", "screen_pane", "screen_texel", "screen_ui_alpha", "screen_ui_pane",
@@ -327,6 +327,20 @@ came from `dxcompiler.dll` 1.9.2602.17: 1.8 gives the same instructions and othe
 `programs/7c649c422f6208e4.pixel.dxil` is `shaders/replace/7c649c422f6208e4.pixel.hlsl` with `nightGain` inserted and
 applied to dark colors before the optional power curve. `programs/build_night_shadows.py` makes it; `--verify-compile`
 applies the same edits in a temporary copy before running Windows SDK 10.0.26100.0 `dxc`.
+
+## Single-value lamp shadows
+
+Gamerviciado's correction in SavageCore/EngineHook `5d3fec2` (GPL-3.0-or-later) applies to five v0.7.1 compute
+programs. The sources here are the traces from `shaders/replace` at `2dc215890` with only the single-value
+light changed. Eighth (`96ccb14ef981fd85`) and Quarter (`0e64f14fae060d04`) sum with 23 fractional bits.
+Half (`002e93a6cc2aa355`), Full (`07c93bfb77fecebb`) and FullAdaptive (`dbdbf36298727135`) sum floats.
+All five pass the variance test's first moment to `lamp_tile_mean.hlsli`. Their table uses eight bits for
+light. Allocation, atlas samples and the separate history word are unchanged.
+
+Selection requires the original DXIL digest and bindings. The newer `shaders/native-replace` traces already
+store the on-screen mean and use separate history textures. Raw form 81 stays in the pack.
+Set `LARP_PC_LAMP_TILE_MEAN=0` to disable these overrides. Run `python shaders/native/test_lamp_shadows.py`
+to check the tile values and synchronization.
 
 ## Concrete road normals
 

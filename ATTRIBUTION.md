@@ -351,3 +351,8 @@ SOFTWARE.
 Tequila Native’s `render/true_native.rs` follows **EngineHook** (`SavageCore/EngineHook` at `d20f72b` and `Volteone/EngineHook-Revamped` at `8246067`,
 GPL-3.0-or-later) for the temporal technique’s scene and output scales and the verified `technique_scales` site. It uses Tequila’s existing
 upscaler selection and frame reset derived from **Darner** (GPL-3.0-or-later).
+## Native local lamp shadows
+Gamerviciado, [SavageCore/EngineHook](https://github.com/SavageCore/EngineHook), commit `5d3fec2`
+(`crates/enginehook-shader-tuning/src/corrections/lamp_tiles.rs`, GPL-3.0-or-later). The five Native
+v0.7.1 trace overrides in `shaders/native` adapt the single-value shadow tile correction. They round
+the mean already computed for variance and preserve individual atlas samples and history.
