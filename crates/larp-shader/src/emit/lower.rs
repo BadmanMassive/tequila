@@ -4727,9 +4727,11 @@ pub fn host_on_wine() -> bool {
 
 /// Whether a raw load through a slot the program computes is skipped where the slot shows no
 /// buffer (its `t255` word is 0). On Radeon reading an image descriptor as a buffer can fault.
-/// So it does on NVIDIA under vkd3d-proton: with `VK_EXT_descriptor_heap` an image fills all 32
-/// bytes of its slot, and bytes 16..32 of it, read as a buffer's address and size, give an
-/// address no memory has and 48 MiB, which passes the bounds check (RTX 3070, 620.73.04).
+/// Under vkd3d-proton it is the likely reason of a lost NVIDIA card (RTX 3070, 620.73.04): with
+/// `VK_EXT_descriptor_heap` an image fills all 32 bytes of its slot, and bytes 16..32 of the one
+/// we read there are, taken as a buffer's address and size, an address no memory has and 48 MiB,
+/// which passes the bounds check. Wine does not tell whether that extension is in use; without
+/// it the check costs a read and changes nothing.
 fn picks_need_a_buffer() -> bool {
     host_is_amd() || host_on_wine()
 }
@@ -20489,7 +20491,8 @@ impl<'a> Lower<'a> {
         let load_guard = if raw_handle && !uav && used.is_none()
             && picks_need_a_buffer()
             && let Some(stride) = match heap_stride {
-                None => self.lane_stride(src)?,
+                // Only where it was measured: other hosts keep what they had.
+                None if host_on_wine() => self.lane_stride(src)?,
                 known => known,
             }
         {
