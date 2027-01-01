@@ -1222,6 +1222,323 @@ fn delete_mod(shared: &Shared, relative: &str) -> Answer {
     ]))
 }
 
+/// Folders, at the root or under `native/`, that a mod pack may be deleted from.
+const PACK_FOLDERS: [&str; 5] = ["mods", "plugins", "scripts", "profiles", "packages"];
+
+/// Loaders and programs that deleting a pack never takes, besides what is always protected.
+const PACK_PROTECTED: [&str; 5] = [
+    "tequila-modtool.exe",
+    "vise_core.dll",
+    "vicehook.dll",
+    "xinput1_4.dll",
+    "d3d12core.dll",
+];
+
+/// Endings of the root files that list what belongs to a pack.
+const PACK_MANIFESTS: [&str; 3] = ["-fichiers.txt", "-files.txt", "-manifest.txt"];
+const MAX_PACK_MANIFEST: u64 = 4 * 1024 * 1024;
+
+/// Refuses anything but a plain, unprotected file path inside a mod folder, with no link on the way.
+/// `Ok(true)`: the file is there.
+fn pack_path(root: &Path, path: &str) -> Result<bool, String> {
+    let refuse = |why: &str| Err(format!("{path}: {why}; nothing was deleted"));
+    let parts: Vec<String> = path.split('/').map(str::to_owned).collect();
+    let plain = parts.iter().all(|part| {
+        let stem = part.split('.').next().unwrap_or_default().trim_end();
+        let stem = stem.to_ascii_lowercase();
+        let numbered = (stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.chars().count() == 4
+            && stem.ends_with(|c: char| c.is_ascii_digit() || "\u{b9}\u{b2}\u{b3}".contains(c));
+        let device = matches!(
+            stem.as_str(),
+            "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
+        );
+        !part.is_empty()
+            && !part.ends_with(['.', ' '])
+            && !part.contains(['\\', ':', '<', '>', '"', '|', '?', '*'])
+            && !part.chars().any(char::is_control)
+            && !device
+            && !numbered
+    });
+    if !plain {
+        return refuse("not a plain relative path");
+    }
+    let skip = usize::from(parts[0].eq_ignore_ascii_case("native"));
+    let inside = parts.len() > skip + 1
+        && PACK_FOLDERS
+            .iter()
+            .any(|f| parts[skip].eq_ignore_ascii_case(f));
+    if !inside {
+        return refuse("not in a mod folder");
+    }
+    let name = parts[parts.len() - 1].to_ascii_lowercase();
+    if crate::install::is_protected(&parts) || PACK_PROTECTED.contains(&name.as_str()) {
+        return refuse("a protected file");
+    }
+    crate::install::destination(root, path).or_else(|why| refuse(&why))
+}
+
+/// One name for a file wherever it is: on either side of `native/`, switched on or off.
+fn owner_key(path: &str) -> String {
+    let lower = path.replace('\\', "/").to_lowercase();
+    let mut parts: Vec<&str> = lower
+        .strip_prefix("native/")
+        .unwrap_or(&lower)
+        .split('/')
+        .collect();
+    let name = parts.pop().unwrap_or_default();
+    parts.retain(|part| !is_disabled_dir(part));
+    parts.push(name);
+    parts.join("/")
+}
+
+/// The files of the packages that the mod tool does not delete by hand.
+fn managed_files(state: &Value) -> std::collections::BTreeSet<String> {
+    let mut owned = std::collections::BTreeSet::new();
+    let Some(Value::Obj(packages)) = state.get("packages") else {
+        return owned;
+    };
+    for (_, package) in packages {
+        if matches!(package.get("manual"), Some(Value::Bool(true))) {
+            continue;
+        }
+        if let Some(Value::Obj(files)) = package.get("files") {
+            owned.extend(files.iter().map(|(rel, _)| owner_key(rel)));
+        }
+    }
+    owned
+}
+
+/// Takes deleted files out of the manual packages, and drops a package left with none.
+fn forget_manual_files(
+    root: &Path,
+    state: &mut Value,
+    removed: &std::collections::BTreeSet<String>,
+) -> bool {
+    let Value::Obj(top) = state else {
+        return false;
+    };
+    let Some((_, Value::Obj(packages))) = top.iter_mut().find(|(k, _)| k == "packages") else {
+        return false;
+    };
+    let mut changed = false;
+    packages.retain_mut(|(_, package)| {
+        let Value::Obj(members) = package else {
+            return true;
+        };
+        if !members
+            .iter()
+            .any(|(k, v)| k == "manual" && *v == Value::Bool(true))
+        {
+            return true;
+        }
+        let Some((_, Value::Obj(files))) = members.iter_mut().find(|(k, _)| k == "files") else {
+            return true;
+        };
+        let before = files.len();
+        files.retain(|(rel, _)| !removed.contains(&owner_key(rel)) || root.join(rel).is_file());
+        changed |= files.len() != before;
+        files.len() == before || !files.is_empty()
+    });
+    changed
+}
+
+/// Removes the folders a deleted file leaves empty, but never a mod folder itself or `native/`.
+fn remove_empty_folders(root: &Path, rel: &str) {
+    let mut parts: Vec<&str> = rel.split('/').collect();
+    parts.pop();
+    while parts.len() > 1 && !(parts.len() == 2 && parts[0].eq_ignore_ascii_case("native")) {
+        if std::fs::remove_dir(root.join(parts.join("/"))).is_err() {
+            break;
+        }
+        parts.pop();
+    }
+}
+
+/// Whether any place a listed file may be, switched on or off, still holds it.
+fn still_there(root: &Path, line: &str) -> bool {
+    let key = line.replace('\\', "/").to_lowercase();
+    let key = key.strip_prefix("native/").unwrap_or(&key);
+    let mut places = vec![key.to_owned()];
+    for off in [DISABLED_DIR, DOT_DISABLED_DIR] {
+        if let Some((top, rest)) = key.split_once('/') {
+            places.push(format!("{top}/{off}/{rest}"));
+        }
+        if let Some((folder, name)) = key.rsplit_once('/') {
+            places.push(format!("{folder}/{off}/{name}"));
+        }
+    }
+    places.iter().any(|place| {
+        root.join(place).symlink_metadata().is_ok()
+            || root.join("native").join(place).symlink_metadata().is_ok()
+    })
+}
+
+/// Removes the root list and version files of a `bundle:` pack once nothing they list is left.
+fn remove_pack_lists(root: &Path, bundle_id: &str, warnings: &mut Vec<String>) -> usize {
+    let Some(prefix) = bundle_id.strip_prefix("bundle:").filter(|p| !p.is_empty()) else {
+        return 0;
+    };
+    let prefix = prefix.to_lowercase();
+    let lists: Vec<String> = PACK_MANIFESTS
+        .iter()
+        .map(|end| format!("{prefix}{end}"))
+        .collect();
+    let version = format!("{prefix}-version.txt");
+    let Ok(entries) = std::fs::read_dir(root) else {
+        warnings.push("the folder cannot be read; the pack's list files were kept".to_owned());
+        return 0;
+    };
+    // Only regular files found directly in the root are ever candidates.
+    let found: Vec<(String, String)> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.to_owned();
+            let lower = name.to_lowercase();
+            (lists.contains(&lower) || lower == version).then_some((name, lower))
+        })
+        .collect();
+    if !found.iter().any(|(_, lower)| lists.contains(lower)) {
+        return 0;
+    }
+    let mut left = 0;
+    for (name, lower) in &found {
+        if !lists.contains(lower) {
+            continue;
+        }
+        let path = root.join(name);
+        let text = std::fs::metadata(&path)
+            .ok()
+            .filter(|meta| meta.len() <= MAX_PACK_MANIFEST)
+            .and_then(|_| std::fs::read_to_string(&path).ok());
+        let Some(text) = text else {
+            warnings.push(format!(
+                "{name} cannot be read; the pack's list files were kept"
+            ));
+            return 0;
+        };
+        left += text
+            .lines()
+            .map(|line| line.trim().trim_start_matches('\u{feff}'))
+            .filter(|line| {
+                !(line.is_empty()
+                    || line.starts_with(['#', '/', '\\'])
+                    || line.contains("..")
+                    || line.contains(':'))
+            })
+            .filter(|line| {
+                let lower = line.to_lowercase();
+                !lists.contains(&lower) && lower != version && still_there(root, line)
+            })
+            .count();
+    }
+    if left > 0 {
+        warnings.push(format!(
+            "the pack's list files were kept because {left} listed file(s) remain"
+        ));
+        return 0;
+    }
+    let mut removed = 0;
+    for (name, _) in &found {
+        match std::fs::remove_file(root.join(name)) {
+            Ok(()) => removed += 1,
+            Err(why) => warnings.push(format!("cannot delete {name}: {why}")),
+        }
+    }
+    removed
+}
+
+/// Deletes the files of a pack that no managed package owns. Every path is checked before anything is deleted.
+fn delete_pack(shared: &Shared, name: &str, paths: &[String], bundle_id: Option<&str>) -> Answer {
+    if paths.is_empty() {
+        return Err(format!("{name}: there are no files to delete"));
+    }
+    let root = shared.root()?;
+    let _moving = shared.moving.lock().unwrap_or_else(PoisonError::into_inner);
+    let _lock = crate::bisect::lock(&root)?;
+    crate::install::bisect_guard(&root)?;
+    if crate::install::game_running(&root) {
+        return Err("close the game before deleting mods".to_owned());
+    }
+    let mut state = match root.join("ModLibrary/state.json").symlink_metadata() {
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
+        _ => Some(read_library_state(&root)?),
+    };
+    let owned = state.as_ref().map(managed_files).unwrap_or_default();
+
+    let mut seen = std::collections::BTreeSet::new();
+    let mut targets: Vec<&str> = Vec::new();
+    let mut skipped: Vec<String> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    for path in paths {
+        let there = pack_path(&root, path)?;
+        if !seen.insert(path.to_lowercase()) {
+            continue;
+        }
+        if owned.contains(&owner_key(path)) {
+            warnings.push(format!(
+                "{path} belongs to a ModLibrary package and was kept"
+            ));
+            skipped.push(path.clone());
+        } else if !there {
+            warnings.push(format!("{path}: there is no such file"));
+            skipped.push(path.clone());
+        } else {
+            targets.push(path);
+        }
+    }
+
+    // Twins are compared while both copies are still there.
+    let mut twins: Vec<String> = Vec::new();
+    for path in &targets {
+        let twin = twin_of(path);
+        if is_package_path(path) || seen.contains(&twin.to_lowercase()) {
+            continue;
+        }
+        match pack_path(&root, &twin) {
+            Ok(false) => {}
+            Ok(true) => match (
+                std::fs::read(root.join(path)),
+                std::fs::read(root.join(&twin)),
+            ) {
+                (Ok(a), Ok(b)) if a == b => twins.push(twin),
+                _ => warnings.push(format!(
+                    "{twin} differs from {path} and was left in place; the game may still load it"
+                )),
+            },
+            Err(why) => warnings.push(format!("a twin was left in place: {why}")),
+        }
+    }
+
+    let mut removed = 0;
+    let mut gone = std::collections::BTreeSet::new();
+    for rel in targets.into_iter().chain(twins.iter().map(String::as_str)) {
+        if let Err(why) = std::fs::remove_file(root.join(rel)) {
+            warnings.push(format!("cannot delete {rel}: {why}"));
+            skipped.push(rel.to_owned());
+            continue;
+        }
+        removed += 1;
+        gone.insert(owner_key(rel));
+        remove_empty_folders(&root, rel);
+    }
+    if let Some(state) = &mut state
+        && forget_manual_files(&root, state, &gone)
+        && let Err(why) = write_library_state(&root, state)
+    {
+        warnings.push(why);
+    }
+    if let Some(id) = bundle_id {
+        removed += remove_pack_lists(&root, id, &mut warnings);
+    }
+    Ok(obj([
+        ("removed", Value::Int(removed as i64)),
+        ("skipped", strings(&skipped)),
+        ("warnings", strings(&warnings)),
+    ]))
+}
+
 fn remove_mod(shared: &Shared, relative: &str) -> Answer {
     let root = shared.root()?;
     let _moving = shared.moving.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1283,6 +1600,22 @@ fn handle(shared: &Shared, request: &Value, dialog: FileDialog) -> Answer {
         }
         "deleteLibraryPackage" => delete_library_package(shared, text("id").unwrap_or_default()),
         "deleteMod" => delete_mod(shared, text("path").unwrap_or_default()),
+        "deletePack" => {
+            let paths: Vec<String> = request
+                .get("paths")
+                .and_then(Value::as_arr)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            delete_pack(
+                shared,
+                text("name").unwrap_or_default(),
+                &paths,
+                text("bundle_id"),
+            )
+        }
         "verify" => verify_file(&shared.root()?.join(text("path").unwrap_or_default())),
         "pickVerify" => match dialog
             .set_title("Choose a mod or a manifest")
@@ -1833,6 +2166,98 @@ mod tests {
         temp.write("native/mods/x.dll", b"same");
         delete_mod(&shared, "mods/x.dll").unwrap();
         assert!(!temp.has("mods/x.dll") && !temp.has("native/mods/x.dll"));
+    }
+
+    fn pack(shared: &Shared, paths: &[&str], id: Option<&str>) -> Answer {
+        let paths: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
+        delete_pack(shared, "Pack", &paths, id)
+    }
+
+    fn warned(answer: &Value, text: &str) -> bool {
+        answer
+            .get("warnings")
+            .and_then(Value::as_arr)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|w| w.contains(text))
+    }
+
+    #[test]
+    fn deleting_a_bundle_takes_its_files_lists_and_empty_folder() {
+        let (temp, shared) = Temp::new("pack");
+        temp.write("mods/suite/a.dll", b"a");
+        temp.write("native/mods/suite/a.dll", b"a");
+        temp.write("scripts/disabled/b.lua", b"b");
+        temp.write(
+            "suite-files.txt",
+            b"mods/suite/a.dll\nscripts/b.lua\nsuite-version.txt\n",
+        );
+        temp.write("suite-version.txt", b"1");
+        temp.write(
+            "ModLibrary/state.json",
+            br#"{"packages":{"m":{"manual":true,"files":{"mods/suite/a.dll":""}}}}"#,
+        );
+        let answer = pack(
+            &shared,
+            &["mods/suite/a.dll", "scripts/disabled/b.lua"],
+            Some("bundle:suite"),
+        )
+        .unwrap();
+        assert_eq!(answer.get("removed").and_then(Value::as_i64), Some(5));
+        assert!(!temp.0.join("mods/suite").exists() && !temp.0.join("native/mods/suite").exists());
+        assert!(temp.0.join("mods").is_dir() && temp.0.join("native/mods").is_dir());
+        assert!(!temp.has("suite-files.txt") && !temp.has("suite-version.txt"));
+        let state = read_library_state(&temp.0).unwrap();
+        assert!(state.get("packages").and_then(|p| p.get("m")).is_none());
+    }
+
+    #[test]
+    fn deleting_a_pack_refuses_protected_and_outside_paths() {
+        let (temp, shared) = Temp::new("packbad");
+        temp.write("mods/a.dll", b"a");
+        temp.write("mods/xinput1_4.dll", b"x");
+        temp.write("outside.dll", b"o");
+        for bad in [
+            "mods/xinput1_4.dll",
+            "mods/../outside.dll",
+            "outside.dll",
+            "C:/mods/a.dll",
+            "mods/a.dll:stream",
+            "mods\\a.dll",
+            "mods/nul.dll",
+        ] {
+            assert!(pack(&shared, &["mods/a.dll", bad], None).is_err(), "{bad}");
+        }
+        assert!(
+            temp.has("mods/a.dll") && temp.has("mods/xinput1_4.dll") && temp.has("outside.dll")
+        );
+    }
+
+    #[test]
+    fn deleting_a_pack_keeps_managed_files() {
+        let (temp, shared) = Temp::new("packowned");
+        temp.write("mods/a.dll", b"a");
+        temp.write("mods/b.dll", b"b");
+        temp.write(
+            "ModLibrary/state.json",
+            br#"{"packages":{"p":{"manual":false,"files":{"mods/a.dll":""}}}}"#,
+        );
+        temp.write("suite-manifest.txt", b"mods/a.dll\nmods/b.dll\n");
+        let answer = pack(&shared, &["mods/a.dll", "mods/b.dll"], Some("bundle:suite")).unwrap();
+        assert!(temp.has("mods/a.dll") && !temp.has("mods/b.dll"));
+        assert!(temp.has("suite-manifest.txt"));
+        assert!(warned(&answer, "mods/a.dll belongs to"));
+    }
+
+    #[test]
+    fn deleting_a_pack_keeps_a_differing_twin() {
+        let (temp, shared) = Temp::new("packtwin");
+        temp.write("mods/a.dll", b"one");
+        temp.write("native/mods/a.dll", b"two");
+        let answer = pack(&shared, &["mods/a.dll"], None).unwrap();
+        assert!(!temp.has("mods/a.dll") && temp.has("native/mods/a.dll"));
+        assert!(warned(&answer, "differs"));
     }
 
     #[test]
