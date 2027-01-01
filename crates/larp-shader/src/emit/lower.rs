@@ -4731,9 +4731,22 @@ pub fn host_on_wine() -> bool {
 /// `VK_EXT_descriptor_heap` an image fills all 32 bytes of its slot, and bytes 16..32 of the one
 /// we read there are, taken as a buffer's address and size, an address no memory has and 48 MiB,
 /// which passes the bounds check. Wine does not tell whether that extension is in use; without
-/// it the check costs a read and changes nothing.
+/// it the check should only cost a read (not measured).
 fn picks_need_a_buffer() -> bool {
-    host_is_amd() || host_on_wine()
+    host_is_amd() || lane_picks_checked()
+}
+
+static LANE_PICKS_CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the translator to ask `t255` for the slots each lane picks for itself as well. Only for a
+/// host that always binds that table: larp-gpu goes on without it where no memory for it was to be had.
+pub fn set_lane_picks_checked(on: bool) {
+    LANE_PICKS_CHECKED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether [`set_lane_picks_checked`] asked for it.
+fn lane_picks_checked() -> bool {
+    LANE_PICKS_CHECKED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 static HOST_RDNA2: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -20492,7 +20505,7 @@ impl<'a> Lower<'a> {
             && picks_need_a_buffer()
             && let Some(stride) = match heap_stride {
                 // Only where it was measured: other hosts keep what they had.
-                None if host_on_wine() => self.lane_stride(src)?,
+                None if lane_picks_checked() => self.lane_stride(src)?,
                 known => known,
             }
         {
