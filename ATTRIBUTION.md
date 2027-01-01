@@ -377,3 +377,10 @@ Native's `render/proton_eh.rs` draws on the Wine probe, descriptor limits and bu
 EngineHook contributors include Gamerviciado. Its lineage includes Leila from Darner.
 ## Native shader binding bridge
 The binding comparison in `docs/EH_DECOMPILER_ABI_MAP.md` and the register mapping in `crates/larp-pack/src/eh_abi_bridge.rs` draw on **EngineHook** (`SavageCore/EngineHook`, `a0f91fc` and `d20f72b`) and **EngineHook-Revamped** (`Volteone/EngineHook-Revamped`, `8246067`), GPL-3.0-or-later. Credit also goes to **Gamerviciado** and to **Darner** (Leila and the Native pack lineage), GPL-3.0-or-later. The bridge uses Tequila's existing pack writer and renderer conventions.
+## EngineHook shader tuning in Native
+The optional fog sampling rule and container cross-reference in `crates/larp-pack/src/eh_tuning_rows.rs` adapt
+`enginehook-shader-tuning` from [SavageCore/EngineHook](https://github.com/SavageCore/EngineHook)
+(`a0f91fc`, dev `d20f72b`) and [Volteone/EngineHook-Revamped](https://github.com/Volteone/EngineHook-Revamped)
+(`8246067`), GPL-3.0-or-later. The catalog includes Gamerviciado's single-value lamp tile rule and Volteone's
+fine hair pair. Tequila retains its own lamp history and its existing fine hair implementation from Darner,
+based on MochaMishu's LarpSandwich Native (GPL-3.0-or-later).

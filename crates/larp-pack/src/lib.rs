@@ -17,6 +17,7 @@ use larp_shader::{Container, FourCC, HwStage, NativeProgram};
 use pack_dedup::How;
 
 mod ballots;
+mod eh_tuning_rows;
 mod strands;
 pub mod bindings;
 pub mod eh_abi_bridge;
@@ -278,6 +279,7 @@ fn recipe_as(card: Card, how: How) -> String {
             recipe.push_str(&format!("\n{hash:016x} {version:016x}"));
         }
     }
+    eh_tuning_rows::recipe(&mut recipe);
     // (Last: a pack from before there were stretches ends here.)
     recipe.push_str(&stretches());
     recipe
@@ -415,7 +417,10 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
         out.push(raw.map_err(|why| missing(format!("its raw version: {why}"))));
     }
     match ours::of(hash, native.stage).filter(|_| !calibration && !SUN_TILES.contains(&hash)).map(|own| replaced(own, container, &native)) {
-        None => out.push(titles(stage, USUAL, None).map_err(missing)),
+        None => out.push(titles(stage, USUAL, None).map(|mut made| {
+            eh_tuning_rows::tune(container, &native, &mut made);
+            made
+        }).map_err(missing)),
         Some(Ok(host)) => {
             let made = |code: Vec<u8>, bindings, form| Made { hash, stage, bindings, code, ours: true, form, note: None };
             match bindings::written(&host, &native) {
@@ -1055,6 +1060,7 @@ mod tests {
         const LOOKED_AT: &str = "e850f0109d959b8a";
         const LOOKED_AT: &str = "40c6560f1f63b47d";
         const LOOKED_AT: &str = "21b834f4d0f96109";
+        const LOOKED_AT: &str = "5b1e3eaf71bdc8b1";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
@@ -1088,7 +1094,9 @@ mod tests {
             // (The finer hair's two programs came later as well, on lines of their own.)
             let version = of(blake3::hash(include_bytes!("strands.rs")).as_bytes());
             let hair = strands::HASHES.iter().filter(|_| strands::enabled()).map(|hash| format!("\n{hash:016x} {version:016x}")).collect::<String>();
-            *blake3::hash(format!("all {}{ours}{hair}{}", all.finalize().to_hex(), stretches()).as_bytes()).as_bytes()
+            let mut recipe = format!("all {}{ours}{hair}", all.finalize().to_hex());
+            eh_tuning_rows::recipe(&mut recipe);
+            *blake3::hash(format!("{recipe}{}", stretches()).as_bytes()).as_bytes()
         };
         for (word, same) in [
             ("nvidia-32+half", true),
