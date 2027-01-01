@@ -4125,7 +4125,7 @@ mod tests {
             let install = |address| assert!(v.buffer(slot, &BufferView { unordered: false, form: Form::Raw, address, count: 4, shift: 0, stride: 4 }));
             let bind = || (v.heaps(), v.card(slot), v.sampler_card(0), v.card(SYSTEM + STRIDES));
             type Bound = ([Option<ID3D12DescriptorHeap>; 2], D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE);
-            let run = |(root, state): &(ID3D12RootSignature, ID3D12PipelineState), heaps, handle: D3D12_GPU_DESCRIPTOR_HANDLE| {
+            let run = |(root, state): &(ID3D12RootSignature, ID3D12PipelineState), heaps: &[Option<ID3D12DescriptorHeap>; 2], handle: D3D12_GPU_DESCRIPTOR_HANDLE| {
                 // SAFETY: the handle belongs to the saved heap and the backing buffers live through execution.
                 gpu.run(|l| unsafe {
                     l.SetDescriptorHeaps(heaps);
