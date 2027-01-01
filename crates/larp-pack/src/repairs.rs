@@ -59,7 +59,7 @@ const fn repair(container: &str, row: &'static str, edits: fn() -> Vec<Edit>) ->
     Repair { container: bytes(container), row, edits, vgprs: 0, memory: 0 }
 }
 
-static REPAIRS: [Repair; 8] = [
+static REPAIRS: [Repair; 11] = [
     repair("4078fdca31351a73309d1fc78b2f6394753473258590509a349b0c8f05ac21fd", "turned-probes", turned_probes),
     repair("0606143b82b98517107dc4db8bfdd9476ca4f7712056ba598e0fc54c5b0b7609", "skin-tiles", || skin_compute(0x14c0, 0x14e4)),
     repair("71467c35bb721a2412465c2a3912be243ec9072eb3a9bbf86c7dd51072f1d361", "skin-tiles", || skin_compute(0x14c0, 0x14e4)),
@@ -68,6 +68,9 @@ static REPAIRS: [Repair; 8] = [
     Repair { memory: MORE, ..repair("5ed77e9e8f084deae69997ad1612b9a46642aea9bbd316824a8b8cccf66cb0ca", "light-texels", light_texels) },
     Repair { vgprs: 43, ..repair("b538852f58c993071d421cf8f0a279646fe640f20b6982fb305c1b643a1bcd51", "probe-depths", probe_depths) },
     Repair { vgprs: 27, ..repair("9453de2c1f865e27dfe1c7f7ea312c71edee25dd453af654f0e2dadd807018f3", "steady-halos", steady_halos) },
+    repair("d98ec8f21a943f44587cda12f75a891eb01e7563a36e02f07345fdf013070f6a", "water-texel", || water_speed(0x47c, &[0xF424_009E, 0xFA00_0018], [0x498, 0x4ac])),
+    repair("ee153b918d4ef2c917942c58d8fee2ee0d735a8b356648926bc878d574ff21a8", "water-texel", || water_speed(0x484, &[0xF424_00A2, 0xFA00_0018], [0x4a4, 0x4b0])),
+    repair("92b4790eb4c29f6d97367288b62466152f228e62093fe90f5fc60a4d0feb23e0", "water-texel", water_height),
 ];
 
 /// A literal behind the instruction, as an operand.
@@ -91,6 +94,10 @@ const fn sop2(op: u32, to: u32, a: u32, b: u32) -> u32 {
 const fn vop1(op: u32, to: u32, a: u32) -> u32 {
     0x7E00_0000 | to << 17 | op << 9 | a
 }
+/// Its answer is in VCC; `b` is a vector register's number.
+const fn vopc(op: u32, a: u32, b: u32) -> u32 {
+    0x7C00_0000 | op << 17 | b << 9 | a
+}
 /// `b` is a vector register's number.
 const fn vop2(op: u32, to: u32, a: u32, b: u32) -> u32 {
     op << 25 | to << 17 | b << 9 | a
@@ -104,13 +111,22 @@ const fn of(a: u32, b: u32, c: u32) -> u32 {
 const fn s_cmp_lt_u32(a: u32, b: u32) -> u32 {
     0xBF0A_0000 | b << 8 | a
 }
+const fn s_cmp_eq_u32(a: u32, b: u32) -> u32 {
+    0xBF06_0000 | b << 8 | a
+}
 
 const S_ADD_I32: u32 = 0x02;
 const S_SUB_I32: u32 = 0x03;
+const S_CSELECT_B32: u32 = 0x0A;
 const S_CSELECT_B64: u32 = 0x0B;
 const S_MUL_I32: u32 = 0x26;
 const S_NOP: u32 = 0xBF80_0000;
+/// Until every picture is read.
+const WAIT_IMAGES: u32 = 0xBF8C_3F70;
 
+const MOV: u32 = 0x01;
+const READFIRSTLANE: u32 = 0x02;
+const CVT_F32_U32: u32 = 0x06;
 const RCP: u32 = 0x2A;
 const CNDMASK: u32 = 0x01;
 const SUB: u32 = 0x04;
@@ -269,6 +285,57 @@ fn steady_halos() -> Vec<Edit> {
         S_NOP, // (The tables behind the code stay on 16 bytes.)
     ];
     vec![Edit { at: 0x2b0, has: &[0x0E20_0711], put }]
+}
+
+/// v`to`: the side of a texel of the water's maps, from a cell's in s`side`, the cells in s`cells` and the texels in `texels`. The title's own bits where
+/// there are as many of both. v`spare` and VCC are free. See `corrections/water_texel.rs`.
+const fn texels_side(to: u32, side: u32, cells: u32, texels: u32, spare: u32) -> [u32; 8] {
+    [
+        vop1(CVT_F32_U32, to, cells),
+        vop1(CVT_F32_U32, spare, texels),
+        vop1(RCP, spare, v(spare)),
+        vop2(MUL, to, side, to),
+        vop2(MUL, to, v(spare), to),
+        vop3(CMP_NE_U32, VCC),
+        of(cells, texels, 0),
+        vop2(CNDMASK, to, side, to),
+    ]
+}
+
+/// s2, s3: the side of a cell on each axis, which the program loads at `at` with `load` and divides the flow between two texels by, in v10 and v9 from the
+/// places `over` on. The cells are 8 bytes in front of it. s10: not 0 where the texels are not as many, and then s11 says how many they are. s6 to s9 and
+/// v12 to v14 are free there. (What asks s2 behind it, for how the height is shaped, asks it still.)
+fn water_speed(at: usize, load: &'static [u32], over: [usize; 2]) -> Vec<Edit> {
+    let cells = [load[0] & !(0x7F << 6) | 6 << 6, load[1] - 8];
+    let mut across = vec![s_cmp_eq_u32(10, k(0)), sop2(S_CSELECT_B32, 8, 6, 11), sop2(S_CSELECT_B32, 9, 7, 11)];
+    across.extend(texels_side(12, 2, 6, 8, 14));
+    across.extend(texels_side(13, 3, 7, 9, 14));
+    across.push(vop1(RCP, 10, v(12)));
+    vec![
+        Edit { at, has: load, put: [&cells, load].concat() },
+        Edit { at: over[0], has: &[0x7E14_5402], put: across },
+        Edit { at: over[1], has: &[0x7E12_5403], put: vec![vop1(RCP, 9, v(13))] },
+    ]
+}
+
+/// s32, s33: the cells, s34, s35: the side of one, in front of everything that is worked out from them; from there on the texels of the map in s16 to s23,
+/// and the side of one of those. v0 to v8 and v10 on are free. (A map that is not there has no texels, and reads as 0 wherever it is asked. The other map, in
+/// s8 to s15, has as many: one pass makes both. Asked for its size it would be the one that is read most, and the translation would give the two other
+/// registers.)
+fn water_height() -> Vec<Edit> {
+    let mut put = vec![
+        vop1(MOV, 0, k(0)),
+        0xF038_0308, // image_get_resinfo v[10:11], v0, s[16:23]
+        0x0004_0A00,
+        WAIT_IMAGES,
+    ];
+    for (cells, side, texels) in [(32, 34, 10), (33, 35, 11)] {
+        put.extend([vopc(CMP_NE_U32, k(0), texels), vop2(CNDMASK, texels, cells, texels)]);
+        put.extend(texels_side(12, side, cells, v(texels), 13));
+        put.extend([vop1(READFIRSTLANE, side, v(12)), vop1(READFIRSTLANE, cells, v(texels))]);
+    }
+    put.push(vop1(RCP, 0, 34));
+    vec![Edit { at: 0xa4, has: &[0x7E00_5422], put }]
 }
 
 fn word(code: &[u8], at: usize) -> Option<u32> {
@@ -487,7 +554,7 @@ pub(crate) fn repaired(hash: u64, container: &[u8]) -> Option<Vec<u8>> {
     repaired_as(Asked::of_environment(), hash, container)
 }
 
-fn repaired_as(asked: Asked, hash: u64, container: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn repaired_as(asked: Asked, hash: u64, container: &[u8]) -> Option<Vec<u8>> {
     let repair = rules(asked).find(|r| hash_of(r) == hash)?;
     if *blake3::hash(container).as_bytes() != repair.container {
         return None;

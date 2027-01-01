@@ -16,6 +16,7 @@ mod skin_tiles;
 mod steady_halos;
 mod turned_probes;
 mod untraced_neighbours;
+mod water_texel;
 
 /// The program as a row gets it.
 fn improved(b: Build) -> Clean {
