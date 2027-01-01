@@ -520,6 +520,39 @@ fn a_crash_while_moving_loses_nothing() {
 }
 
 #[test]
+fn writes_resume_after_a_locked_journal_prevents_replacement_and_reopen() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let folder = Folder::new("journal-lock");
+    let limits = Limits { seal_on_commit: true, ..limits(8 * MIB) };
+    let (mut disk, mut reader) = open(&folder, limits);
+    disk.commit(vec![put(1, 0, 5000)]);
+    assert!(get(&mut reader, 1).is_some());
+    let before = folder.bytes();
+    // Allow the existing writer, but deny replacement. Once it closes for
+    // the rename, hold the old journal read-only across the next two puts.
+    let no_delete = fs::OpenOptions::new().read(true).share_mode(3).open(folder.journal()).unwrap();
+    assert!(disk.save_use().is_err());
+    let no_write = fs::OpenOptions::new().read(true).share_mode(1).open(folder.journal()).unwrap();
+    drop(no_delete);
+    for _ in 0..2 {
+        disk.commit(vec![put(2, 0, 5000)]);
+        assert!(disk.failed.take().is_some());
+        assert_eq!(folder.bytes(), before);
+        assert!(get(&mut reader, 2).is_none());
+    }
+    drop(no_write);
+    disk.commit(vec![put(2, 0, 5000)]);
+    assert!(disk.failed.is_none());
+    assert_eq!((disk.stats.written, disk.stats.refused), (2, 2));
+    drop((disk, reader));
+    let (_disk, mut reader) = open(&folder, limits);
+    for n in 1..=2 {
+        assert_eq!(get(&mut reader, n), Some(payload(n, 0, 5000)));
+    }
+}
+
+#[test]
 fn a_rewrite_that_did_not_end_changes_nothing() {
     let folder = Folder::new("rewrite");
     let (mut disk, _) = open(&folder, limits(8 * MIB));

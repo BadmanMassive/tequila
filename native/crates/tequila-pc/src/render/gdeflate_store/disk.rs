@@ -352,10 +352,24 @@ impl Disk {
         self.active_writer.take().map_or(Ok(()), |(_, file)| file.sync_data())
     }
 
+    /// A failed replacement can leave the old journal temporarily locked by
+    /// another process. Retry on the next write without creating a blank one.
+    fn ensure_journal(&mut self) -> io::Result<()> {
+        if self.journal.is_none() {
+            let file = OpenOptions::new().read(true).write(true).open(self.dir.join(JOURNAL))?;
+            if file.metadata()?.len() != self.journal_len {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            self.journal = Some(file);
+        }
+        Ok(())
+    }
+
     fn append_records(&mut self, records: &[Record], flush: bool) -> io::Result<()> {
         if records.is_empty() {
             return Ok(());
         }
+        self.ensure_journal()?;
         let bytes = image(records);
         let Some(journal) = &self.journal else { return Err(ErrorKind::NotFound.into()) };
         let written = write_at(journal, &bytes, self.journal_len).and_then(|()| if flush { journal.sync_data() } else { Ok(()) });
@@ -385,7 +399,6 @@ impl Disk {
         if let Err(e) = fs::rename(&fresh, &path) {
             drop(file);
             let _ = fs::remove_file(&fresh);
-            self.journal = Some(OpenOptions::new().read(true).write(true).open(&path)?);
             return Err(e);
         }
         self.journal = Some(file);
@@ -604,6 +617,11 @@ impl Disk {
 
     /// Answers how many were written.
     fn write(&mut self, puts: Vec<(Put, [u8; 32])>) -> u64 {
+        // Don't leave an unrecorded segment per batch while the journal is locked.
+        if let Err(e) = self.ensure_journal() {
+            self.failed = Some(e);
+            return 0;
+        }
         if let Err(e) = self.room(puts.iter().map(|(put, _)| pages(put.stored.len() as u64)).sum(), puts.len()) {
             self.failed = Some(e);
             return 0;
