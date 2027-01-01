@@ -1606,6 +1606,8 @@ fn main() {
             mods::move_mod,
             mods::set_mods_off,
             mods::open_mods_folder,
+            mods::mod_tool_status,
+            mods::open_mod_tool,
             marketplace::marketplace_use_language,
             marketplace::marketplace_browse,
             marketplace::marketplace_mod_detail,

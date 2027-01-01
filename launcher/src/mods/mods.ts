@@ -91,6 +91,9 @@ interface InstallReport {
   notes: string[]
 }
 
+/** `mod_tool_status`, named as the Rust side sends it. */
+interface ToolStatus { found: boolean, path: string, bisect_active: boolean, safe_mode: boolean, pending: boolean }
+
 /** What main.ts lends to this page. */
 export interface ModsHost {
   config(): unknown
@@ -140,8 +143,11 @@ export function createModsPage(host: ModsHost): ModsPage {
   /** Sources waiting for the player to agree to what was previewed. */
   let pending: { sources: string[]; preview: Preview } | undefined
   let notes: string[] = []
+  let tool: ToolStatus | undefined
 
   function summary() {
+    if (tool?.bisect_active) return 'Bisect running'
+    if (tool?.pending) return 'Recovery needed'
     const lib = list?.library
     if (!lib) return ""
     if (lib.crashed) return "Last launch failed · Recovery"
@@ -153,7 +159,19 @@ export function createModsPage(host: ModsHost): ModsPage {
     host.changed?.(summary())
     if (host.visible()) host.redraw()
   }
-  const locked = () => busy || host.active?.() || !list || !!list.gameFolder
+  const locked = () => busy || host.active?.() || !list || !!list.gameFolder || !!tool?.bisect_active
+
+  const TOOL_MISSING = 'tequila-modtool.exe was not found. Put it in the tools folder beside the launcher.'
+  const toolButton = () => !tool ? ''
+    : `<button type="button" class="btn sm" data-action="mods-tool-open" title="${esc(tool.found ? tool.path : TOOL_MISSING)}" ${tool.found ? '' : 'disabled'}>Open Mod Tool</button>`
+
+  async function readTool(): Promise<ToolStatus | undefined> {
+    try {
+      return await invoke<ToolStatus>('mod_tool_status', { config: host.config() })
+    } catch {
+      return undefined
+    }
+  }
 
   function problemText({ code, names }: ModProblem): string {
     if (code !== 'missingDlls') return strings[code]
@@ -398,16 +416,19 @@ export function createModsPage(host: ModsHost): ModsPage {
       `<button type="button" class="btn sm ${primary ? 'primary' : 'ghost'}" data-work="${op}" data-id="${esc(id)}" ${lock || (disabled ? 'disabled' : '')}>${esc(label)}</button>`
     const enabled = packages.filter(p => p.enabled).length
     const issues = (list?.compatibility?.warnings.filter(w => !lib.ignored.includes(w)).length ?? 0) + packages.filter(p=>p.enabled && missing[p.id]?.length).length
-    const off = lib.safe || lib.active === 'Vanilla' || list?.allOff || list?.envOff
-    const profile = lib.safe ? 'Safe mode' : list?.allOff || list?.envOff ? 'Mods off' : lib.active || 'Current setup'
+    // Play leaves Safe mode and Vanilla aside while a bisect decides what loads.
+    const bisect = !!tool?.bisect_active
+    const off = (!bisect && (lib.safe || lib.active === 'Vanilla')) || list?.allOff || list?.envOff
+    const profile = list?.allOff || list?.envOff ? 'Mods off' : bisect ? 'Bisect running' : lib.safe ? 'Safe mode' : lib.active || 'Current setup'
     const missingDeps = [...new Set(packages.filter(p=>p.enabled).flatMap(p=>missing[p.id]||[]))]
     const needs = (dep: string) => dep.startsWith('vise') ? 'vise' : dep === 'vicehook.dll' ? 'vicehook' : dep === 'phone-kit.asi' ? 'phone-kit' : ''
     const available = releases.filter(r=>!selected(r.id) || selected(r.id)?.version !== r.version)
-    const changes = available.filter(r=>selected(r.id))
+    const changes = available.filter(r=>selected(r.id) || lib.hosts.includes(r.id))
     const page = (s:string) => `<button type="button" data-work="page" data-id="${s}" aria-pressed="${section===s}">${s}${s==='Installed'? ` <span>${packages.length}</span>` : s==='Diagnostics' && issues ? ` <span>${issues}</span>` : ''}</button>`
     const bar = `<div class="v-toolbar">
-        <div class="v-count"><strong>${esc(profile)}</strong><span>${off?'No mods on next launch':`${enabled} of ${packages.length} enabled`}</span></div>
+        <div class="v-count"><strong>${esc(profile)}</strong><span>${off?'No mods on next launch':bisect?'The bisect decides what loads':`${enabled} of ${packages.length} enabled`}</span></div>
         <div class="v-tools">
+          ${toolButton()}
           <button type="button" class="btn sm" data-work="undo" title="${esc(lib.undo === null ? strings.undoNothing : fill(strings.undoTitle, lib.undo))}" ${lock || (lib.undo === null ? 'disabled' : '')}>${strings.undo}</button>
           <button type="button" class="btn sm" data-action="mods-refresh" title="Rescan installed files" aria-label="Refresh" ${busy?'disabled':''}>${icons.refresh}</button>
           <button type="button" class="btn sm" data-action="mods-add-folder" ${lock}>${icons.folder} Add folder</button>
@@ -420,11 +441,14 @@ export function createModsPage(host: ModsHost): ModsPage {
       <div class="v-name"><strong data-no-i18n>${esc(title)}</strong><span data-no-i18n>${esc(meta)}</span></div>
       <span class="v-state ${tag}">${esc(status)}</span><div class="v-controls">${tools}</div>${below}</div>`
     const search=`<label class="v-search"><input type="search" id="v-filter" placeholder="Find a mod or file" aria-label="Search mods" value="${esc(query)}"></label>`
-    let head = lib.error ? note(lib.error,action('recover','','Recover')) : ''
+    let head = lib.error ? note(lib.error,action('recover','','Recover')+(tool?.pending?action('discard_journal','','Discard recovery'):'')) : ''
+    if (!lib.error && tool?.pending) head+=note('An earlier mod change did not finish. Recover it or discard recovery to keep your files.',action('recover','','Recover')+action('discard_journal','','Discard recovery'))
+    if (tool?.bisect_active) head+=note('A bisect is running in Tequila Mod Tool. Finish or stop it before changing mods here.')
+    if (bisect && tool && !tool.found) head+=note(TOOL_MISSING)
     if (host.active?.()) head+=note('Close the game before changing files.')
     if (busy) head+=note(working || (installing ? 'Checking and installing files…' : 'Applying changes…'))
     if (lib.crashed) head+=note('Last launch exited with an error. Review the log or try Safe mode.',action('page','Diagnostics','Review'))
-    if (off) head+=note('Mod loading is off. Your selection is saved.',lib.safe?action('safe','','Leave safe mode'):lib.active==='Vanilla'?action('preset','Custom','Use Custom'):list?.allOff?'<button class="btn sm" data-action="mods-all-on">Enable mods</button>':'')
+    if (off) head+=note('Mod loading is off. Your selection is saved.',lib.safe?action('safe_off','','Leave safe mode'):lib.active==='Vanilla'?action('preset','Custom','Use Custom'):list?.allOff?'<button class="btn sm" data-action="mods-all-on">Enable mods</button>':'')
     if (confirm) {
       const r=releases.find(x=>x.id===confirm?.id)
       const msg=confirm.op==='install' && r ? `Install ${r.name} ${r.version} from ${new URL(r.url).hostname}? The archive is checked against SHA-256. Plugins run with the game.${r.id==='phone-kit'?' Includes the Phone Kit host executable.':''}` : `Remove ${selected(confirm.id)?.title}? The library keeps a copy for rollback.`
@@ -463,10 +487,11 @@ export function createModsPage(host: ModsHost): ModsPage {
       body+=(browse?releases:changes).map(r=>{
         const p=selected(r.id)
         const external = !p && lib.hosts.includes(r.id)
-        const same=external || p?.version===r.version
+        // The version of a loader the library did not install is unknown, so it may be old.
+        const same=p?.version===r.version
         const needed=missingDeps.some(d=>needs(d)===r.id)
         const url=new URL(r.url)
-        return line(r.name,r.version+' · '+url.hostname+' · SHA-256',same?'':action('install',r.id,p?'Review version':'Install',needed),external?'On disk':same?'Installed':needed?'Required':'','on')
+        return line(r.name,r.version+' · '+url.hostname+' · SHA-256',same?'':action('install',r.id,p?'Review version':'Install',needed),external?'On disk':same?'Installed':needed?'Required':'',external?'idle':'on')
       }).join('')||note('No alternative versions listed in the connected catalog.')
       if(browse){
         body+=`<h3>Compatibility profiles · ${lib.catalog.length}</h3>`+lib.catalog.map(([id,n,f])=>line(n,f,'',selected(id)?'Detected':'Profile only',selected(id)?'on':'idle')).join('')
@@ -512,6 +537,16 @@ export function createModsPage(host: ModsHost): ModsPage {
       else if(op==='remove') notes=['Removed. Restore from Updates → Version history.']
       redraw()
     }
+  }
+  /** The mod tool may have switched the package already, and `toggle` only flips. */
+  async function setPackage(id: string, enabled: boolean) {
+    if (busy) { host.notice(strings.busy, true); redraw(); return }
+    busy = true
+    await refresh()
+    busy = false
+    const current = selected(id)
+    if (current && current.enabled !== enabled) await manage('toggle', id)
+    else redraw()
   }
   async function workspace(button:HTMLElement) {
     const {work:op,id=''}=button.dataset
@@ -580,6 +615,7 @@ export function createModsPage(host: ModsHost): ModsPage {
           ${list ? `<div class="runtimes-dir"><span class="runtimes-dir-text" title="${esc(list.dir)}" data-no-i18n>${esc(list.dir)}</span></div>` : ''}
         </div>
         <div class="runtimes-top-actions">
+          ${toolButton()}
           <button type="button" class="btn sm primary" data-action="mods-add" ${lock}>${icons.upload}<span>${strings.addFiles}</span></button>
           <button type="button" class="btn sm" data-action="mods-add-folder" ${lock}>${icons.folder}<span>${strings.addFolder}</span></button>
           <button type="button" class="btn sm" data-action="mods-folder" ${list ? '' : 'disabled'}>${icons.folder}<span>${strings.openFolder}</span></button>
@@ -601,18 +637,26 @@ export function createModsPage(host: ModsHost): ModsPage {
     if (!locked() && list?.library?.gone.length) await manage('tidy')
   }
 
-  async function refresh(): Promise<void> {
+  /** `onlyChanged` skips the redraw when nothing differs, which keeps typed text. */
+  async function refresh(onlyChanged = false): Promise<void> {
+    const before = onlyChanged ? JSON.stringify([list, tool, failed]) : ''
     const mine = ++request
+    const status = readTool()
     try {
       const next = await invoke<ModList>('list_mods', { config: host.config() })
+      const nextTool = await status
       if (mine !== request) return
+      tool = nextTool
       list = next
       failed = undefined
     } catch (error) {
+      const nextTool = await status
       if (mine !== request) return
+      tool = nextTool
       list = undefined
       failed = String(error)
     }
+    if (onlyChanged && before === JSON.stringify([list, tool, failed])) return
     redraw()
   }
 
@@ -730,6 +774,11 @@ export function createModsPage(host: ModsHost): ModsPage {
     }
   }).catch(error => console.warn('Drag and drop is not available', error))
 
+  // The mod tool switches mods and runs bisects, so look again on return.
+  window.addEventListener('focus', () => {
+    if (host.visible() && !busy) void refresh(true)
+  })
+
   // (`toggle` does not bubble.)
   document.addEventListener('toggle',e=>{
     const details=e.target
@@ -763,6 +812,7 @@ export function createModsPage(host: ModsHost): ModsPage {
     reset() {
       confirm=undefined; section="Installed"; query=""
       list = undefined
+      tool = undefined
       failed = undefined
       pending = undefined
       editor = undefined
@@ -789,6 +839,13 @@ export function createModsPage(host: ModsHost): ModsPage {
         case 'mods-notes-dismiss':
           notes = []
           redraw()
+          return true
+        case 'mods-tool-open':
+          try {
+            await invoke('open_mod_tool', { config: host.config() })
+          } catch (error) {
+            host.notice(error, true)
+          }
           return true
         case 'mods-folder':
           await invoke('open_mods_folder', { config: host.config() })
@@ -825,7 +882,7 @@ export function createModsPage(host: ModsHost): ModsPage {
         confirm={op:'install',id:'vise'};redraw()
         return true
       }
-      if(input.dataset.vtoggle){void manage('toggle',input.dataset.vtoggle);return true}
+      if(input.dataset.vtoggle){void setPackage(input.dataset.vtoggle,(input as HTMLInputElement).checked);return true}
       if (input.dataset.modProfile) {
         void change('set_mod_profile', { id: input.dataset.modProfile, enabled: (input as HTMLInputElement).checked })
         return true

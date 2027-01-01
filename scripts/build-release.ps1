@@ -239,11 +239,12 @@ $launcherExe = Join-Path $launcherTargetDir 'release\tequila-launcher.exe'
 
 # The native version: the library the game's program begins in, the tool that makes that program on
 # the player's PC, and Microsoft's Direct3D runtime. Nothing made from the game (render.pack,
-# native\tequila.exe) is ever packaged. The launcher's updater takes exactly these three
-# (launcher/src-tauri/src/native.rs, SHIPPED).
+# native\tequila.exe) is ever packaged. With them go the external mod host and the mod tool (tools\).
+# The launcher's updater takes exactly these files of native\ (launcher/src-tauri/src/native.rs,
+# SHIPPED) and of tools\ (updater.rs).
 $nativeTargetDir = Join-Path $TargetDir 'native'
 $nativeOutput = Join-Path $nativeTargetDir "$targetTriple\release"
-$nativeBuilt = @('tequila_native.dll', 'tequila-native.exe')
+$nativeBuilt = @('tequila_native.dll', 'tequila-native.exe', 'tequila_modhost.dll', 'tequila-modtool.exe')
 if (-not $D3D12Core) { $D3D12Core = Join-Path $repo 'D3D12\D3D12Core.dll' }
 $D3D12Core = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($D3D12Core)
 $d3d12License = Join-Path (Split-Path -Parent $D3D12Core) 'LICENSE.txt'
@@ -264,6 +265,9 @@ $nativeFiles = [ordered]@{
     'native/tequila_native.dll' = Join-Path $nativeOutput 'tequila_native.dll'
     'native/tequila-native.exe' = Join-Path $nativeOutput 'tequila-native.exe'
     'native/D3D12/D3D12Core.dll' = $D3D12Core
+    # (Cargo names a library with underscores; it ships with a hyphen.)
+    'native/tequila-modhost.dll' = Join-Path $nativeOutput 'tequila_modhost.dll'
+    'tools/tequila-modtool.exe' = Join-Path $nativeOutput 'tequila-modtool.exe'
 }
 $directStorageLicense = $null
 if (-not $DirectStorageDir) {
@@ -381,6 +385,8 @@ if ($SkipBuild) {
     if ($Lto -eq 'fat') { $nativeEnv.CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1' }
     Invoke-Build (Join-Path $repo 'native') $nativeEnv { cargo build --release --locked -p tequila-game --lib --target $targetTriple }
     Invoke-Build (Join-Path $repo 'native') $nativeEnv { cargo build --release --locked -p tequila-game --bin tequila-native --target $targetTriple }
+    Invoke-Build (Join-Path $repo 'native') $nativeEnv { cargo build --release --locked -p tequila-modhost --target $targetTriple }
+    Invoke-Build (Join-Path $repo 'native') $nativeEnv { cargo build --release --locked -p tequila-modtool --target $targetTriple }
     foreach ($name in $nativeBuilt) {
         if (-not (Test-Path -LiteralPath (Join-Path $nativeOutput $name) -PathType Leaf)) {
             throw "The native build made no $name in '$nativeOutput'."
@@ -541,7 +547,8 @@ $rootFiles = @('tequila.exe', 'tequila-launcher.exe', 'LICENSE', 'ATTRIBUTION.md
 $subfolders = @{
     'scripts' = '^get-runtimes\.ps1$'
     'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS|(D3D12|DirectStorage|libdeflate|opus|RenoDX|faster-startup)-LICENSE)\.txt$'
-    'native' = '^(tequila_native\.dll|tequila-native\.exe|dstorage\.dll|dstoragecore\.dll)$'
+    'native' = '^(tequila_native\.dll|tequila-native\.exe|tequila-modhost\.dll|dstorage\.dll|dstoragecore\.dll)$'
+    'tools' = '^tequila-modtool\.exe$'
     'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface|cbvs|srvs|tsrvs|tuavs)$'
 }
 $copies = [ordered]@{

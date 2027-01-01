@@ -283,6 +283,15 @@ fn set_up() -> Result<Option<usize>, String> {
         // VISE initializes its bridge in parallel with device setup.
         // Classic clients register before profile resolution and game entry.
         vicehook_clients.finish();
+        for conflict in larp_loader::hook_guard::verify_recorded("late-plugins") {
+            tracing::warn!(
+                site = format_args!("{:#x}", conflict.site),
+                previous_owner = %conflict.prev_owner,
+                mod_name = %conflict.new_owner,
+                kind = ?conflict.kind,
+                "mods: inline hook overwritten"
+            );
+        }
         render::install(base, &places)?;
         panels::install();
         advice::begins();

@@ -31,6 +31,7 @@ mod script_null;
 mod detour;
 pub mod ps5_rumble;
 pub mod vehicle_notch;
+pub mod hook_guard;
 mod hooks;
 pub mod prepare;
 mod after;

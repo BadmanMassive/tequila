@@ -109,7 +109,8 @@ fn vacant(root: &Path, rel: &str, target: &str, hash: &str) -> Result<Option<Str
 /// Adds the missing Native copies of the library's packages. One whose place is
 /// taken is skipped and noted, so that it never stops a change.
 pub(super) fn mirror(root: &Path, lib: &mut Library, notes: &mut Vec<String>) -> Result<bool> {
-    if !runner(root, lib) {
+    let full = runner(root, lib);
+    if !full && !root.join("native").is_dir() {
         return Ok(false);
     }
     let claimed = claimed(&installer::claims(root));
@@ -126,7 +127,11 @@ pub(super) fn mirror(root: &Path, lib: &mut Library, notes: &mut Vec<String>) ->
         for (rel, hash) in &package.files {
             let target = format!("native/{rel}");
             let key = filekey(&target);
-            if !mirrored(rel) || mine.contains(&key) {
+            // Scripts and plugins run without the loader that reads the assets.
+            let code = ["scripts/", "plugins/", "profiles/"]
+                .iter()
+                .any(|a| rel.starts_with(a));
+            if !(code || full && mirrored(rel)) || mine.contains(&key) {
                 continue;
             }
             let free = !owned.contains(&key) && !claimed.contains_key(&key);
@@ -247,6 +252,22 @@ mod tests {
         assert!(!root.join("native").join(TEX).exists());
         action(root, "toggle", &id, "")?;
         assert_eq!(fs::read(root.join("native").join(TEX))?, b"one");
+        Ok(())
+    }
+
+    #[test]
+    fn a_disabled_package_keeps_no_identical_native_copy() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let src = root.join("one");
+        put(&src, "scripts/a.luau", b"a")?;
+        add(root, &[src], false, None)?;
+        let id = read(root)?.last;
+        put(root, "native/scripts/a.luau", b"a")?;
+        action(root, "toggle", &id, "")?;
+        assert!(!root.join("native/scripts/a.luau").exists());
+        action(root, "toggle", &id, "")?;
+        assert_eq!(fs::read(root.join("native/scripts/a.luau"))?, b"a");
         Ok(())
     }
 
