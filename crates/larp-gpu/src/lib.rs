@@ -57,6 +57,7 @@ pub(crate) mod fgqueue;
 #[allow(dead_code)]
 pub(crate) mod ramtrim;
 mod leaf_shadows;
+mod fogsmooth;
 pub(crate) mod raw_shadows;
 #[allow(dead_code)]
 pub(crate) mod rrdecode;

@@ -143,7 +143,7 @@ pub(crate) const LAYOUT_RENDER_TARGET: u32 = 2;
 pub(crate) const LAYOUT_UNORDERED_ACCESS: u32 = 3;
 const LAYOUT_DEPTH_STENCIL_WRITE: u32 = 4;
 const LAYOUT_DEPTH_STENCIL_READ: u32 = 5;
-const LAYOUT_SHADER_RESOURCE: u32 = 6;
+pub(crate) const LAYOUT_SHADER_RESOURCE: u32 = 6;
 pub(crate) const LAYOUT_COPY_SOURCE: u32 = 7;
 pub(crate) const LAYOUT_COPY_DEST: u32 = 8;
 const LAYOUT_RESOLVE_SOURCE: u32 = 9;
@@ -273,6 +273,23 @@ impl Texture {
 
 /// Every subresource of a texture, as a barrier's range.
 pub(crate) const WHOLE: [u32; 6] = [ALL_SUBRESOURCES, 0, 0, 0, 0, 0];
+
+/// Whole-texture enhanced barrier helper for layer-internal compute passes.
+pub(crate) fn whole_transition(
+    resource: &ID3D12Resource,
+    sync: [u32; 2],
+    access: [u32; 2],
+    layout: [u32; 2],
+) -> Texture {
+    Texture {
+        sync,
+        access,
+        layout,
+        resource: resource.as_raw(),
+        sub: WHOLE,
+        flags: 0,
+    }
+}
 
 /// The title layouts in which the title writes a texture (target,
 /// unordered access, depth write, copy and resolve destination, including
