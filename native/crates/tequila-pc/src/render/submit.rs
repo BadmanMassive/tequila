@@ -1367,7 +1367,7 @@ impl Submission {
                     super::crash::ended(&self.device, "nothing that was sent to the card comes back");
                 }
                 gone = true;
-                tracing::error!("PC renderer: the card's device is gone: nothing that was sent to it comes back{}", super::trail::stopped());
+                tracing::error!("PC renderer: the card's device is gone: nothing that was sent to it comes back{}{}", super::trail::stopped(), super::gdeflate_loader::stopped());
                 std::thread::sleep(ANOTHER);
                 continue;
             }

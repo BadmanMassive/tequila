@@ -334,6 +334,8 @@ pub(super) struct Loader {
     broken: Mutex<HashSet<(Content, [u32; 14])>>,
     underway: Arc<AtomicU32>,
     batches: Mutex<Batches>,
+    /// How far the fence was when somebody last looked. (Once the card is gone it says nothing any more.)
+    seen: AtomicU64,
     counts: Counts,
 }
 
@@ -388,6 +390,7 @@ impl Loader {
             broken: Mutex::default(),
             underway: Arc::default(),
             batches: Mutex::default(),
+            seen: AtomicU64::new(0),
             counts: Counts::default(),
         }
     }
@@ -496,7 +499,11 @@ impl Loader {
 
     /// What came of it, as far as the fence says. (The fence first: a status is the batch's own only after that.)
     fn look(&self, s: &Supply) -> Came {
-        match self.wire.reached() {
+        let reached = self.wire.reached();
+        if reached != u64::MAX {
+            self.seen.fetch_max(reached, Relaxed);
+        }
+        match reached {
             u64::MAX => Came::Lost,
             at if s.batch == 0 || at < s.batch => Came::Early,
             _ => match self.wire.status(status_of(s.batch)) {
@@ -533,6 +540,17 @@ impl Loader {
         s.parts.iter().map(one).collect()
     }
 
+    /// Whether DirectStorage was at work when the card stopped: no list of ours tells of what it has the card unpack.
+    fn stopped(&self) -> String {
+        // (Whoever holds the lock may wait for the card that is gone.)
+        let Ok(batches) = self.batches.try_lock() else { return "; DirectStorage was being asked for textures".into() };
+        let (ended, seen) = (batches.ended, self.seen.load(Relaxed));
+        match ended.saturating_sub(seen) {
+            0 => format!("; DirectStorage had nothing to unpack (all {ended} batches were through)"),
+            n => format!("; DirectStorage may have been unpacking textures: {n} of {ended} batches were not known to be through"),
+        }
+    }
+
     pub(super) fn line(&self) -> String {
         let c = &self.counts;
         let n = |why: Live| c.lives[why as usize].load(Relaxed);
@@ -553,6 +571,11 @@ impl Loader {
             self.wanted.dropped.load(Relaxed),
         )
     }
+}
+
+/// For the end of a message about a card that stopped. Nothing without the cache.
+pub(super) fn stopped() -> String {
+    with(Loader::stopped).unwrap_or_default()
 }
 
 fn status_of(batch: u64) -> u32 {
@@ -1428,10 +1451,12 @@ mod tests {
         }
         assert_eq!((lock(&said.requests).len(), lock(&said.ended).clone()), (8, vec![(1, 1)]), "eight levels in one batch");
         assert!(!b.shown(h) && !b.shown(twin) && b.filled.is_empty());
+        assert_eq!(stopped(), "; DirectStorage may have been unpacking textures: 1 of 1 batches were not known to be through");
         said.come(1, 0);
         b.settle();
         assert!(b.shown(h) && b.shown(twin));
         assert_eq!((b.loader.underway.load(Relaxed), b.loader.counts.failed.load(Relaxed)), (0, 0));
+        assert_eq!(stopped(), "; DirectStorage had nothing to unpack (all 1 batches were through)");
         assert!(b.card.line().contains("1 textures from the GDeflate cache"), "{}", b.card.line());
         assert_eq!(b.gpu.complaints(), Vec::<String>::new());
     }
