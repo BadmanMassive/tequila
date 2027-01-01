@@ -407,7 +407,7 @@ pub(super) fn triggers() -> Triggers {
     if intensity == super::ps5_trigger::Intensity::Off {
         return Triggers::default();
     }
-    let raw = off_the_map(per_trigger(lock_triggers(&HOOKED), lock_triggers(&LEVELS)), crate::mouselook::map_active());
+    let raw = off_the_map(per_trigger(in_style(lock_triggers(&HOOKED)), lock_triggers(&LEVELS)), crate::mouselook::map_active());
     Triggers {
         left: super::ps5_trigger::scale_encoded(raw.left, intensity),
         right: super::ps5_trigger::scale_encoded(raw.right, intensity),
@@ -424,6 +424,12 @@ fn per_trigger(built: Triggers, levels: Triggers) -> Triggers {
         left: pick(built.left, levels.left),
         right: pick(built.right, levels.right),
     }
+}
+
+/// The title's effects in the style the player asks for (`LARP_DS_TRIGGER_STYLE`).
+fn in_style(title: Triggers) -> Triggers {
+    let [left, right] = larp_triggers::effects([title.left, title.right]);
+    Triggers { left, right }
 }
 
 /// No trigger effect while the title's map is open: the triggers zoom it, and the
@@ -596,6 +602,7 @@ pub(super) fn install_hook() {
     unsafe {
         larp_loader::vehicle_notch::install(base, size, log, active);
         larp_loader::ps5_rumble::install(base, size, active);
+        larp_triggers::install(base, size, |call, is, hook| larp_loader::call_site(call, is, hook).map_err(|error| error.to_string()));
     }
 }
 
@@ -3357,6 +3364,31 @@ mod tests {
         // Switching back to strong restores the original full-strength effect immediately.
         set_live_trigger_intensity("strong");
         assert_eq!(triggers().right, weapon);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_enhanced_style_reaches_the_pad() {
+        if std::env::var("LARP_DS_TRIGGER_STYLE").as_deref() != Ok("enhanced") {
+            let this = concat!(module_path!(), "::the_enhanced_style_reaches_the_pad").split_once("::").unwrap().1;
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([this, "--exact"])
+                .env("LARP_DS_TRIGGER_STYLE", "enhanced")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        CONNECTED_NOW.store(true, std::sync::atomic::Ordering::Release);
+        let wall = |start, end, strength| super::super::ps5_trigger::encode(super::super::ps5_trigger::Trigger::Weapon { start, end, strength });
+        *HOOKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Triggers { left: [0; 11], right: wall(2, 6, 8) };
+        assert_eq!(triggers().right, wall(2, 6, 8), "nothing is known of the weapon yet");
+        larp_triggers::holds(0x18d5_fa97);
+        assert_eq!(triggers().right, wall(3, 5, 5), "a pistol");
+        // The player's strength goes for these too.
+        set_live_trigger_intensity("weak");
+        assert!(triggers().right[3] < wall(3, 5, 5)[3]);
     }
 
     #[cfg(windows)]

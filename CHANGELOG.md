@@ -1,4 +1,5 @@
-# Changelog — Tequila
+# Chang- **Trigger Style for the DualSense (Classic and Native, off by default):** Enhanced gives each kind of gun its own trigger pull, makes the brake pulse while the wheels lock, and lets a change of gear be felt on the gas. In the launcher under Controls, or `LARP_DS_TRIGGER_STYLE=enhanced`. Adapted from Enhanced DualSense by **lagman**, without needing a mod.
+elog — Tequila
 
 ## v1.2.0-rc2 (2027-01-01)
 

@@ -219,6 +219,8 @@ pub struct LaunchOptions {
     pub pad_menu_chord: String,
     pub ds_triggers: bool,
     pub ds_trigger_strength: String,
+    /// `ps5` (the game's own effects) or `enhanced` (`LARP_DS_TRIGGER_STYLE`).
+    pub ds_trigger_style: String,
     pub ds_lightbar: String,
     pub xbox_led: String,
     /// Off stops the Xbox trigger motors alone (`LARP_IMPULSE_TRIGGERS=0`); grip rumble stays.
@@ -417,6 +419,7 @@ impl Default for LaunchOptions {
             pad_menu_chord: String::new(),
             ds_triggers: true,
             ds_trigger_strength: "strong".into(),
+            ds_trigger_style: "ps5".into(),
             ds_lightbar: "dynamic".into(),
             xbox_led: "auto".into(),
             xbox_triggers: true,

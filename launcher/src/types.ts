@@ -106,6 +106,7 @@ export interface LaunchOptions {
   sharpShadows: boolean
   dsTriggers: boolean
   dsTriggerStrength: string
+  dsTriggerStyle: string
   dsLightbar: string
   xboxLed: string
   xboxTriggers: boolean

@@ -211,6 +211,25 @@ unsafe fn vehicle(base: usize, now: Option<Vehicle>) {
     VEHICLE_AT.store(now_ms, Ordering::Relaxed);
 }
 
+/// Tells the DualSense's Enhanced trigger style how the wheels slip under the brakes, after the game's script update.
+///
+/// # Safety
+/// As [`vehicle`]'s.
+unsafe fn for_trigger_style(base: usize) {
+    static WHEELS: Mutex<wheels::Detector> = Mutex::new(wheels::Detector::NEW);
+    static AT: AtomicU64 = AtomicU64::new(0);
+    let now = now_ms();
+    // SAFETY: the caller's promise.
+    if !larp_triggers::wants_wheels() || now < AT.load(Ordering::Relaxed) + APART_MS || unsafe { crate::mouselook::paused(base) } {
+        return;
+    }
+    AT.store(now, Ordering::Relaxed);
+    let (throttle, brake) = (load(&THROTTLE), load(&BRAKE));
+    // SAFETY: the caller's promise.
+    let slip = unsafe { WHEELS.lock().unwrap_or_else(PoisonError::into_inner).read(base, throttle, brake, now) };
+    larp_triggers::wheels(slip.map_or(0.0, |slip| slip.brake), brake);
+}
+
 /// Nothing of the vehicle in the triggers from `now` on.
 fn rest(now: u64) {
     VEHICLE_LT.store(0, Ordering::Relaxed);
@@ -261,7 +280,8 @@ const NATIVES: [Native; 6] =
 /// # Safety
 /// `base` is the mapped title image, and no title thread runs yet.
 pub(super) unsafe fn install(blake3_hex: &str, base: usize) {
-    if !enabled() || mod_loaded() {
+    let style = larp_triggers::enhanced();
+    if !style && (!enabled() || mod_loaded()) {
         return;
     }
     // SAFETY: the caller's promise.
@@ -274,6 +294,8 @@ pub(super) unsafe fn install(blake3_hex: &str, base: usize) {
 }
 
 fn turn() {
+    // SAFETY: on the script thread, after its update.
+    unsafe { for_trigger_style(scripthook::base()) };
     if wants_vehicle() {
         // SAFETY: on the script thread, after its update; the functions were checked in `install`.
         unsafe { vehicle(scripthook::base(), read_vehicle()) };

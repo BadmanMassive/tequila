@@ -394,11 +394,17 @@ pub(super) fn triggers() -> Triggers {
         TriggerSetting::Demo => return title_demo_effect(),
         _ => {}
     }
-    let raw = off_the_map(lock_triggers(&HOOKED), crate::mouselook::map_active());
+    let raw = off_the_map(in_style(lock_triggers(&HOOKED)), crate::mouselook::map_active());
     Triggers {
         left: crate::ps5_trigger::scale_encoded(raw.left, side_intensity(TriggerRow::L2)),
         right: crate::ps5_trigger::scale_encoded(raw.right, side_intensity(TriggerRow::R2)),
     }
+}
+
+/// The title's effects in the style the player asks for (`LARP_DS_TRIGGER_STYLE`).
+fn in_style(title: Triggers) -> Triggers {
+    let [left, right] = larp_triggers::effects([title.left, title.right]);
+    Triggers { left, right }
 }
 
 /// No trigger effect while the title's map is open: the triggers zoom it, and the
@@ -502,6 +508,7 @@ pub(super) unsafe fn install_hook(base: usize, size: usize) {
     unsafe {
         larp_loader::vehicle_notch::install(base, size, env_flag("LARP_PAD_EFFECTS_LOG"), active);
         larp_loader::ps5_rumble::install(base, size, active);
+        larp_triggers::install(base, size, |call, is, hook| larp_loader::call_site(call, is, hook).map_err(|error| error.to_string()));
     }
 }
 
@@ -3183,6 +3190,22 @@ mod tests {
         // Switching back to strong restores the original full-strength effect immediately.
         set_trigger_strength(TriggerRow::Both, "strong");
         assert_eq!(triggers().right, weapon);
+    }
+
+    #[test]
+    fn the_enhanced_style_reaches_the_pad() {
+        if !crate::alone(concat!(module_path!(), "::the_enhanced_style_reaches_the_pad"), &[("LARP_DS_TRIGGER_STYLE", &"enhanced")]) {
+            return;
+        }
+        CONNECTED_NOW.store(true, std::sync::atomic::Ordering::Release);
+        let wall = |start, end, strength| crate::ps5_trigger::encode(crate::ps5_trigger::Trigger::Weapon { start, end, strength });
+        *HOOKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Triggers { left: [0; 11], right: wall(2, 6, 8) };
+        assert_eq!(triggers().right, wall(2, 6, 8), "nothing is known of the weapon yet");
+        larp_triggers::holds(0x18d5_fa97);
+        assert_eq!(triggers().right, wall(3, 5, 5), "a pistol");
+        // The player's strength goes for these too.
+        set_trigger_strength(TriggerRow::Both, "weak");
+        assert!(triggers().right[3] < wall(3, 5, 5)[3]);
     }
 
     #[test]

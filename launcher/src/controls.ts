@@ -390,6 +390,16 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'dsTriggerStyle',
+    label: 'Trigger Style',
+    description: 'Enhanced gives each kind of gun its own trigger pull, makes the brake pulse when the wheels lock, and lets you feel gear changes. Made from the mod by lagman. From the next start.',
+    control: 'select',
+    choices: [
+      ['ps5', 'PS5 (game)'],
+      ['enhanced', 'Enhanced'],
+    ],
+  },
+  {
     key: 'dsTriggerStrength',
     label: 'Trigger Strength',
     description: 'How stiff the adaptive triggers feel.',
@@ -934,6 +944,7 @@ export function autoResolution(
 /** DualSense options shown on the Controls page. */
 export const dualsenseFields: string[] = [
   'dsTriggers',
+  'dsTriggerStyle',
   'dsTriggerStrength',
   'dsLightbar',
   'xboxLed',

@@ -17,7 +17,7 @@ const NATIVES: [Native; 6] =
 
 /// After [`scripthook::install`].
 pub(crate) fn install() {
-    if !impulse::enabled() {
+    if !impulse::enabled() && !larp_triggers::enhanced() {
         return;
     }
     if !scripthook::check(&NATIVES) {
@@ -29,6 +29,8 @@ pub(crate) fn install() {
 }
 
 fn turn() {
+    // SAFETY: on the script thread, after its update.
+    unsafe { impulse::for_trigger_style(scripthook::base()) };
     if impulse::wants_vehicle() {
         // SAFETY: on the script thread, after its update; the functions were checked in `install`.
         unsafe { impulse::vehicle(scripthook::base(), vehicle()) };

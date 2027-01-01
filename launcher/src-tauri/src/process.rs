@@ -707,6 +707,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_POLICE_RADIO",
     "LARP_DS_PS5_FEEL",
     "LARP_DS_TRIGGER_STRENGTH",
+    "LARP_DS_TRIGGER_STYLE",
     "LARP_DS_LIGHTBAR",
     "LARP_XBOX_LED",
     "LARP_IMPULSE_TRIGGERS",
@@ -1605,6 +1606,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if matches!(launch.ds_trigger_strength.as_str(), "strong" | "medium" | "weak" | "off") {
         child.env("LARP_DS_TRIGGER_STRENGTH", &launch.ds_trigger_strength);
+    }
+    if launch.ds_trigger_style == "enhanced" {
+        child.env("LARP_DS_TRIGGER_STYLE", "enhanced");
     }
     if launch.ds_lightbar != "dynamic" && !launch.ds_lightbar.is_empty() {
         child.env("LARP_DS_LIGHTBAR", &launch.ds_lightbar);
@@ -4898,6 +4902,7 @@ mod tests {
         launch.ds_triggers = false;
         launch.ds_haptics = false;
         launch.ds_trigger_strength = "weak".into();
+        launch.ds_trigger_style = "enhanced".into();
         launch.ds_lightbar = "off".into();
         launch.xbox_led = "dynamic".into();
         launch.xbox_triggers = false;
@@ -4949,6 +4954,26 @@ mod tests {
             "LARP_SDL_PATH", "LARP_TRUEKEYS", "LARP_DS_TRIGGERS", "LARP_DS_HAPTICS", "LARP_IMPULSE_TRIGGERS",
         ] {
             assert!(!child.get_envs().any(|(name, value)| name == key && value.is_some()), "{key}");
+        }
+    }
+
+    #[test]
+    fn the_trigger_style_reaches_the_engine_only_when_enhanced() {
+        use std::ffi::OsStr;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::write(root.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config::default();
+        config.paths.game_dir = root.to_path_buf();
+        config.paths.larp_exe = root.join("tequila.exe");
+        config.paths.cache_dir = root.join("cache");
+        config.paths.data_dir = root.join("data");
+        assert_eq!(config.launch.ds_trigger_style, "ps5");
+        for (style, expected) in [("ps5", None), ("", None), ("other", None), ("enhanced", Some(OsStr::new("enhanced")))] {
+            config.launch.ds_trigger_style = style.into();
+            let child = prepare_command(&config, root, Kind::Play).unwrap();
+            let set = child.get_envs().find(|(key, _)| *key == "LARP_DS_TRIGGER_STYLE").and_then(|(_, value)| value);
+            assert_eq!(set, expected, "{style}");
         }
     }
 

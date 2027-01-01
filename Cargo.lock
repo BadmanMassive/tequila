@@ -356,6 +356,7 @@ dependencies = [
  "larp-opus",
  "larp-pe",
  "larp-tracy",
+ "larp-triggers",
  "opus-pure",
  "tracing",
  "windows",
@@ -373,6 +374,7 @@ dependencies = [
  "larp-core",
  "larp-pe",
  "larp-tracy",
+ "larp-triggers",
  "thiserror",
  "tracing",
  "windows-sys",
@@ -451,6 +453,14 @@ version = "1.2.0-rc2"
 dependencies = [
  "tracy-client",
  "tracy-client-sys",
+ "windows-sys",
+]
+
+[[package]]
+name = "larp-triggers"
+version = "1.2.0-rc2"
+dependencies = [
+ "tracing",
  "windows-sys",
 ]
 
