@@ -25,6 +25,7 @@ pub mod callhook;
 mod console_insn;
 mod crash;
 mod frame_batch_take;
+mod kind_lookup_guard;
 mod parachute_guard;
 mod script_guard;
 mod script_null;
@@ -50,6 +51,7 @@ pub use crash::{
     report_unhandled_crashes,
 };
 pub use frame_batch_take::{enable_frame_batch_take, frame_batch_waits};
+pub use kind_lookup_guard::enable_kind_lookup_guard;
 pub use parachute_guard::{enable_parachute_guard, enable_script_list_guard};
 pub use script_guard::enable_script_guard;
 pub use script_null::{enable_script_null_guard, script_null_notice};

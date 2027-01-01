@@ -402,6 +402,11 @@ pub fn run(
     } else {
         tracing::info!("parachute mission guard unavailable for this title image");
     }
+    if std::env::var("LARP_KIND_LOOKUP_GUARD").is_ok_and(|v| v.trim() == "0") {
+        tracing::info!("kind lookup guard: off (LARP_KIND_LOOKUP_GUARD=0)");
+    } else if larp_loader::enable_kind_lookup_guard(&hash, image.base()) {
+        tracing::info!("kind lookup guard enabled (LARP_KIND_LOOKUP_GUARD=0 turns it off)");
+    }
     // A script that asks a field of no object goes on instead of ending the title.
     if std::env::var("LARP_SCRIPT_GUARD").is_ok_and(|v| v.trim() == "0") {
         tracing::info!("script guard: off (LARP_SCRIPT_GUARD=0)");
