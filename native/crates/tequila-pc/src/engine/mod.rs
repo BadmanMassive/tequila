@@ -57,6 +57,7 @@ mod gradient;
 mod guards;
 mod hair;
 mod hand_over;
+mod highfps_fixes;
 mod hotspots;
 mod tick_world;
 pub mod hud_width;
@@ -394,6 +395,10 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         gradient::install(crate::title::BUILD, base)?;
         fade_in::install(crate::title::BUILD, base)?;
     }
+    // (What the title does once a frame by a fixed amount, made to follow the clock, each with a switch `LARP_FIX_*=0` of its own. It goes on from
+    // `water_step` and `fade_in`, so both are in before it.)
+    // SAFETY: by contract.
+    unsafe { highfps_fixes::install(base) };
     // (From EngineHook: Focus mode where the game's own upscaler draws less than it shows.)
     temporal_mask::install(base);
     // (Only on AMD processors from Zen to Zen 4, and not with `LARP_MASKED_STORES=0`.)
