@@ -2231,7 +2231,7 @@ function renderRenderScaleRow(dim: DimState): string {
             min="${MIN_PERCENT}" max="${MAX_PERCENT}" step="1" value="${percent}"
             aria-valuetext="${esc([view.share, view.name, view.sizes].filter(Boolean).join(', '))}"${disabled}`)}
           ${GLASS ? `<input type="text" id="render-scale-share" data-no-i18n data-range-value inputmode="numeric" maxlength="8"
-            aria-label="Render scale value" value="${esc(view.share)}"${disabled}>` : ''}
+            aria-label="Render scale" value="${esc(view.share)}"${disabled}>` : ''}
           <div class="scale-ticks" data-no-i18n>${ticks}</div>
           <p class="render-scale-note" id="render-scale-note" data-no-i18n>${esc(view.note)}</p>
         </div>
@@ -2816,7 +2816,7 @@ ${livePanelHtml()}      <div class="dashboard">
           <button type="button" class="link-btn" data-jump-settings="graphics">All settings ${I('arrowRight')}</button>
         </div><div class="panel quickList flat-rows" id="quick-graphics-body">${renderQuickGraphicsInner()}</div></section>
         <section><div class="sectionbar"><h3>Overview</h3></div><div class="panel flat-rows overview">
-          ${[['Mods','mods','My mods','play-mod-state',modsPage.summary()],['Trophies','trophies','Trophies','play-trophy-state',trophiesPage.summary()],['Setup','setup','PC setup','play-setup-state','View checks'],['Console','shaders','Shader cache','play-shader-state','View log']].map(([go,icon,label,id,detail])=>`<button data-tab="${go}"><span class="glyph">${I(icon)}</span><span><strong>${label}</strong><small id="${id}">${esc(detail)}</small></span>${I('right')}</button>`).join('')}
+          ${[['Mods','mods','My mods','play-mod-state',modsPage.summary()],['Trophies','trophies','Trophies','play-trophy-state',trophiesPage.summary()],['Setup','setup','PC setup','play-setup-state','View checks'],['Console','shaders','Shader cache','play-shader-state','View log']].map(([go,icon,label,id,detail])=>`<button data-tab="${go}"><span class="glyph">${I(icon)}</span><span><strong>${label}</strong><small id="${id}">${captionHtml(detail.split(' · '))}</small></span>${I('right')}</button>`).join('')}
         </div></section>
       </div>
     </div>`
@@ -2887,7 +2887,7 @@ function renderTitleSettingRow(def: Definition): string {
         ${rangeHtml(sl.pct, `id="${id}" class="slider-input ${sl.isDefault ? 'is-default' : ''}"
           data-slider="${esc(def.key)}" min="${sl.min}" max="${sl.max}" step="1" value="${sl.index}"
           aria-valuetext="${esc(sl.text)}" aria-label="${esc(def.label)}"${dim.disabled ? ' disabled' : ''}`)}
-        ${GLASS ? `<input type="text" data-range-value inputmode="decimal" maxlength="24" aria-label="${esc(def.label)} value"
+        ${GLASS ? `<input type="text" data-range-value inputmode="decimal" maxlength="24" aria-label="${esc(def.label)}"
           class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(def.key)}" value="${esc(sl.text)}"${dim.disabled ? ' disabled' : ''}>`
           : `<span class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(def.key)}">${esc(sl.text)}</span>`}
       </div>`
@@ -5970,7 +5970,7 @@ const modsPage = createModsPage({
   active: () => gameRuns() || isBusyProcess(),
   changed: value => {
     const detail = el('play-mod-state')
-    if(detail) detail.textContent = value
+    if(detail) detail.innerHTML = captionHtml(value.split(' · '))
   },
   redraw: () => renderPane(),
   notice: setNotice,
@@ -9759,7 +9759,7 @@ function profileTrigger(play=false) {
 }
 function rendererName(){return config.launch.engine==='native'?'Native':'Classic'}
 function deviceCard(){
-  return '<div class="device-id">'+I('gpu')+'<div><strong>'+esc(compactGpuName(hardware?.gpu)||'Graphics adapter')+'</strong><small>'+rendererName()+' renderer'+(hardware?.vramBytes?' · '+Math.round(hardware.vramBytes/2**30)+' GB':'')+'</small></div></div>'
+  return '<div class="device-id">'+I('gpu')+'<div><strong>'+esc(compactGpuName(hardware?.gpu)||'Graphics adapter')+'</strong><small>'+captionHtml([rendererName()+' renderer',hardware?.vramBytes?Math.round(hardware.vramBytes/2**30)+' GB':'']).replaceAll('  ',' ')+'</small></div></div>'
 }
 function refreshOverview(){
   const target=el('play-setup-state')
@@ -9777,6 +9777,8 @@ function captureGame(name:string,game:Values,bindings:Bindings):GameProfile {
     game:Object.fromEntries([...definitions.keys()].filter(k=>!definitions.get(k)?.launchOnly && k!=='screenshot_folder').map(k=>[k,game[k]??'default'])),
     keys:pickGame(bindings,bindingKeys)}
 }
+/** What went wrong, without the word Error in front: so the catalogs know it. */
+function plainError(error:unknown){return error instanceof Error?error.message:String(error)}
 async function openProfiles() {
   if(presetDisabled() || outsideGame) return setNotice('Close the game and set a data directory before switching profiles.')
   if(bindingsLoading || savingCount) return setNotice('Saving game settings. Try again in a moment.')
@@ -9806,7 +9808,7 @@ async function openProfiles() {
     const buttons='<button type="button" class="btn sm" data-op="copy">Duplicate</button><button type="button" class="btn sm" data-op="share">Share</button><button type="button" class="btn sm" data-op="import">Import</button>'
     function show(message=''){
       box.innerHTML='<header><h2>Game profiles</h2><button class="btn sm" data-op="new">+ New profile</button></header><p>Graphics, AMD fixes, controls, sound and debug variables follow the profile.</p><div class="game-list">'+
-        lib.items.map((p,i)=>'<div class="profile-row"><button type="button" data-edit-name="'+i+'" aria-label="Edit profile name, '+esc(p.name)+'">'+esc(p.name)+'</button><button type="button" data-profile-id="'+i+'" aria-label="Select '+esc(p.name)+'" aria-pressed="'+(i===lib.selected)+'"><span>'+esc([p.launch.engine,p.launch.resolution,p.game.upscaler].filter(x=>x&&x!=='default').join(' · '))+'</span></button></div>').join('')+
+        lib.items.map((p,i)=>'<div class="profile-row"><button type="button" data-edit-name="'+i+'" aria-label="Edit profile name, '+esc(p.name)+'">'+esc(p.name)+'</button><button type="button" data-profile-id="'+i+'" aria-label="Select profile '+esc(p.name)+'" aria-pressed="'+(i===lib.selected)+'"><span>'+esc([p.launch.engine,p.launch.resolution,p.game.upscaler].filter(x=>x&&x!=='default').join(' · '))+'</span></button></div>').join('')+
         '</div><footer>'+buttons+(lib.items.length>1?'<button class="btn sm" data-op="delete">Delete</button>':'')+'<button class="btn primary sm" data-op="done">Done</button></footer><p role="status" aria-live="polite"></p>'
       status(message)
       box.querySelector('[aria-pressed=true]')?.parentElement?.scrollIntoView({block:'nearest'})
@@ -9848,13 +9850,13 @@ async function openProfiles() {
           status('Enter a unique, non-empty name.')
         }else if(name!==old){
           item.name=name
-          try{storeLibrary()}catch(error){item.name=old;status(String(error))}
+          try{storeLibrary()}catch(error){item.name=old;status(plainError(error))}
         }
         button.textContent=item.name
         button.setAttribute('aria-label','Edit profile name, '+item.name)
         measure.remove()
         input.replaceWith(button)
-        button.nextElementSibling?.setAttribute('aria-label','Select '+item.name)
+        button.nextElementSibling?.setAttribute('aria-label','Select profile '+item.name)
         if(index===lib.selected)updateLabel()
       },{once:true})
       input.focus({preventScroll:true})
@@ -9885,7 +9887,7 @@ async function openProfiles() {
         try{storeLibrary()}catch(error){lib.items.pop();throw error}
         show('Imported “'+name+'”. Select it to apply.')
         box.querySelector('.game-list .profile-row:last-child')?.scrollIntoView({block:'nearest'})
-      }catch(error){status(String(error))}
+      }catch(error){status(plainError(error))}
       finally{locked=false}
     }
     function updateLabel(){
@@ -9946,7 +9948,7 @@ async function openProfiles() {
       scheduleSetupRefresh()
       setNotice('Game profile applied · '+next.name)
     }
-    function fail(error:unknown){box.close();setNotice(String(error),true)}
+    function fail(error:unknown){box.close();setNotice(plainError(error),true)}
     box.addEventListener('click',event=>{
       const b=(event.target as Element).closest('button')
       if(!b||locked||b.form&&b.type==='submit')return
@@ -9980,7 +9982,7 @@ async function openProfiles() {
       }
     })
     show()
-  }catch(error){box.close();setNotice(String(error),true)}
+  }catch(error){box.close();setNotice(plainError(error),true)}
 }
 const favorites=new Set<string>(JSON.parse(localStorage.getItem('glass.quick')||'["engine","resolution","console","upscaler","frame_generation","frame_rate"]'))
 function quickField(k:string){
@@ -10033,7 +10035,7 @@ function previewScaleCaption(mode: string) {
   const [drawn,output]=sizes.split(' → ')
   const fg=settingValue('frame_generation')
   const description=fg==='off'||fg==='default'?'Frame generation off':formatChoiceLabel(fg)+' frame generation'
-  caption.innerHTML=(output?esc(drawn.replace('×',' × '))+' '+I('arrowRight')+' <strong>'+esc(output.replace('×',' × '))+'</strong> <em>·</em> ':'')+esc(description)
+  caption.innerHTML=(output?esc(drawn.replace('×',' × '))+' '+I('arrowRight')+' <strong>'+esc(output.replace('×',' × '))+'</strong> <em>·</em> ':'')+'<span>'+esc(description)+'</span>'
 }
 function decorateSettings(host:HTMLElement){
   addStars(host)
@@ -10046,7 +10048,7 @@ function decorateSettings(host:HTMLElement){
   heading.dataset.section=settingsTab
   heading.textContent=search.trim()?'Search results':settingsTabs.find(a=>a.id===settingsTab)?.label||'Modified'
   const count=host.querySelectorAll('.setting-row').length
-  el('glass-count')!.textContent=(count?count+' settings':'')+(heads.length?'  ·  '+heads.length+' groups':'')
+  el('glass-count')!.innerHTML=captionHtml([count?count+(count===1?' setting':' settings'):'',heads.length?heads.length+(heads.length===1?' group':' groups'):''])
   previewScaleCaption(settingValue('upscaler_mode'))
   if(changed){
     scroll.scrollTop=0
@@ -10143,8 +10145,12 @@ const rails:Record<string,string[][]>={
   Console:[['All events','console'],['Game','play'],['Shaders','shaders'],['Launcher','screen'],['Runtimes','runtimes']]
 }
 const filters:Record<string,{index:number,query:string}>={}
-function pageHeading(title:string,caption:string){
-  return '<header class="glass-title"><div><h2>'+esc(title)+'</h2><small>'+esc(caption)+'</small></div></header>'
+/** `parts` stand side by side. Each has an element of its own, so that it is translated by itself. */
+function captionHtml(parts:string[]){
+  return parts.filter(Boolean).map(part=>'<span>'+esc(part)+'</span>').join('  ·  ')
+}
+function pageHeading(title:string,parts:string[]){
+  return '<header class="glass-title"><div><h2>'+esc(title)+'</h2><small>'+captionHtml(parts)+'</small></div></header>'
 }
 function disclosure(label:string,content:Element){
   const fold=document.createElement('details')
@@ -10170,7 +10176,7 @@ function decoratePane(pane:HTMLElement){
   const installed=(r:Element)=>!!r.querySelector('.verify-badge:is([data-status=Verified],[data-status=Installed])')
   const platform=['','','','AMD','NVIDIA','Intel','Core','Tools']
   const totals=labels.map((_,i)=>runtimes.filter(r=>i===0||(i===1?installed(r):i===2?!installed(r):r.closest('[data-platform]')?.getAttribute('data-platform')===platform[i])).length)
-  const heading=(name:string,detail:string)=>main.insertAdjacentHTML('afterbegin',pageHeading(name,detail))
+  const heading=(name:string,...parts:string[])=>main.insertAdjacentHTML('afterbegin',pageHeading(name,parts))
   if(page==='Setup'||page==='Runtimes'){
     const top=one('.runtimes-header-bar')!
     top.className='view-tools'
@@ -10179,7 +10185,7 @@ function decoratePane(pane:HTMLElement){
     if(copy){copy.classList.remove('icon-only');copy.append('Copy path');tools.insertBefore(copy,tools.lastElementChild)}
     top.replaceChildren(tools)
     if(page==='Setup'){
-      heading('PC setup',device+'  ·  '+(setupLoading?'Checking…':setupChecks.length?count+' to look at':'Not checked'))
+      heading('PC setup',device,setupLoading?'Checking…':setupChecks.length?count+' to look at':'Not checked')
       top.insertAdjacentHTML('afterbegin','<span>'+I('gpu')+' '+esc(device)+'</span>')
       const headers=all(':scope > .runtimes-header-bar')
       const files=document.createElement('section')
@@ -10203,7 +10209,7 @@ function decoratePane(pane:HTMLElement){
         if(body.querySelector('[aria-live],.error')||body.querySelector('input:focus'))part.open=true
       }
     }else{
-      heading('All runtimes',totals[1]+' installed  ·  '+totals[2]+' available')
+      heading('All runtimes',totals[1]+' installed',totals[2]+' available')
       for(const row of runtimes){
         const info=row.querySelector('.runtime-info')!
         const actions=row.querySelector('.runtime-actions')!
@@ -10221,12 +10227,12 @@ function decoratePane(pane:HTMLElement){
       }
     }
   }
-  if(page==='Mods')heading('Mods',activeName()+' · '+modsPage.summary())
+  if(page==='Mods')heading('Mods',activeName(),...modsPage.summary().split(' · '))
   if(page==='Marketplace'&&!one('.market-welcome'))heading('Marketplace',activeName())
   if(page==='Trophies'){
     const progress=one('.trophies-bar')
     const got=Number(progress?.getAttribute('aria-valuenow')),total=Number(progress?.getAttribute('aria-valuemax'))
-    heading('Trophies',trophiesPage.summary()+(total?'  ·  '+Math.round(got/total*100)+'% complete':''))
+    heading('Trophies',trophiesPage.summary(),total?Math.round(got/total*100)+'% complete':'')
     const head=one('.trophies-head')
     if(head)disclosure('Trophy display',head)
     const buttons=all('[data-trophy-filter]')
@@ -10241,7 +10247,8 @@ function decoratePane(pane:HTMLElement){
   const sidebar=document.createElement('aside')
   sidebar.className='glass-side filter-side'
   const jump=page==='Mods'?'Marketplace':page==='Marketplace'?'Mods':''
-  sidebar.innerHTML='<h2>'+title+'</h2><label class="rail-search">'+I('search')+'<input type="search" aria-label="Search '+title+'" placeholder="Search '+title.toLowerCase()+'"><kbd>/</kbd></label><nav class="glass-tree">'+
+  const find='Search '+(page==='Setup'?'PC setup':title.toLowerCase())
+  sidebar.innerHTML='<h2>'+title+'</h2><label class="rail-search">'+I('search')+'<input type="search" aria-label="'+find+'" placeholder="'+find+'"><kbd>/</kbd></label><nav class="glass-tree">'+
     labels.map(([label,icon],i)=>(page==='Runtimes'&&i===3?'<h4>By platform</h4>':'')+'<button class="tree-button" data-rail="'+i+'"><span>'+I(icon)+'</span>'+label+(page==='Runtimes'?'<b>'+totals[i]+'</b>':'')+'</button>').join('')+
     (jump?'<h4>Library</h4><button class="tree-button" data-tab="'+jump+'"><span>'+I(jump==='Mods'?'mods':'market')+'</span>'+(jump==='Mods'?'My mods':'Browse marketplace')+'</button>':'')+'</nav>'+deviceCard()
   main.before(sidebar)
@@ -10359,7 +10366,7 @@ function updateGlassRange(slider:HTMLInputElement){
   track?.style.setProperty('--p',100*(slider.valueAsNumber-Number(slider.min))/(Number(slider.max)-Number(slider.min))+'%')
 }
 function range(key:string,n:number,min:number,max:number,name:string){
-  return '<div class="g-range"><span class="rangeTrack" style="--p:'+100*(n-min)/(max-min)+'%"><input type="range" min="'+min+'" max="'+max+'" aria-label="'+name+'" value="'+n+'" data-glass-range="'+key+'"><i aria-hidden="true"></i></span><input type="text" data-range-value aria-label="'+name+' value" inputmode="numeric" maxlength="8" value="'+n+'%"></div>'
+  return '<div class="g-range"><span class="rangeTrack" style="--p:'+100*(n-min)/(max-min)+'%"><input type="range" min="'+min+'" max="'+max+'" aria-label="'+name+'" value="'+n+'" data-glass-range="'+key+'"><i aria-hidden="true"></i></span><input type="text" data-range-value aria-label="'+name+'" inputmode="numeric" maxlength="8" value="'+n+'%"></div>'
 }
 function glassPreferences(motion=false){
   const row=(name:string,help:string,ctrl:string)=>'<div class="setting-row"><div class="setting-info"><div class="setting-label-row"><span class="setting-label">'+name+'</span></div><p class="setting-desc">'+help+'</p></div><div class="setting-control-cell">'+ctrl+'</div></div>'
@@ -10407,7 +10414,7 @@ function glassParams(){
 function wireGlass(){
   for(const item of TABS) el('tab-'+item.id)?.setAttribute('aria-label',item.label)
   glassParams()
-  void wallpaper().catch(e=>setNotice(String(e),true))
+  void wallpaper().catch(e=>setNotice(plainError(e),true))
   app.addEventListener('click',e=>{
     const b=(e.target as Element).closest('button')
     if(!b)return
@@ -10426,9 +10433,9 @@ function wireGlass(){
     switch(b.dataset.glass){
       case 'history':openNotes();break
       case 'studio':setPaletteOpen(true);break
-      case 'profiles':void openProfiles().catch(error=>setNotice(String(error),true));break
+      case 'profiles':void openProfiles().catch(error=>setNotice(plainError(error),true));break
       case 'browse':el('wall-file')?.click();break
-      case 'default-wall':void wallpaper(null).catch(e=>setNotice(String(e),true));break
+      case 'default-wall':void wallpaper(null).catch(e=>setNotice(plainError(e),true));break
       case 'auto':writeUiScale('auto');void applyUiScale().then(()=>{if(tab==='Settings')drawSettingsTabContent()});break
     }
   })
@@ -10459,7 +10466,7 @@ function wireGlass(){
   })
   app.addEventListener('change',e=>{
     const field=e.target as HTMLInputElement
-    if(field.id==='wall-file'&&field.files?.length)void wallpaper(field.files[0]).catch(e=>setNotice(String(e),true))
+    if(field.id==='wall-file'&&field.files?.length)void wallpaper(field.files[0]).catch(e=>setNotice(plainError(e),true))
     if(field.id==='glass-intro')localStorage.setItem('glass.intro',field.checked?'1':'0')
     if(field.dataset.glassRange==='scale'){
       writeUiScale(String(field.valueAsNumber/100))
@@ -10647,7 +10654,10 @@ async function switchLook(next: string): Promise<void> {
     bindingsSaveTimer = undefined
     await persistBindings('Saved')
   }
-  if (!await flushSettingWrites()) throw Error('Could not save your current game settings.')
+  if (!await flushSettingWrites()) {
+    setNotice('Could not save your current game settings.', true)
+    return
+  }
   await configQueue
   chooseLook(next, logLines.slice(-2000))
   location.reload()
@@ -10748,7 +10758,7 @@ function classicQuickGraphics(): string {
 function classicPlay(): string {
   return `
     <div class="play-stack">
-      <button type="button" class="v-play-strip" data-tab="Mods"><span>${icons.mods}<strong>Mod Manager</strong></span><span id="play-mod-state">${esc(modsPage.summary())}</span><span class="v-play-strip-action"><span>Manage</span>${icons.arrowRight}</span></button>
+      <button type="button" class="v-play-strip" data-tab="Mods"><span>${icons.mods}<strong>Mod Manager</strong></span><span id="play-mod-state">${captionHtml(modsPage.summary().split(' · '))}</span><span class="v-play-strip-action"><span>Manage</span>${icons.arrowRight}</span></button>
 ${livePanelHtml()}${shaderDrawerHtml}${nativePrepHtml}
       <section class="quick-card" aria-label="Quick graphics settings">
         <div class="section-head">
