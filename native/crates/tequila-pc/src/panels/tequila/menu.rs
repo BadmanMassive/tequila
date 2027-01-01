@@ -189,7 +189,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         // 9. Interface
         "menu_key" => INTERFACE_PAGE,
         "f10_style" | "overlay_mode" | "overlay_key" | "panel_scale" | "panel_opacity"
-        | "panel_side" | "perf_alerts" | "hud_placement" | "hud_scale" | "screen_overlay" => INTERFACE_PAGE,
+        | "panel_corner" | "perf_alerts" | "hud_placement" | "hud_scale" | "screen_overlay" => INTERFACE_PAGE,
 
         _ => return None,
     })
@@ -246,7 +246,7 @@ const AUDIO_ORDER: &[&str] = &[
 const INTERFACE_ORDER: &[&str] = &[
     "menu_key",
     "f10_style", "overlay_mode", "overlay_key", "panel_scale", "panel_opacity",
-    "panel_side", "perf_alerts", "hud_placement", "hud_scale", "screen_overlay",
+    "panel_corner", "perf_alerts", "hud_placement", "hud_scale", "screen_overlay",
 ];
 
 /// The options on a page.
