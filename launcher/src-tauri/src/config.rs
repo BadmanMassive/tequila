@@ -21,6 +21,21 @@ pub fn third_party_bindings() -> bool {
     !env::var("LARP_BINDINGS_COMPAT").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
 }
 
+/// The Fast-Stream Cache of the native version: off, at most so many GB, or all of the game's textures.
+pub const GDEFLATE_CACHE_OFF: &str = "off";
+pub const GDEFLATE_CACHE_MODES: [&str; 5] = [GDEFLATE_CACHE_OFF, "8gb", "16gb", "32gb", "full"];
+
+/// What `LARP_PC_GDEFLATE_GB` is for a mode: the cap in GB, or `full`. `None`: the cache is off.
+pub fn gdeflate_cache_gb(mode: &str) -> Option<&'static str> {
+    match mode {
+        "8gb" => Some("8"),
+        "16gb" => Some("16"),
+        "32gb" => Some("32"),
+        "full" => Some("full"),
+        _ => None,
+    }
+}
+
 /// What DLSS Frame Generation is told of the camera, in the words `LARP_FG_CAMERA` takes: the game's own, or one that
 /// never moves. Both engines read it while they run: no shader is made again for it.
 pub const FG_CAMERA_REAL: &str = "real";
@@ -213,6 +228,14 @@ pub struct LaunchOptions {
     pub ds_speaker_gain_db: Option<i32>,
     pub ds_haptics_log: bool,
     pub dstorage_cache_gb: Option<u64>,
+    /// Native's Fast-Stream Cache, one of [`GDEFLATE_CACHE_MODES`] (`LARP_PC_GDEFLATE_CACHE`, `LARP_PC_GDEFLATE_GB`). Off by default.
+    pub gdeflate_cache_mode: String,
+    /// Native's repairs of the game's scripts while they are loaded (`LARP_PC_SCRIPT_FIXES`, `LARP_PC_SCRIPT_TIME_FIX`). Opt-in.
+    pub script_fixes: bool,
+    /// Native waits for a frame rate limit before the game reads its input (`LARP_PC_PREINPUT_PACE`). Opt-in.
+    pub preinput_pacing: bool,
+    /// Native makes its device through AMD's own library, where the player has put one (`LARP_PC_AMD_AGS`). Opt-in, AMD cards only.
+    pub amd_ags: bool,
     pub use_mfg_unlocker: bool,
     pub mfg_unlocker: PathBuf,
     /// The MFG Unlocker makes its pictures with Intel's XeSS ("XeMFG standalone", `xemfg.rs`). Off by default.
@@ -395,6 +418,10 @@ impl Default for LaunchOptions {
             ds_speaker_gain_db: None,
             ds_haptics_log: false,
             dstorage_cache_gb: None,
+            gdeflate_cache_mode: GDEFLATE_CACHE_OFF.into(),
+            script_fixes: false,
+            preinput_pacing: false,
+            amd_ags: false,
             use_mfg_unlocker: true,
             mfg_unlocker: PathBuf::new(),
             xemfg_standalone: false,
@@ -818,6 +845,9 @@ impl Config {
             *budget = budget.filter(|&amount| budget_mb_supported(amount));
         }
         launch.dstorage_cache_gb = launch.dstorage_cache_gb.filter(|&amount| dstorage_supported(amount));
+        if !GDEFLATE_CACHE_MODES.contains(&launch.gdeflate_cache_mode.as_str()) {
+            launch.gdeflate_cache_mode = defaults.gdeflate_cache_mode;
+        }
         if !theme_preset_supported(&self.theme.preset) {
             self.theme.preset = Theme::default().preset;
         }
@@ -894,6 +924,10 @@ impl Config {
         ensure!(
             options.dstorage_cache_gb.is_none_or(dstorage_supported),
             "DirectStorage cache cap is too large"
+        );
+        ensure!(
+            GDEFLATE_CACHE_MODES.contains(&options.gdeflate_cache_mode.as_str()),
+            "Choose a supported size for the Fast-Stream Cache"
         );
         ensure!(theme_preset_supported(&self.theme.preset), "Unknown theme");
         for (key, value) in &self.theme.colors {
@@ -2019,6 +2053,46 @@ mod tests {
 
         config.discord.config_url = "https://example.com/discord-rpc.json".into();
         config.validate().unwrap();
+    }
+
+    #[test]
+    fn enginehook_options_default_off_and_round_trip() {
+        let chosen = |config: &Config| {
+            let launch = &config.launch;
+            (launch.gdeflate_cache_mode.clone(), launch.script_fixes, launch.preinput_pacing, launch.amd_ags)
+        };
+        let off = ("off".to_owned(), false, false, false);
+        assert_eq!(chosen(&Config::default()), off);
+        assert_eq!(chosen(&Config::parse_saved(br#"{"launch":{}}"#).unwrap()), off, "a profile from before has them off");
+
+        for (at, mode) in GDEFLATE_CACHE_MODES.into_iter().enumerate() {
+            let mut config = Config::default();
+            config.launch.gdeflate_cache_mode = mode.into();
+            (config.launch.script_fixes, config.launch.preinput_pacing, config.launch.amd_ags) = (at % 3 == 0, at % 3 == 1, at % 3 == 2);
+            config.validate().unwrap();
+            let json = serde_json::to_string(&config).unwrap();
+            for key in ["gdeflateCacheMode", "scriptFixes", "preinputPacing", "amdAgs"] {
+                assert!(json.contains(&format!("\"{key}\":")), "{key}: {json}");
+            }
+            let mut back = Config::parse_saved(json.as_bytes()).unwrap();
+            assert!(!back.repair_values());
+            assert_eq!(chosen(&back), chosen(&config));
+            assert_eq!(gdeflate_cache_gb(mode).is_none(), mode == GDEFLATE_CACHE_OFF);
+        }
+    }
+
+    #[test]
+    fn an_unknown_fast_stream_cache_size_is_refused_and_repaired_to_off() {
+        for wrong in ["", "64gb", "FULL", "8"] {
+            let mut config = Config::default();
+            config.launch.gdeflate_cache_mode = wrong.into();
+            config.launch.script_fixes = true;
+            assert!(config.validate().is_err(), "{wrong}");
+            assert!(config.repair_values());
+            assert_eq!(config.launch.gdeflate_cache_mode, GDEFLATE_CACHE_OFF);
+            assert!(config.launch.script_fixes, "the others stay");
+            config.validate().unwrap();
+        }
     }
 
     #[test]

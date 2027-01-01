@@ -426,3 +426,7 @@ related work in this project family. These upstream projects are licensed under 
 ## Native DirectStorage conversion
 
 The optional encoder in `native/crates/tequila-pc/src/render/gdeflate_encode.rs` follows **EngineHook** (`SavageCore/EngineHook` at `d20f72b`, GPL-3.0-or-later) for the DirectStorage codec, copyable texture footprints and resumable archive-piece conversion. **EngineHook Revamped** (`Volteone/EngineHook-Revamped` at `8246067`, GPL-3.0-or-later) informed the distinction between bounded on-demand work and full conversion in `dstorage/tern.rs`. Credit also goes to the EngineHook community, including **Gamerviciado**, and to **Darner** by TrustNo1 and contributors for upstream work (GPL-3.0-or-later).
+
+## Launcher options after EngineHook
+
+- **EngineHook** (`SavageCore/EngineHook`, `d20f72b`) and **EngineHook-Revamped** (`Volteone/EngineHook-Revamped`, `8246067`), both GPL-3.0-or-later, with **Gamerviciado** and **Darner**: the launcher's switches for the Fast-Stream Cache (its off, 8, 16, 32 GB and full sizes follow EngineHook-Revamped's rolling texture cache), script repairs, frame pacing before input and the AMD AGS library (`launcher/src-tauri/src/process.rs`, `launcher/src/controls.ts`). The launcher's code is Tequila's own; what the switches turn on is credited with its code.

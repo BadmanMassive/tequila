@@ -3,6 +3,8 @@ export type Values = Record<string, string>
 export type Tab = 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Marketplace' | 'Trophies' | 'Console'
 
 export type ProcessKind = 'play' | 'shaders' | 'profile'
+/** Upkeep of the Fast-Stream Cache, by the same runner. Answered by `fast-stream-cache`. */
+export type FastStreamKind = 'fastStreamSize' | 'clearFastStream'
 export type SettingsTab =
   | 'graphics'
   | 'upscaling'
@@ -113,6 +115,14 @@ export interface LaunchOptions {
   dsSpeakerGainDb: number | null
   dsHapticsLog: boolean
   dstorageCacheGb: number | null
+  /** Native's Fast-Stream Cache: `off`, a cap, or all of the game's textures. */
+  gdeflateCacheMode: 'off' | '8gb' | '16gb' | '32gb' | 'full'
+  /** Native: repairs of the game's scripts while they load. Opt-in. */
+  scriptFixes: boolean
+  /** Native: a frame rate limit waits before input is read. Opt-in. */
+  preinputPacing: boolean
+  /** Native on AMD cards: the device by way of AMD's own library. Opt-in. */
+  amdAgs: boolean
   useMfgUnlocker: boolean
   mfgUnlocker: string
   /** The MFG Unlocker generates with Intel XeSS ("XeMFG standalone"). */
@@ -399,6 +409,17 @@ export interface ClearedShaders {
   removedFiles: number
   freedBytes: number
   locations: string[]
+  /** Files another program holds, which stay. */
+  failedFiles: number
+}
+
+/** What the Fast-Stream Cache holds, and after a clearing what was deleted of it. */
+export interface FastStreamCache {
+  files: number
+  bytes: number
+  cleared: boolean
+  removedFiles: number
+  freedBytes: number
   /** Files another program holds, which stay. */
   failedFiles: number
 }

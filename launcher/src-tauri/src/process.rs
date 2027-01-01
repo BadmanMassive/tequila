@@ -30,6 +30,10 @@ pub enum Kind {
     Play,
     Shaders,
     Profile,
+    /// Looks how much the Fast-Stream Cache holds ([`Runner::fast_stream`]). Starts no program.
+    FastStreamSize,
+    /// Deletes the Fast-Stream Cache. Starts no program.
+    ClearFastStream,
 }
 
 impl Kind {
@@ -38,6 +42,8 @@ impl Kind {
             Self::Play => "Play",
             Self::Shaders => "Prepare Shaders",
             Self::Profile => "NVIDIA Shader Profile",
+            Self::FastStreamSize => "Fast-Stream Cache Size",
+            Self::ClearFastStream => "Clear Fast-Stream Cache",
         }
     }
 }
@@ -741,13 +747,100 @@ pub fn debug_vars(text: &str) -> crate::debug_vars::Read {
 
 /// Variables with a row of their own that yield to the Debug tab ([`unless_given`]), so they are not among [`MANAGED_LARP_ENV_KEYS`]:
 /// a line a player has there already goes on to count.
-const YIELDING: &[&str] = &["LARP_PC_RENDER_HAIR", "LARP_RR_WATER", "LARP_PC_TURN_SMOOTH", "LARP_PC_FG_FILL_GAPS", "LARP_MEMORY_GOVERNOR"];
+const YIELDING: &[&str] = &[
+    "LARP_PC_RENDER_HAIR",
+    "LARP_RR_WATER",
+    "LARP_PC_TURN_SMOOTH",
+    "LARP_PC_FG_FILL_GAPS",
+    "LARP_MEMORY_GOVERNOR",
+    "LARP_PC_GDEFLATE_CACHE",
+    "LARP_PC_GDEFLATE_GB",
+    "LARP_PC_SCRIPT_FIXES",
+    "LARP_PC_SCRIPT_TIME_FIX",
+    "LARP_PC_PREINPUT_PACE",
+    "LARP_PC_AMD_AGS",
+];
 
 /// Sets an option's variable, for preparation and play alike, unless the player gave it a value in the Debug tab or before the launcher's start.
 fn unless_given(child: &mut Command, debug: &[(String, String)], name: &str, value: &str) {
     debug_assert!(YIELDING.contains(&name));
     if crate::debug_vars::given(debug, name).is_none() {
         child.env(name, value);
+    }
+}
+
+/// The options after EngineHook, for a native Play alone. Each is said both ways: without its variable the native version may turn one on by itself,
+/// and here they are off until chosen. `amd`: the card is AMD's. On another one the switch shows as off, and is.
+fn enginehook_options(launch: &config::LaunchOptions, amd: bool) -> Vec<(&'static str, &'static str)> {
+    let said = |on: bool| if on { "1" } else { "0" };
+    let cache = config::gdeflate_cache_gb(&launch.gdeflate_cache_mode);
+    let mut all = vec![
+        ("LARP_PC_GDEFLATE_CACHE", said(cache.is_some())),
+        ("LARP_PC_SCRIPT_FIXES", said(launch.script_fixes)),
+        ("LARP_PC_SCRIPT_TIME_FIX", said(launch.script_fixes)),
+        ("LARP_PC_PREINPUT_PACE", said(launch.preinput_pacing)),
+        ("LARP_PC_AMD_AGS", said(launch.amd_ags && amd)),
+    ];
+    all.extend(cache.map(|gb| ("LARP_PC_GDEFLATE_GB", gb)));
+    all
+}
+
+/// The Fast-Stream Cache's own folder in the cache folder.
+const FAST_STREAM_DIR: &str = "gdeflate";
+const FAST_STREAM_RUNNING: &str = "TEQUILA is still running. Close it before clearing the Fast-Stream Cache.";
+
+/// What the Fast-Stream Cache holds, and what was deleted of it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FastStream {
+    files: u64,
+    bytes: u64,
+    /// Whether this is the answer to a clearing.
+    cleared: bool,
+    removed_files: u64,
+    freed_bytes: u64,
+    /// Files another program holds, which stay.
+    failed_files: u64,
+}
+
+/// What the store names its files: `gdeflate-v1.journal`, `gdeflate-v1-000000.data`. Only those are counted and deleted.
+const FAST_STREAM_FILE: &str = "gdeflate-v";
+
+impl FastStream {
+    /// Counts what the cache keeps in `folder`, after deleting it if asked to. Links stay: what they lead to is not ours.
+    fn of(folder: &Path, clear: bool) -> Self {
+        let mut found = Self { cleared: clear, ..Self::default() };
+        if !fs::symlink_metadata(folder).is_ok_and(|about| about.is_dir()) {
+            return found;
+        }
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let Ok(about) = fs::symlink_metadata(&path) else { continue };
+            if !about.is_file() || !entry.file_name().to_string_lossy().starts_with(FAST_STREAM_FILE) {
+                continue;
+            }
+            if clear {
+                match fs::remove_file(&path) {
+                    Ok(()) => {
+                        found.removed_files += 1;
+                        found.freed_bytes += about.len();
+                        continue;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(error) => {
+                        eprintln!("launcher: {} could not be deleted: {error}", path.display());
+                        found.failed_files += 1;
+                    }
+                }
+            }
+            found.files += 1;
+            found.bytes += about.len();
+        }
+        if clear {
+            // (Stays where something else lies in it.)
+            let _ = fs::remove_dir(folder);
+        }
+        found
     }
 }
 
@@ -1449,6 +1542,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         if launch.console_detail {
             apply_console_detail(&mut child, |name| crate::debug_vars::given(&debug, name));
         }
+        for (name, value) in enginehook_options(launch, settings::amd_gpu()) {
+            unless_given(&mut child, &debug, name, value);
+        }
         if launch.fsr_fg_motion {
             child.env("LARP_FSR_FG_MOTION", "1");
         }
@@ -1953,6 +2049,34 @@ impl Runner {
         self.last_env.lock().unwrap().clone()
     }
 
+    /// Measures or clears the Fast-Stream Cache beside the page, which gets the answer as `fast-stream-cache`.
+    fn fast_stream(&self, app: AppHandle, config: &Config, kind: Kind) -> Result<()> {
+        config::validate_path("cacheDir", &config.paths.cache_dir)?;
+        let folder = config.paths.cache_dir.join(FAST_STREAM_DIR);
+        let clear = kind == Kind::ClearFastStream;
+        if clear {
+            let mut active = self.active.lock().unwrap();
+            ensure!(active.kind.is_none(), "An operation is already running");
+            ensure!(!native::running(), native::RUNNING);
+            // (Also a game that this launcher did not start.)
+            ensure!(crate::game_state::sample(None, None).is_none(), FAST_STREAM_RUNNING);
+            // Nothing is started until it is done.
+            *active = Active { kind: Some(kind), ..Active::default() };
+        }
+        let runner = self.clone();
+        let started = thread::Builder::new().name("fast-stream-cache".into()).spawn(move || {
+            let found = FastStream::of(&folder, clear);
+            if clear {
+                *runner.active.lock().unwrap() = Active::default();
+            }
+            let _ = app.emit("fast-stream-cache", found);
+        });
+        if started.is_err() && clear {
+            *self.active.lock().unwrap() = Active::default();
+        }
+        started.map(|_| ()).context("Looking at the Fast-Stream Cache")
+    }
+
     pub fn start(
         &self,
         app: AppHandle,
@@ -1963,6 +2087,9 @@ impl Runner {
         benchmark: bool,
         flicker: Option<&crate::flicker_test::Request>,
     ) -> Result<()> {
+        if matches!(kind, Kind::FastStreamSize | Kind::ClearFastStream) {
+            return self.fast_stream(app, &config, kind);
+        }
         let mut active = self.active.lock().unwrap();
         ensure!(active.kind.is_none(), "An operation is already running");
         ensure!(!native::running(), native::RUNNING);
@@ -2258,6 +2385,8 @@ impl Runner {
             Kind::Profile => {
                 first.arg("nvprofile");
             }
+            // (Answered by `Runner::fast_stream`, before there is a command.)
+            Kind::FastStreamSize | Kind::ClearFastStream => anyhow::bail!("{} starts no program", kind.label()),
         };
         let report = self.execute(first, follow, output)?;
         if kind == Kind::Profile
@@ -4119,6 +4248,128 @@ mod tests {
                 assert_eq!(value(&config, Kind::Play).as_deref(), Some(said), "the Debug tab has the last word");
             }
         }
+    }
+
+    #[test]
+    fn enginehook_options_reach_native_play_alone_and_say_off_too() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        shader_fixture(&root);
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        const NAMES: [&str; 6] = [
+            "LARP_PC_GDEFLATE_CACHE",
+            "LARP_PC_GDEFLATE_GB",
+            "LARP_PC_SCRIPT_FIXES",
+            "LARP_PC_SCRIPT_TIME_FIX",
+            "LARP_PC_PREINPUT_PACE",
+            "LARP_PC_AMD_AGS",
+        ];
+        let values = |config: &Config, kind| {
+            let child = prepare_command(config, &root, kind).unwrap();
+            NAMES.map(|name| child.get_envs().find(|(key, _)| *key == name).and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned())))
+        };
+        let same = |got: [Option<String>; 6], wanted: [Option<&str>; 6]| assert_eq!(got, wanted.map(|v| v.map(str::to_owned)));
+        let ags = if settings::amd_gpu() { "1" } else { "0" };
+
+        config.launch.engine = config::ENGINE_NATIVE.into();
+        same(values(&config, Kind::Play), [Some("0"), None, Some("0"), Some("0"), Some("0"), Some("0")]);
+        (config.launch.script_fixes, config.launch.preinput_pacing, config.launch.amd_ags) = (true, true, true);
+        for (mode, gb) in [("8gb", "8"), ("16gb", "16"), ("32gb", "32"), ("full", "full")] {
+            config.launch.gdeflate_cache_mode = mode.into();
+            same(values(&config, Kind::Play), [Some("1"), Some(gb), Some("1"), Some("1"), Some("1"), Some(ags)]);
+            same(values(&config, Kind::Shaders), [None; 6]);
+        }
+        // The Debug tab has the last word.
+        config.launch.debug_vars = NAMES.map(|name| format!("{name}=0")).join("\n");
+        same(values(&config, Kind::Play), [Some("0"); 6]);
+        config.launch.debug_vars.clear();
+        // Classic is told nothing, whatever is chosen.
+        config.launch.engine = config::ENGINE_CLASSIC.into();
+        for kind in [Kind::Play, Kind::Shaders] {
+            same(values(&config, kind), [None; 6]);
+        }
+    }
+
+    #[test]
+    fn amd_ags_is_asked_for_only_on_an_amd_card() {
+        let ags = |on, amd| {
+            let launch = config::LaunchOptions { amd_ags: on, ..Default::default() };
+            enginehook_options(&launch, amd).into_iter().find(|(name, _)| *name == "LARP_PC_AMD_AGS").map(|(_, value)| value)
+        };
+        assert_eq!([ags(false, false), ags(false, true), ags(true, false), ags(true, true)], [Some("0"), Some("0"), Some("0"), Some("1")]);
+    }
+
+    #[test]
+    fn the_fast_stream_cache_is_measured_and_cleared_alone() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = temp.path().join("cache");
+        let folder = cache.join(FAST_STREAM_DIR);
+        assert_eq!(FastStream::of(&folder, false), FastStream::default(), "no folder is an empty cache");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("gdeflate-v1-000000.data"), [0; 100]).unwrap();
+        fs::write(folder.join("gdeflate-v1.journal"), [0; 20]).unwrap();
+        for other in ["dstorage/ab/data.bin", "pipelines/pc/drawn.bin", "gdeflate.txt"] {
+            let path = cache.join(other);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"12345").unwrap();
+        }
+
+        let found = FastStream::of(&folder, false);
+        assert_eq!(found, FastStream { files: 2, bytes: 120, ..Default::default() });
+        let cleared = FastStream::of(&folder, true);
+        assert_eq!(cleared, FastStream { cleared: true, removed_files: 2, freed_bytes: 120, ..Default::default() });
+        assert!(!folder.exists());
+        for other in ["dstorage/ab/data.bin", "pipelines/pc/drawn.bin", "gdeflate.txt"] {
+            assert!(cache.join(other).is_file(), "{other}");
+        }
+        assert_eq!(FastStream::of(&folder, true), FastStream { cleared: true, ..Default::default() });
+
+        // What a player put into the folder is neither counted nor deleted.
+        fs::create_dir_all(folder.join("gdeflate-v1-mine")).unwrap();
+        fs::write(folder.join("notes.txt"), b"12345").unwrap();
+        fs::write(folder.join("gdeflate-v1.lock"), b"").unwrap();
+        assert_eq!(FastStream::of(&folder, true).removed_files, 1);
+        assert!(folder.join("notes.txt").is_file() && folder.join("gdeflate-v1-mine").is_dir());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn clearing_the_fast_stream_cache_leaves_links_and_files_in_use() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let (folder, saves) = (temp.path().join("cache").join(FAST_STREAM_DIR), temp.path().join("saves"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir_all(&saves).unwrap();
+        fs::write(saves.join("gdeflate-v1.journal"), b"12345").unwrap();
+        fs::write(folder.join("gdeflate-v1-000000.data"), b"12345").unwrap();
+        fs::write(folder.join("gdeflate-v1-000001.data"), b"123").unwrap();
+        let made = command("cmd.exe").args(["/d", "/c", "mklink", "/J"]).arg(folder.join("gdeflate-v1-link")).arg(&saves).output().unwrap();
+        assert!(made.status.success());
+        let held = File::options().read(true).share_mode(0).open(folder.join("gdeflate-v1-000001.data")).unwrap();
+        let cleared = FastStream::of(&folder, true);
+        assert_eq!(cleared, FastStream { files: 1, bytes: 3, cleared: true, removed_files: 1, freed_bytes: 5, failed_files: 1 });
+        assert!(saves.join("gdeflate-v1.journal").is_file());
+        drop(held);
+        assert_eq!(FastStream::of(&folder, true).removed_files, 1);
+        assert!(saves.join("gdeflate-v1.journal").is_file());
+        // The whole folder may be a link too.
+        let moved = temp.path().join("moved");
+        let made = command("cmd.exe").args(["/d", "/c", "mklink", "/J"]).arg(&moved).arg(&saves).output().unwrap();
+        assert!(made.status.success());
+        assert_eq!(FastStream::of(&moved, true).removed_files, 0);
+        assert!(saves.join("gdeflate-v1.journal").is_file());
     }
 
     #[test]

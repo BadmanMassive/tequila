@@ -109,6 +109,8 @@ import type {
   MfgStatus,
   NativeProgress,
   ClearedShaders,
+  FastStreamCache,
+  FastStreamKind,
   NativeState,
   Package,
   PathCheckState,
@@ -234,6 +236,10 @@ let starting = false
 let stopping = false
 let runtimeBusy = false
 let clearingShaders = false
+let clearingFastStream = false
+let fastStream: FastStreamCache | undefined
+/** The cache folder whose Fast-Stream Cache was measured last. */
+let fastStreamOf: string | undefined
 let runtimeLoading = false
 let runtimeProgress: RuntimeProgress | undefined
 let updateInfo: UpdateInfo | undefined
@@ -415,7 +421,7 @@ function isAmdGpu(): boolean {
 
 /** AMD-only switches show as off on other cards; the saved choice is kept. */
 function notForThisGpu(key: string): boolean {
-  return (key === 'amdFoliageFix' || key === 'rdna2ShadowFix') && Boolean(hardware?.gpu) && !isAmdGpu()
+  return (key === 'amdFoliageFix' || key === 'rdna2ShadowFix' || key === 'amdAgs') && Boolean(hardware?.gpu) && !isAmdGpu()
 }
 
 function isIntelGpu(): boolean {
@@ -534,7 +540,7 @@ function larpRootDir(): string {
 }
 
 function isBusyProcess(): boolean {
-  return starting || clearingShaders || !!process?.active
+  return starting || clearingShaders || clearingFastStream || !!process?.active
 }
 
 function settingValue(key: string): string {
@@ -1509,7 +1515,7 @@ function updateChrome(): void {
     } else if (runtimeBusy) {
       statusDot.classList.add('live')
       statusText.textContent = 'Installing…'
-    } else if (clearingShaders) {
+    } else if (clearingShaders || clearingFastStream) {
       statusDot.classList.add('live')
       statusText.textContent = 'Clearing…'
     } else if (outsideGame) {
@@ -1546,7 +1552,7 @@ function updateChrome(): void {
         : 'Play'
     quickLaunch.innerHTML = `${isRunning ? icons.stop : icons.play}<span>${label}</span>`
     quickLaunch.classList.toggle('is-running', isRunning)
-    quickLaunch.disabled = stopping || starting || clearingShaders || runtimeBusy || updateInstalling || (!isRunning && !ready)
+    quickLaunch.disabled = stopping || starting || clearingShaders || clearingFastStream || runtimeBusy || updateInstalling || (!isRunning && !ready)
     quickLaunch.title = !isRunning && !ready ? 'Finish setup on the Play page first' : ''
   }
 
@@ -1563,6 +1569,9 @@ function updateChrome(): void {
     }
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-action="clear-shaders-ask"]')) {
+    btn.disabled = clearShadersDisabled()
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-action="clear-fast-stream-ask"]')) {
     btn.disabled = clearShadersDisabled()
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-runtime]')) {
@@ -2916,7 +2925,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
         <div class="setting-label-row">
           <label class="setting-label" for="${id}">${esc(field.label)}</label>
           ${nativeBadgeKeys.has(field.key) ? '<span class="native-badge">Native</span>' : ''}
-          ${['cpuProfile', 'rdna2ShadowFix', 'fsrFgMotion', 'waterSparkles'].includes(field.key) ? '<span class="exp-badge">Experimental</span>' : ''}
+          ${['cpuProfile', 'rdna2ShadowFix', 'fsrFgMotion', 'waterSparkles', 'gdeflateCacheMode', 'scriptFixes', 'preinputPacing', 'amdAgs'].includes(field.key) ? '<span class="exp-badge">Experimental</span>' : ''}
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>
@@ -2931,6 +2940,27 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
         ${controlHtml}
       </div>
     </div>`
+}
+
+/** Below the switch of the cache, and alive with either engine: what was kept once can always be deleted. */
+function renderFastStreamRow(): string {
+  return `
+    <div class="setting-row" data-row-key="fastStreamCache">
+      <div class="setting-info">
+        <div class="setting-label-row">
+          <span class="setting-label">Fast-Stream Cache on disk</span>
+        </div>
+        <p class="setting-desc">Deletes this cache alone. The game fills it again while the option above is on. Saves, settings, mods and shaders are kept.</p>
+      </div>
+      <div class="setting-control-cell">
+        <span class="setting-desc" id="fast-stream-size">${fastStreamSize()}</span>
+        <button type="button" class="btn sm" data-action="clear-fast-stream-ask"${clearShadersDisabled() ? ' disabled' : ''}>${icons.clearShaders}<span>Clear Fast-Stream Cache</span></button>
+      </div>
+    </div>`
+}
+
+function fastStreamSize(): string {
+  return fastStream ? `Size on disk: ${formatBytes(fastStream.bytes)}` : ''
 }
 
 function renderPathSettingRow(key: keyof Paths): string {
@@ -4218,6 +4248,7 @@ function drawSettingsTabContent(): void {
   }
   if (settingsTab === 'keybinds' && controllerStatus === undefined) void refreshControllerStatus()
   if (settingsTab === 'sound') void refreshAudioOutputs()
+  if (settingsTab === 'advanced') void measureFastStream()
   if (settingsTab === 'game' && !releasesList && !releasesLoading && !releasesAutoLoaded && navigator.onLine !== false) {
     releasesAutoLoaded = true
     void runAction('load-releases')
@@ -4444,7 +4475,8 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
       })
       .join('')
 
-  const engineHtml = filterKeys(advancedEngineFields, 'engine performance tuning')
+  const engineHtml = filterKeys(advancedEngineFields, 'engine performance tuning') +
+    (matches('fast-stream cache on disk', 'clear fast-stream cache directstorage') ? renderFastStreamRow() : '')
   const overridesHtml =
     filterKeys(advancedOverrideFields, 'overrides entitlements mfg unlocker') +
     (matches('shader replacements folder override', 'shaderReplace') ? renderPathSettingRow('shaderReplace') : '')
@@ -5793,6 +5825,64 @@ async function clearShaders(): Promise<void> {
   if (tab === 'Setup') renderPane()
 }
 
+/** Asks for the size once for each cache folder, and again after the game or a clearing. */
+async function measureFastStream(): Promise<void> {
+  const folder = config.paths.cacheDir
+  if (!folder || fastStreamOf === folder || isBusyProcess() || gameRuns()) return
+  fastStreamOf = folder
+  fastStream = undefined
+  const kind: FastStreamKind = 'fastStreamSize'
+  // (Another operation runs: the next look at the page asks again.)
+  await invoke<void>('start_process', { config, kind, changes: {} }).catch(() => { fastStreamOf = undefined })
+}
+
+function askClearFastStream(): void {
+  if (clearShadersDisabled()) return
+  setNotice(
+    'Clear the Fast-Stream Cache? The game fills it again while the option is on. Saves, settings, mods and shaders are kept.',
+    false,
+    [
+      { label: 'Clear Fast-Stream Cache', action: 'clear-fast-stream', primary: true },
+      { label: 'Cancel', action: 'dismiss-notice' },
+    ],
+  )
+}
+
+/** The answer comes as `fast-stream-cache`. */
+async function clearFastStream(): Promise<void> {
+  if (clearShadersDisabled()) return
+  clearingFastStream = true
+  setNotice('Clearing the Fast-Stream Cache…')
+  updateChrome()
+  try {
+    await configQueue
+    const kind: FastStreamKind = 'clearFastStream'
+    await invoke<void>('start_process', { config, kind, changes: {} })
+  } catch (error) {
+    clearingFastStream = false
+    setNotice(error, true)
+    updateChrome()
+  }
+}
+
+function showFastStream(state: FastStreamCache): void {
+  fastStream = state
+  const size = el('fast-stream-size')
+  if (size) size.textContent = fastStreamSize()
+  if (!state.cleared) return
+  clearingFastStream = false
+  const files = state.removedFiles.toLocaleString()
+  const freed = formatBytes(state.freedBytes)
+  if (state.failedFiles) {
+    setNotice(`Fast-Stream Cache partly cleared. Files removed: ${files}. Space freed: ${freed}. Files still in use: ${state.failedFiles.toLocaleString()}.`, true)
+  } else if (state.removedFiles) {
+    setNotice(`Fast-Stream Cache cleared. Files removed: ${files}. Space freed: ${freed}.`)
+  } else {
+    setNotice('The Fast-Stream Cache is already empty.')
+  }
+  updateChrome()
+}
+
 async function stopProcess(): Promise<void> {
   if (stopping || !process?.active) return
   stopping = true
@@ -7085,6 +7175,12 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'clear-shaders':
       await clearShaders()
+      break
+    case 'clear-fast-stream-ask':
+      askClearFastStream()
+      break
+    case 'clear-fast-stream':
+      await clearFastStream()
       break
     case 'notice-open-setup':
       selectTab('Setup')
@@ -8717,6 +8813,8 @@ async function main(): Promise<void> {
           setNotice(process.message, process.failed)
         }
         if (process.kind === 'play') {
+          fastStreamOf = undefined
+          if (tab === 'Settings' && settingsTab === 'advanced') void measureFastStream()
           void refreshBenchmark()
           void refreshFlickerTest()
           void refreshSettings()
@@ -8727,6 +8825,7 @@ async function main(): Promise<void> {
       }
       updateChrome()
     }),
+    listen<FastStreamCache>('fast-stream-cache', ({ payload }) => showFastStream(payload)),
     listen<LogLine[]>('process-log', ({ payload }) => {
       const currentKind = process?.kind
       let news = false
