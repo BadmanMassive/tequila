@@ -586,11 +586,7 @@ pub(super) unsafe fn turn(list: &ID3D12GraphicsCommandList7, textures: &[&ID3D12
 /// A texture of ours, at home.
 pub(super) fn texture(device: &ID3D12Device, desc: &D3D12_RESOURCE_DESC1) -> Result<ID3D12Resource, String> {
     let device: ID3D12Device10 = device.cast().map_err(err("a device that knows layouts"))?;
-    let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
-    let mut made = None;
-    // SAFETY: a plain creation; the descriptions live for the call.
-    unsafe { device.CreateCommittedResource3(&heap, D3D12_HEAP_FLAG_NONE, desc, D3D12_BARRIER_LAYOUT_COMMON, None, None, None, &mut made) }
-        .map_err(err("a texture of ours"))?;
+    let made = super::placed_rt::create(&device, desc, D3D12_BARRIER_LAYOUT_COMMON, None, &[]).map_err(err("a texture of ours"))?;
     made.ok_or_else(|| "no texture".into())
 }
 

@@ -358,6 +358,34 @@ in place of 2,657 took 5 ms and more, most of them those the reserve did not hav
 size gained little (94 % from the reserve with three, 95 % with four). In the game it is not measured. The logs have about two slow lamps
 in three runs, so expect a single long frame less now and then, and the same rate (`textures/spare_tests.rs`, `what_a_lamp_costs`).
 
+### Targets in heaps of their own
+
+NVIDIA's driver is said to take three times the memory for a committed target in a format a screen can show, 96 MiB and not 32 at 4K, and the exact size
+for the same texture placed into a heap. `placed_rt.rs` does that: a heap as large as Direct3D says the texture is, which the resource carries as private
+data, so that the two go together, and which counts as much as other targets when memory is short. It is for cards of NVIDIA's, and for plain 2D targets
+with one sample in `R8G8B8A8_UNORM` (and its sRGB), `R10G10B10A2_UNORM`, `B8G8R8A8_UNORM` and `B8G8R8X8_UNORM`; whatever cannot be placed is committed.
+
+**It is off, because the card it was tried on saves nothing by it.** RTX 4080, driver 621.14, ten textures of 3840x2160 of each format, by what Windows
+says this process has on the card:
+
+| | by Direct3D's word | committed | placed |
+|---|---|---|---|
+| each of the five formats | 318.75 MiB | 318.75 MiB | 318.75 MiB |
+
+At 4K it was the same with the runtime of Windows and with that of the Agility SDK 620, with and without a window that shows 4K pictures, and before and
+after something was drawn to them, and `nvidia-smi` agreed. So it was for other formats, and for eighteen sizes from 1x1 to 8192x8192. Drawing to placed
+ones, reading and copying them takes the card as long as it does with committed ones. Making one takes the processor longer: 1.8 to 2.1 ms in place of
+1.1 to 1.4 in one run. So there is one heap more for each target and nothing for it, unless a driver does what is said of it.
+
+`LARP_PC_RENDER_PLACED=1` turns it on, and the line `textures:` then says how many were placed. `NV_PLACED_RT=0`, the switch of the drop-in it comes
+from, keeps it off. `cargo test -p tequila-pc --lib placed_rt -- --nocapture` says what the card at hand and its driver take: where `committed` is more
+than `placed` there, it is worth turning on.
+
+Textures of the engine's (`textures.rs`, those made ahead too), ours that are drawn to (`generate.rs`) and copies of the engine's (`overlap.rs`) go that
+way. What is left is buffers and textures that only shaders write (`passes.rs`, `rays.rs`, what the lamps' shadows remember), which are none of these, and
+copies that prove a program (`prove.rs`). Nobody sets the priority of a single target or takes one from the card; whoever begins to has to name its heap,
+for Direct3D refuses placed resources there.
+
 ### What the processor reads
 
 The game's code reads a few textures the card draws (the exposure, what lies under the crosshair, a map's tiles, the water's heights). Those it lays out in
@@ -1754,6 +1782,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_PC_PSO_USED_FIRST=0` | the forms that fade of what lists name are not made at the start, only when play asks for them |
 | `LARP_PC_PRELOAD_WAIT=0` | the game begins at once. Without it, it begins when what is made ahead is there, at most 75 seconds later, behind the window with "Play now" |
 | `LARP_PC_TARGET_SPARE=0` | no texture the card draws into is made ahead: the recording threads make each when they need it ("Targets made ahead") |
+| `LARP_PC_RENDER_PLACED=1` | on cards of NVIDIA's, targets in formats a screen can show get a heap each of exactly their size ("Targets in heaps of their own"); `NV_PLACED_RT=0` keeps it off |
 | `LARP_PC_RENDER_PIPELINES=<n>` | so many pipeline states stay at the most, whatever memory the PC has (few of them: a test of taking away and making again) |
 | `LARP_CARD_BUDGET_MB=<n>` | the game takes no more of the card's memory than this (4096, 6144, 8192, 10240, 12288) |
 | `LARP_RRB=1` | textures of the files that the card has no room for lie in the PC's memory |

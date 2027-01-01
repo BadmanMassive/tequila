@@ -1014,6 +1014,7 @@
 {"name": "LARP_PC_RENDER_OVERLAP_NEURAL", "in": "native", "about": "LARP_PC_RENDER_OVERLAP_NEURAL=0: not with neural rendering.", "value": "0"},
 {"name": "LARP_PC_RENDER_PACK", "in": "native"},
 {"name": "LARP_PC_RENDER_PIPELINES", "in": "native", "about": "SAFETY: the caller's."},
+{"name": "LARP_PC_RENDER_PLACED", "in": "native", "about": "LARP_PC_RENDER_PLACED=1: on NVIDIA's cards, targets in formats a screen can show get a heap each of exactly their size. Off, as it saves nothing with the driver it was measured with.", "value": "1"},
 {"name": "LARP_PC_RENDER_PREPARE", "in": "native+classic", "about": "So many threads do it (1: all of the processor's but two), and then the process ends."},
 {"name": "LARP_PC_RENDER_PROVE", "in": "native", "about": "With LARP_PC_RENDER_PROVE=1 (or hashes with + between them) some of the calls that run such a program are made three times, on the same inputs and into the same memory: what they may write is put aside", "value": "1"},
 {"name": "LARP_PC_RENDER_PROVE_MOST", "in": "native", "about": "Reads the switches."},

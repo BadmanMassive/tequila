@@ -806,22 +806,7 @@ fn committed(
     ahead: bool,
 ) -> windows::core::Result<Option<ID3D12Resource>> {
     let began = Instant::now();
-    let create = |value: Option<&D3D12_CLEAR_VALUE>| {
-        let mut resource = None;
-        // SAFETY: the description, optional clear and cast list live through creation.
-        unsafe {
-            device.CreateCommittedResource3(
-                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
-                D3D12_HEAP_FLAG_NONE,
-                desc,
-                layout,
-                value.map(std::ptr::from_ref),
-                None,
-                (!list.is_empty()).then_some(list),
-                &mut resource,
-            )
-        }.map(|()| resource)
-    };
+    let create = |value: Option<&D3D12_CLEAR_VALUE>| super::placed_rt::create(device, desc, layout, value, list);
     let made = match create(clear) {
         Err(why) if clear.is_some() => {
             tracing::warn!(%why, format = desc.Format.0, "PC renderer: texture creation failed with an optimized clear, retrying without it");
@@ -2783,6 +2768,7 @@ impl Textures {
             format!("; {} copy destinations prepared, {} used", copies.made.load(Relaxed), copies.hits.load(Relaxed))
         });
         ahead.extend(self.cards.spares.as_ref().map(spare::Spares::line));
+        ahead.extend(super::placed_rt::line());
         let leaving: u64 = self.idle.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, t)| t.bytes).sum();
         let held: Vec<_> = self.held.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(|h| h.tex.upgrade()).collect();
         let held_bytes: u64 = held.iter().map(|t| t.bytes()).sum();
