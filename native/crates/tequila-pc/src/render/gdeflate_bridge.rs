@@ -138,11 +138,15 @@ impl LiveEncoder {
         })
     }
 
-    fn try_submit(&self, job: TextureJob, counters: &Counters) -> bool {
-        if self.state.stop.load(Acquire) || !self.state.ready.load(Acquire) {
+    fn accepting(&self) -> bool {
+        self.state.ready.load(Acquire) && !self.state.stop.load(Acquire)
+    }
+
+    fn try_submit(&self, bytes: &[u8], counters: &Counters, build: impl FnOnce(Arc<[u8]>) -> TextureJob) -> bool {
+        if !self.accepting() {
             return false;
         }
-        let len = job.bytes.len();
+        let len = bytes.len();
         if len == 0 || len > MAX_LIVE_SOURCE_BYTES {
             return false;
         }
@@ -154,6 +158,8 @@ impl LiveEncoder {
             counters.dropped_busy.fetch_add(1, Relaxed);
             return false;
         }
+        // Charge the queue before copying up to 32 MiB on the live read path.
+        let job = build(Arc::from(bytes));
         let mip_count = job.mips.len() as u64;
         match self.sender.try_send(job) {
             Ok(()) => {
@@ -362,6 +368,11 @@ impl Bridge {
         pieces: &[(u32, u32)],
     ) {
         let Some(encoder) = &self.encoder else { return };
+        // Under memory pressure the worker pauses. Skip even the per-mip
+        // store probes then, and recheck at submission in case it just paused.
+        if !encoder.accepting() {
+            return;
+        }
         if cpu_read || shifted || pieces.is_empty() || bytes.is_empty() || bytes.len() > MAX_LIVE_SOURCE_BYTES {
             return;
         }
@@ -393,15 +404,14 @@ impl Bridge {
         }
         // Encode coarser mips first so initial low-mip streaming hits quickly too.
         missing_mips.sort_unstable_by(|a, b| b.cmp(a));
-        let job = TextureJob {
+        encoder.try_submit(bytes, &self.counters, |bytes| TextureJob {
             order,
             content,
             key,
             offset,
-            bytes: Arc::<[u8]>::from(bytes),
+            bytes,
             mips: missing_mips,
-        };
-        let _ = encoder.try_submit(job, &self.counters);
+        });
     }
 
     fn flush(&self) {
@@ -582,6 +592,42 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         pred()
+    }
+
+    #[test]
+    fn paused_or_full_encoder_skips_building_live_jobs() {
+        let (sender, rx) = mpsc::sync_channel(1);
+        let encoder = LiveEncoder {
+            state: Arc::new(EncoderState {
+                stop: AtomicBool::new(false),
+                ready: AtomicBool::new(false),
+                queued_bytes: AtomicUsize::new(0),
+            }),
+            sender,
+            worker: Mutex::new(None),
+        };
+        let counters = Counters::default();
+        let submit = || encoder.try_submit(&[1, 2], &counters, |_| panic!("built a rejected job"));
+        assert!(!submit());
+        assert_eq!(encoder.state.queued_bytes.load(Relaxed), 0);
+        encoder.state.ready.store(true, Release);
+        encoder.state.queued_bytes.store(MAX_QUEUED_BYTES - 1, Relaxed);
+        assert!(!submit());
+        assert_eq!(encoder.state.queued_bytes.load(Relaxed), MAX_QUEUED_BYTES - 1);
+        assert_eq!(counters.dropped_busy.load(Relaxed), 1);
+        assert!(rx.try_recv().is_err());
+
+        encoder.state.queued_bytes.store(0, Relaxed);
+        assert!(encoder.try_submit(&[1, 2], &counters, |bytes| TextureJob {
+            order: [0; 32],
+            content: Content { path: 1, index: 0 },
+            key: described(3, 256, 256, 1, 5, 98),
+            offset: 0,
+            bytes,
+            mips: vec![0],
+        }));
+        assert_eq!(&*rx.try_recv().unwrap().bytes, &[1, 2]);
+        assert_eq!(encoder.state.queued_bytes.load(Relaxed), 2);
     }
 
     #[test]
