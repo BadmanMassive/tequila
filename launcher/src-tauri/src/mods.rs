@@ -228,8 +228,13 @@ fn exclusive<T>(
 
 /// Refuses a change while Tequila Mod Tool is bisecting the mods.
 fn ensure_no_bisect(dir: &Path) -> Result<()> {
+    let root = dir.parent().context("No installation")?;
     ensure!(
-        !library::bisect_active(dir.parent().context("No installation")?),
+        !library::bisect_damaged(root),
+        "ModLibrary/bisect.json is damaged or unreadable. Repair or delete it before changing mods here."
+    );
+    ensure!(
+        !library::bisect_active(root),
         "A bisect is running in Tequila Mod Tool. Finish or stop it before changing mods here."
     );
     Ok(())
@@ -463,7 +468,8 @@ pub fn manage_library(state: tauri::State<'_,crate::Launcher>, config: Config, o
   ensure_no_bisect(dir)?;
   install::check_writable(dir)?;
   let root=dir.parent().context("No installation")?;
-  library::recover(root)?;
+  // Discarding is the way out when recovery fails.
+  if op!="discard_journal" { library::recover(root)?; }
   if op=="add" { library::add_with_replace(root,&sources,overwrite,None,replace_owned.unwrap_or(false),Some(&config.paths.game_dir)) }
   else { Ok(install::Outcome{notes:library::action(root,&op,&id,&value)?,..Default::default()}) }
  })?;

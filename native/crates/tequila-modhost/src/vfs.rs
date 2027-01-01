@@ -9,14 +9,23 @@ const DEVICES: [&str; 4] = ["g:", "xg:", "platform:", "game:"];
 /// The NT and Win32 prefixes that may stand before a device, with `/` separators.
 const PREFIXES: [&str; 3] = ["//?/", "/??/", "/?/"];
 
-/// The key of a path: no prefix or device, `/` separators, ASCII lowercase, `.` and `..`
+/// One character to one, as Windows compares names: no context rules (a final sigma) and no expansions.
+fn fold(c: char) -> char {
+    let mut lower = c.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(one), None) => one,
+        _ => c,
+    }
+}
+
+/// The key of a path: no prefix or device, `/` separators, Unicode lowercase, `.` and `..`
 /// resolved. A path without a device is taken as relative to the content, so a key
 /// normalizes to itself.
 pub fn normalize(path: &str) -> Result<String, Status> {
     if path.chars().any(char::is_control) {
         return Err(Status::InvalidArg);
     }
-    let lower = path.replace('\\', "/").to_ascii_lowercase();
+    let lower: String = path.replace('\\', "/").chars().map(fold).collect();
     let unprefixed = PREFIXES
         .iter()
         .find_map(|prefix| lower.strip_prefix(prefix))
@@ -105,6 +114,11 @@ impl Vfs {
         });
     }
 
+    /// Drops every overlay. Ids are not handed out again.
+    pub fn clear(&mut self) {
+        self.overlays.clear();
+    }
+
     /// The overlay for a normalized key, if there is one.
     pub fn overlay(&self, key: &str) -> Option<Resolved> {
         let winner = self.overlays.get(key)?.first()?;
@@ -147,6 +161,26 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[test]
+    fn case_folds_beyond_ascii() {
+        for (path, key) in [
+            ("g:/\u{c4}RGER/\u{416}.meta", "\u{e4}rger/\u{436}.meta"),
+            ("g:/\u{39f}\u{3a3}", "\u{3bf}\u{3c3}"),
+        ] {
+            assert_eq!(normalize(path).as_deref(), Ok(key));
+            assert_eq!(normalize(key).as_deref(), Ok(key));
+        }
+    }
+
+    #[test]
+    fn clearing_keeps_ids_monotonic() {
+        let mut vfs = Vfs::default();
+        let first = vfs.register("a", "g:/x", "x", 0).unwrap();
+        vfs.clear();
+        assert!(vfs.overlay("x").is_none());
+        assert!(vfs.register("a", "g:/x", "x", 0).unwrap() > first);
     }
 
     #[test]

@@ -13,12 +13,12 @@ use abi::{
     ModInit, RawStatus, ResolveBase, Status, VfsV1,
 };
 use events::{Event, EventBus};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::mem::{offset_of, size_of};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The longest path Windows accepts, NUL included.
 const PATH_CAPACITY: usize = 32768;
@@ -51,6 +51,10 @@ struct Host {
     snapshot: scan::Snapshot,
     symbols: HashMap<String, u64>,
     mods: HashSet<String>,
+    /// Dispatches that are running their callbacks.
+    in_flight: u32,
+    /// Counts shutdowns, so that nothing is undone in a later run of the host.
+    generation: u64,
 }
 
 /// What a mod's initializer has done so far, to undo it if it fails.
@@ -62,6 +66,46 @@ enum Undo {
 
 thread_local! {
     static JOURNAL: RefCell<Option<Vec<Undo>>> = const { RefCell::new(None) };
+    /// This thread's share of [`Host::in_flight`].
+    static DISPATCHING: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Signalled when a dispatch ends.
+static DRAINED: Condvar = Condvar::new();
+
+/// One running dispatch. Dropped only while the host is not locked.
+struct InFlight;
+
+impl InFlight {
+    fn enter(host: &mut Host) -> Self {
+        host.in_flight += 1;
+        DISPATCHING.set(DISPATCHING.get() + 1);
+        Self
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        DISPATCHING.set(DISPATCHING.get() - 1);
+        host().in_flight -= 1;
+        DRAINED.notify_all();
+    }
+}
+
+/// Sets the journal aside while events are delivered: what their receivers register is not the
+/// initializer's to undo.
+struct Suspended(Option<Vec<Undo>>);
+
+impl Suspended {
+    fn new() -> Self {
+        Self(JOURNAL.take())
+    }
+}
+
+impl Drop for Suspended {
+    fn drop(&mut self) {
+        JOURNAL.set(self.0.take());
+    }
 }
 
 fn journal(entry: Undo) {
@@ -318,7 +362,9 @@ unsafe extern "C" fn hooks_release_owner(owner: *const c_char) -> RawStatus {
 }
 
 unsafe extern "C" fn hooks_is_claimed(rva: u32, len: u32) -> i32 {
-    i32::from(running().is_ok_and(|host| host.hooks.is_claimed(rva, len)))
+    // Also while stopping: a shutdown callback must not take claimed code for free.
+    let host = host();
+    i32::from(host.phase != Phase::Down && host.hooks.is_claimed(rva, len))
 }
 
 unsafe extern "C" fn hooks_classify_prologue(code: *const u8, len: usize) -> u32 {
@@ -364,9 +410,11 @@ unsafe extern "C" fn vfs_register_overlay(
 }
 
 /// Asks the engine for the base file. No lock is held: it may call back into the host.
-fn base_file(services: Services, key: &str) -> Option<vfs::Resolved> {
-    let resolve = services.resolve_base?;
-    let key = CString::new(key).ok()?;
+fn base_file(services: Services, key: &str) -> Result<Option<vfs::Resolved>, Status> {
+    let Some(resolve) = services.resolve_base else {
+        return Ok(None);
+    };
+    let key = CString::new(key).map_err(|_| Status::InvalidArg)?;
     let mut buffer = vec![0u8; PATH_CAPACITY];
     let mut len = buffer.len();
     let mut is_stock = 1;
@@ -380,18 +428,34 @@ fn base_file(services: Services, key: &str) -> Option<vfs::Resolved> {
             &mut len,
         )
     };
+    if status == Status::NotFound.raw() {
+        return Ok(None);
+    }
     if status != Status::Ok.raw() {
-        return None;
+        return Err(status_from(status));
     }
     let host_path = CStr::from_bytes_until_nul(&buffer)
-        .ok()?
-        .to_str()
-        .ok()?
+        .ok()
+        .and_then(|path| path.to_str().ok())
+        .ok_or(Status::Unsupported)?
         .to_owned();
-    Some(vfs::Resolved {
+    Ok(Some(vfs::Resolved {
         host_path,
         is_stock: is_stock != 0,
-    })
+    }))
+}
+
+/// A status another side of the boundary gave for a failure.
+fn status_from(raw: RawStatus) -> Status {
+    match raw {
+        1 => Status::InvalidArg,
+        3 => Status::NotFound,
+        4 => Status::Ambiguous,
+        5 => Status::Overlap,
+        6 => Status::Version,
+        7 => Status::AlreadyInit,
+        _ => Status::Unsupported,
+    }
 }
 
 unsafe extern "C" fn vfs_resolve(
@@ -403,15 +467,21 @@ unsafe extern "C" fn vfs_resolve(
     guard(|| {
         // SAFETY: the C contract of `resolve`.
         let key = vfs::normalize(unsafe { utf8(virtual_path) }?)?;
-        // SAFETY: as above. Stock until something is found to replace it.
-        unsafe { put(out_is_stock, 1) }?;
+        // SAFETY: as above. Not to be patched until the answer is known.
+        unsafe { put(out_is_stock, 0) }?;
         let (overlay, services) = {
             let host = running()?;
             (host.vfs.overlay(&key), host.services)
         };
-        let found = overlay
-            .or_else(|| base_file(services, &key))
-            .ok_or(Status::NotFound)?;
+        let found = match overlay {
+            Some(found) => Some(found),
+            None => base_file(services, &key)?,
+        };
+        let Some(found) = found else {
+            // SAFETY: as above. Nothing replaces it.
+            unsafe { put(out_is_stock, 1) }?;
+            return Err(Status::NotFound);
+        };
         // SAFETY: as above.
         unsafe {
             put(out_is_stock, i32::from(found.is_stock))?;
@@ -498,16 +568,30 @@ pub unsafe extern "C" fn tq_modhost_shutdown_v1() -> RawStatus {
         let delivery = {
             let mut host = running()?;
             host.phase = Phase::Stopping;
+            // Dispatches on other threads end first. This thread's own, if a callback shuts
+            // the host down, cannot end before this returns.
+            let own = DISPATCHING.get();
+            let host = DRAINED
+                .wait_while(host, |host| host.in_flight > own)
+                .unwrap_or_else(PoisonError::into_inner);
             host.events.delivery(Event::Shutdown)
         };
-        // SAFETY: this function's own contract; shutdown carries no payload.
-        unsafe { delivery.run(std::ptr::null(), 0) };
+        {
+            let _journal = Suspended::new();
+            // SAFETY: this function's own contract; shutdown carries no payload.
+            unsafe { delivery.run(std::ptr::null(), 0) };
+        }
         let mut host = host();
         let mut events = std::mem::take(&mut host.events);
         events.clear();
-        // Keeping the bus keeps its tokens from being handed out twice.
+        let mut vfs = std::mem::take(&mut host.vfs);
+        vfs.clear();
+        // Keeping the bus and the overlays keeps their ids from being handed out twice.
         *host = Host {
             events,
+            vfs,
+            in_flight: host.in_flight,
+            generation: host.generation + 1,
             ..Host::default()
         };
         Ok(())
@@ -532,9 +616,13 @@ pub unsafe extern "C" fn tq_modhost_register_mod_v1(
         if JOURNAL.with_borrow(Option::is_some) {
             return Err(Status::Unsupported);
         }
-        if !running()?.mods.insert(name.to_owned()) {
-            return Err(Status::AlreadyInit);
-        }
+        let generation = {
+            let mut host = running()?;
+            if !host.mods.insert(name.to_owned()) {
+                return Err(Status::AlreadyInit);
+            }
+            host.generation
+        };
         JOURNAL.set(Some(Vec::new()));
         // SAFETY: the mod's initializer, given a table that lives as long as this DLL.
         let result = catch_unwind(|| unsafe { init(&HOST_TABLE) });
@@ -544,8 +632,9 @@ pub unsafe extern "C" fn tq_modhost_register_mod_v1(
             Ok(raw) => raw,
             Err(_) => Status::Unsupported.raw(),
         };
-        {
-            let mut host = host();
+        let mut host = host();
+        // After a shutdown there is nothing left to undo, and claim ids start over.
+        if host.generation == generation {
             host.mods.remove(name);
             for undo in done {
                 match undo {
@@ -555,19 +644,12 @@ pub unsafe extern "C" fn tq_modhost_register_mod_v1(
                 }
             }
         }
+        drop(host);
         log(
             abi::LOG_WARN,
             &format!("mod host: {name} failed to start (status {status})"),
         );
-        Err(match status {
-            1 => Status::InvalidArg,
-            3 => Status::NotFound,
-            4 => Status::Ambiguous,
-            5 => Status::Overlap,
-            6 => Status::Version,
-            7 => Status::AlreadyInit,
-            _ => Status::Unsupported,
-        })
+        Err(status_from(status))
     })
 }
 
@@ -585,7 +667,11 @@ pub unsafe extern "C" fn tq_modhost_dispatch_v1(
         if event == Event::Shutdown {
             return Err(Status::InvalidArg);
         }
-        let delivery = running()?.events.delivery(event);
+        let (delivery, _in_flight) = {
+            let mut host = running()?;
+            (host.events.delivery(event), InFlight::enter(&mut host))
+        };
+        let _journal = Suspended::new();
         // SAFETY: this function's own contract.
         unsafe { delivery.run(payload, payload_size) };
         Ok(())
@@ -659,7 +745,8 @@ pub extern "system" fn DllMain(_module: *mut c_void, _reason: u32, _reserved: *m
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::time::Duration;
 
     /// The host is one per process, so these tests take turns.
     fn serial() -> MutexGuard<'static, ()> {
@@ -680,6 +767,9 @@ mod tests {
         guard(|| {
             // SAFETY: the host passes a key and valid outputs.
             unsafe {
+                if utf8(key)? == "broken" {
+                    return Err(Status::Ambiguous);
+                }
                 if utf8(key)? != "common/data.rpf" {
                     return Err(Status::NotFound);
                 }
@@ -933,5 +1023,102 @@ mod tests {
         );
         let missing = resolve(c"g:/other", 64);
         assert_eq!((missing.0, missing.1), (Status::NotFound.raw(), 1));
+        let broken = resolve(c"g:/broken", 64);
+        assert_eq!((broken.0, broken.1), (Status::Ambiguous.raw(), 0));
+    }
+
+    static ENTERED: AtomicBool = AtomicBool::new(false);
+    static LEFT: AtomicBool = AtomicBool::new(false);
+    static LEFT_AT_STOP: AtomicBool = AtomicBool::new(false);
+    static CLAIMED_AT_STOP: AtomicU32 = AtomicU32::new(0);
+
+    unsafe extern "C-unwind" fn slow(event: u32, _: *const c_void, _: usize, _: *mut c_void) {
+        if event == Event::Shutdown as u32 {
+            LEFT_AT_STOP.store(LEFT.load(Ordering::SeqCst), Ordering::SeqCst);
+            // SAFETY: plain numbers.
+            let claimed = unsafe { (HOOKS_TABLE.is_claimed)(0x700, 1) };
+            CLAIMED_AT_STOP.store(claimed as u32, Ordering::SeqCst);
+        } else {
+            ENTERED.store(true, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(100));
+            LEFT.store(true, Ordering::SeqCst);
+        }
+    }
+
+    unsafe extern "C-unwind" fn stop(_: u32, _: *const c_void, _: usize, _: *mut c_void) {
+        // SAFETY: the callbacks live in this test.
+        assert_eq!(unsafe { tq_modhost_shutdown_v1() }, 0);
+    }
+
+    fn subscribe(event: Event, callback: EventCallback) {
+        let mut token = 0;
+        // SAFETY: a callback of this test and a valid output.
+        let status = unsafe {
+            (HOST_TABLE.subscribe)(
+                event as u32,
+                0,
+                Some(callback),
+                std::ptr::null_mut(),
+                &mut token,
+            )
+        };
+        assert_eq!(status, 0);
+    }
+
+    #[test]
+    fn shutdown_waits_for_dispatches_and_still_sees_claims() {
+        let _turn = serial();
+        assert_eq!(init(&services()), 0);
+        subscribe(Event::Tick, slow);
+        subscribe(Event::Shutdown, slow);
+        assert_eq!(tq_modhost_claim_engine_range_v1(0x700, 1, 0), 0);
+        let other = std::thread::spawn(|| dispatch(Event::Tick as u32));
+        while !ENTERED.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        // SAFETY: the callbacks live in this test.
+        assert_eq!(unsafe { tq_modhost_shutdown_v1() }, 0);
+        assert!(LEFT_AT_STOP.load(Ordering::SeqCst));
+        assert_eq!(CLAIMED_AT_STOP.load(Ordering::SeqCst), 1);
+        assert_eq!(other.join().unwrap(), 0);
+        // A callback may shut the host down: its own dispatch is not waited for.
+        assert_eq!(init(&services()), 0);
+        subscribe(Event::Tick, stop);
+        assert_eq!(dispatch(Event::Tick as u32), 0);
+        assert_eq!(host().in_flight, 0);
+        assert!(host().phase == Phase::Down);
+    }
+
+    unsafe extern "C-unwind" fn claims(_: u32, _: *const c_void, _: usize, _: *mut c_void) {
+        // SAFETY: a C string.
+        let status = unsafe { (HOOKS_TABLE.claim_range)(c"other".as_ptr(), 0x900, 1, 0) };
+        assert_eq!(status, 0);
+    }
+
+    unsafe extern "C-unwind" fn dispatching(_: *const HostV1) -> RawStatus {
+        assert_eq!(dispatch(Event::Tick as u32), 0);
+        Status::NotFound.raw()
+    }
+
+    unsafe extern "C-unwind" fn restarting(_: *const HostV1) -> RawStatus {
+        // SAFETY: nothing is subscribed.
+        assert_eq!(unsafe { tq_modhost_shutdown_v1() }, 0);
+        assert_eq!(init(&services()), 0);
+        host().hooks.claim("new", 0x900, 1, false).unwrap();
+        Status::NotFound.raw()
+    }
+
+    #[test]
+    fn a_failed_mod_undoes_only_its_own_registrations() {
+        let _turn = serial();
+        assert_eq!(init(&services()), 0);
+        subscribe(Event::Tick, claims);
+        assert_eq!(register(c"bad", dispatching), Status::NotFound.raw());
+        assert!(host().hooks.is_claimed(0x900, 1));
+        // SAFETY: the callback lives in this test.
+        assert_eq!(unsafe { tq_modhost_shutdown_v1() }, 0);
+        assert_eq!(init(&services()), 0);
+        assert_eq!(register(c"bad", restarting), Status::NotFound.raw());
+        assert!(host().hooks.is_claimed(0x900, 1));
     }
 }

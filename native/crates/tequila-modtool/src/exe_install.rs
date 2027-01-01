@@ -33,14 +33,7 @@ const BACKUPS: &str = "ModLibrary/installer-backup";
 /// Larger files are not copied there.
 const BACKUP_LIMIT: u64 = 32 * 1024 * 1024;
 /// The folders whose files are copied, besides the runtime files of the root.
-const BACKED_UP: [&str; 6] = [
-    "mods",
-    "plugins",
-    "scripts",
-    "native/mods",
-    "native/plugins",
-    "native/scripts",
-];
+const BACKED_UP: [&str; 7] = TRACKED;
 /// The folders below the root that a snapshot looks into.
 const TRACKED: [&str; 7] = [
     "mods",
@@ -490,6 +483,8 @@ pub struct DiffResult {
     pub added: Vec<String>,
     pub modified: Vec<String>,
     pub deleted: Vec<String>,
+    /// What happened to protected files, which no package takes: `(added|changed|deleted, path)`.
+    pub protected: Vec<(&'static str, String)>,
 }
 
 fn protected(rel: &str) -> bool {
@@ -497,16 +492,15 @@ fn protected(rel: &str) -> bool {
     install::is_protected(&parts)
 }
 
-/// What changed since `before`, without the files that no mod may touch.
+/// What changed since `before`. Files that no mod may touch are listed apart.
 pub fn diff(root: &Path, before: &Snapshot) -> Result<DiffResult, String> {
     let mut after = Snapshot::default();
     walk(root, "", 0, Some(before), &mut after)?;
     let mut out = DiffResult::default();
     for (key, new) in &after.0 {
-        if protected(&new.rel) {
-            continue;
-        }
+        let guarded = protected(&new.rel);
         match before.0.get(key) {
+            None if guarded => out.protected.push(("added", new.rel.clone())),
             None => out.added.push(new.rel.clone()),
             Some(old) => {
                 let same = old.size == new.size
@@ -514,18 +508,24 @@ pub fn diff(root: &Path, before: &Snapshot) -> Result<DiffResult, String> {
                         (Some(a), Some(b)) => a == b,
                         _ => old.mtime_ns == new.mtime_ns,
                     };
-                if !same {
+                if !same && guarded {
+                    out.protected.push(("changed", new.rel.clone()));
+                } else if !same {
                     out.modified.push(new.rel.clone());
                 }
             }
         }
     }
-    out.deleted = before
-        .0
-        .iter()
-        .filter(|(key, old)| !after.0.contains_key(*key) && !protected(&old.rel))
-        .map(|(_, old)| old.rel.clone())
-        .collect();
+    for (key, old) in &before.0 {
+        if after.0.contains_key(key) {
+            continue;
+        }
+        if protected(&old.rel) {
+            out.protected.push(("deleted", old.rel.clone()));
+        } else {
+            out.deleted.push(old.rel.clone());
+        }
+    }
     Ok(out)
 }
 
@@ -980,7 +980,15 @@ impl Backup {
         }
         let cannot = |why: io::Error| why.to_string();
         fs::create_dir_all(root.join(folder)).map_err(cannot)?;
-        fs::copy(root.join(rel), root.join(twin)).map_err(cannot)?;
+        // Replaced in one step. The name is one that `install` sweeps up if this run is killed.
+        let temporary = root.join(format!("{folder}/.tq-install-{}.tmp", std::process::id()));
+        let copied = fs::copy(root.join(rel), &temporary)
+            .and_then(|_| fs::rename(&temporary, root.join(twin)));
+        if copied.is_err() {
+            // Ours alone; the error to report is the first one.
+            let _ = fs::remove_file(&temporary);
+        }
+        copied.map_err(cannot)?;
         Ok(true)
     }
 
@@ -989,12 +997,17 @@ impl Backup {
     fn finish(&self, root: &Path, prune: bool, warnings: &mut Vec<String>) {
         let mut saved = Vec::new();
         let mut lost = Vec::new();
+        let mut replaced = Vec::new();
         for old in self.files.values() {
             let code = matches!(
                 crate::scan::extension(&old.rel).as_str(),
                 "dll" | "asi" | "lua" | "luau"
             );
-            if code && !root.join(&old.rel).exists() {
+            let there = root.join(&old.rel).exists();
+            if !old.copied && there && self.changed(root, &old.rel) {
+                replaced.push(format!("`{}`", old.rel));
+            }
+            if (code || !old.copied) && !there {
                 let list = if old.copied { &mut saved } else { &mut lost };
                 list.push(format!("`{}`", old.rel));
             }
@@ -1010,6 +1023,12 @@ impl Backup {
                 "WARNING: the installer deleted {}; recover from `{}/`",
                 saved.join(", "),
                 self.folder
+            ));
+        }
+        if !replaced.is_empty() {
+            warnings.push(format!(
+                "WARNING: the installer changed {}, too large to have been backed up",
+                replaced.join(", ")
             ));
         }
         if !lost.is_empty() {
@@ -1057,6 +1076,11 @@ fn track(
             .warnings
             .push("the installer did not report success; check what it changed".into());
     }
+    for (what, rel) in &changes.protected {
+        result.warnings.push(format!(
+            "WARNING: the installer {what} the protected file `{rel}`; it is not backed up or part of the package, so verify the game files"
+        ));
+    }
     let mut files = Vec::new();
     for rel in changes.added.iter().chain(&changes.modified) {
         if !launcher_trackable(rel) {
@@ -1074,7 +1098,7 @@ fn track(
     }
     for rel in &changes.modified {
         result.warnings.push(format!(
-            "`{rel}` existed before and was changed; turning the package off removes the file"
+            "WARNING: `{rel}` existed before and was changed, it is not solely this package's; turning the package off removes the file, so keep a copy first"
         ));
     }
     if !files.is_empty() {
@@ -1497,5 +1521,15 @@ mod tests {
         let changes = diff(&temp.root(), &before).unwrap();
         assert!(changes.added.is_empty(), "{changes:?}");
         assert!(changes.modified.is_empty() && changes.deleted.is_empty());
+        let mut guarded = changes.protected;
+        guarded.sort();
+        assert_eq!(
+            guarded,
+            [
+                ("added", "SDL3.dll".to_owned()),
+                ("changed", "tequila.exe".to_owned()),
+                ("deleted", "render.pack".to_owned()),
+            ]
+        );
     }
 }

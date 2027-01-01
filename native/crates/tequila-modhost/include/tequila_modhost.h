@@ -129,7 +129,7 @@ typedef struct tq_hooks_v1 {
 
 /*
  * Virtual file system. The devices g:, xg:, platform: and game: share one
- * namespace; keys are lowercase (ASCII) with '/' separators and no device.
+ * namespace; keys are lowercase with '/' separators and no device.
  */
 typedef struct tq_vfs_v1 {
     uint32_t size;

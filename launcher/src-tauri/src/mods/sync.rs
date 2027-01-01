@@ -3,7 +3,7 @@
 //! launcher, Play mirrors it into `native\`, by folder and file type only.
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     fs,
     io::{ErrorKind, Read},
     path::Path,
@@ -18,6 +18,9 @@ use super::install;
 /// The DLLs beside the launcher that `native\` may hold a copy of.
 const RUNTIMES: [&str; 3] = ["vise_core.dll", "ViceHook.dll", "xinput1_4.dll"];
 const BACKUPS: &str = "ModLibrary/sync-backup";
+/// The file that switches a mod's package off, and the list of those seen in both places.
+const MARKER: &str = "disabled.txt";
+const MARKERS: &str = "ModLibrary/sync-markers.json";
 /// File times this close are taken to be the same.
 const SLACK: Duration = Duration::from_secs(2);
 
@@ -65,6 +68,9 @@ pub fn sync_native_mirror(root: &Path) -> Result<SyncReport, String> {
             Ok(_) => {}
             Err(error) => sync.failed(name, &error),
         }
+    }
+    if let Err(error) = sync.markers() {
+        sync.failed(MARKERS, &error);
     }
     for name in RUNTIMES {
         let (source, native) = (root.join(name), format!("native/{name}"));
@@ -213,6 +219,63 @@ impl Sync<'_> {
         Ok(())
     }
 
+    /// Takes the disable markers out of `native\mods` that were removed beside it. Only
+    /// ones seen in both places before count: others were put into `native\` by hand.
+    fn markers(&mut self) -> Result<()> {
+        if !self.root.join("mods").is_dir() {
+            return Ok(());
+        }
+        let list = self.root.join(MARKERS);
+        let seen: BTreeSet<String> = match fs::read(&list) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(error) if error.kind() == ErrorKind::NotFound => BTreeSet::new(),
+            Err(error) => return Err(error.into()),
+        };
+        let mut both = BTreeSet::new();
+        self.find_markers("mods", &mut both);
+        for rel in seen.difference(&both) {
+            let source = self.root.join(rel);
+            let gone = source
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == ErrorKind::NotFound);
+            // With the whole folder gone, the native copy of the mod stays switched off.
+            if !rel.starts_with("mods/") || !gone || !source.parent().is_some_and(Path::is_dir) {
+                continue;
+            }
+            let from = format!("native/{rel}");
+            if !self.root.join(&from).is_file() {
+                continue;
+            }
+            let from_path = install::target(self.root, &from)?;
+            let backup = self.backup(&from)?;
+            fs::create_dir_all(backup.parent().context("No folder")?)?;
+            fs::rename(from_path, backup)?;
+            self.report.parked.push(from);
+        }
+        if both != seen {
+            let list = install::target(self.root, MARKERS)?;
+            fs::create_dir_all(list.parent().context("No folder")?)?;
+            fs::write(list, serde_json::to_vec(&both)?)?;
+        }
+        Ok(())
+    }
+
+    /// The disable markers below `rel` that `native\` has too.
+    fn find_markers(&mut self, rel: &str, found: &mut BTreeSet<String>) {
+        for (name, is_dir) in self.entries(&self.root.join(rel), rel) {
+            let child = format!("{rel}/{name}");
+            if is_dir {
+                if !is_disabled_dir(&name) && !name.eq_ignore_ascii_case(REMOVED_DIR) {
+                    self.find_markers(&child, found);
+                }
+            } else if name.eq_ignore_ascii_case(MARKER)
+                && self.root.join("native").join(&child).is_file()
+            {
+                found.insert(child);
+            }
+        }
+    }
+
     /// A free place for the file at `rel` among this run's backups.
     fn backup(&self, rel: &str) -> Result<std::path::PathBuf> {
         let place = install::target(self.root, &format!("{BACKUPS}/{}/{rel}", self.stamp))?;
@@ -240,7 +303,9 @@ impl Sync<'_> {
     }
 
     fn try_park(&mut self, from: &str, to: &str) -> Result<()> {
-        if self.owned.contains(&from.to_lowercase()) {
+        let place = from.to_lowercase();
+        let inside = format!("{place}/");
+        if self.owned.contains(&place) || self.owned.iter().any(|f| f.starts_with(&inside)) {
             return Ok(());
         }
         if self.root.join(from).symlink_metadata().is_err() {
@@ -445,6 +510,39 @@ mod tests {
         assert!(report.updated.is_empty() && report.parked.is_empty());
         assert_eq!(read(root, "native/plugins/New.asi"), "library");
         assert_eq!(read(root, "native/plugins/kept.asi"), "library");
+    }
+
+    #[test]
+    fn a_removed_disable_marker_is_removed_from_native_too() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::create_dir(root.join("native")).unwrap();
+        let marker = "mods/compat/a/disabled.txt";
+        put(root, marker, "");
+        put(root, "native/mods/compat/b/disabled.txt", "by hand");
+        put(root, "mods/compat/b/data.json", "{}");
+        run(root);
+        assert!(root.join("native").join(marker).is_file());
+        fs::remove_file(root.join(marker)).unwrap();
+        run(root);
+        assert!(!root.join("native").join(marker).exists());
+        assert!(root.join("native/mods/compat/b/disabled.txt").is_file());
+    }
+
+    #[test]
+    fn a_folder_holding_library_files_is_not_parked() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        put(
+            root,
+            "ModLibrary/state.json",
+            r#"{"packages":{"a":{"id":"a","title":"A","version":"1","enabled":true,"manual":false,
+                "files":{"native/plugins/pack/a.asi":""}}}}"#,
+        );
+        put(root, "plugins/disabled/pack/old.asi", "old");
+        put(root, "native/plugins/pack/a.asi", "library");
+        assert!(run(root).parked.is_empty());
+        assert!(root.join("native/plugins/pack/a.asi").is_file());
     }
 
     #[test]

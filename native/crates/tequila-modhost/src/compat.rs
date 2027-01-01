@@ -87,11 +87,15 @@ fn entropy(data: &[u8]) -> f64 {
         .sum()
 }
 
-/// Whether `bytes` holds `name` as a whole NUL-terminated ASCII string, any case.
+/// Whether `bytes` holds `name` as a whole NUL-terminated ASCII or UTF-16LE string, any case.
 fn names(bytes: &[u8], name: &[u8]) -> bool {
+    let wide: Vec<u8> = name.iter().chain(&[0]).flat_map(|&c| [c, 0]).collect();
     bytes
         .windows(name.len() + 1)
         .any(|w| w[name.len()] == 0 && w[..name.len()].eq_ignore_ascii_case(name))
+        || bytes
+            .windows(wide.len())
+            .any(|w| w.eq_ignore_ascii_case(&wide))
 }
 
 /// `InvalidArg` for what is not a readable PE file.
@@ -384,5 +388,18 @@ mod tests {
         );
         let class = classify_pe_bytes(&looks_up).unwrap();
         assert!(class.is_vicehook_client && class.uses_set_game_image);
+    }
+
+    #[test]
+    fn wide_strings_are_seen_too() {
+        // As `LoadLibraryW` takes the name; `GetProcAddress` stays narrow.
+        let mut code: Vec<u8> = "vicehook.DLL\0"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        code.extend_from_slice(b"scriptRegister\0");
+        let class = classify_pe_bytes(&build(0x8664, 0x2022, &code, &[], &[])).unwrap();
+        assert!(class.is_vicehook_client);
+        assert!(!names(b"V\0i\0", b"Vi"));
     }
 }

@@ -256,6 +256,22 @@ mod tests {
     }
 
     #[test]
+    fn a_disabled_package_keeps_no_identical_native_copy() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let src = root.join("one");
+        put(&src, "scripts/a.luau", b"a")?;
+        add(root, &[src], false, None)?;
+        let id = read(root)?.last;
+        put(root, "native/scripts/a.luau", b"a")?;
+        action(root, "toggle", &id, "")?;
+        assert!(!root.join("native/scripts/a.luau").exists());
+        action(root, "toggle", &id, "")?;
+        assert_eq!(fs::read(root.join("native/scripts/a.luau"))?, b"a");
+        Ok(())
+    }
+
+    #[test]
     fn a_changed_file_of_a_disabled_package_is_left_alone() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();

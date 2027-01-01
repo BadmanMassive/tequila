@@ -1068,6 +1068,7 @@ async function useRoot(promise) {
   scanSeq++;
   diagSeq++;
   clearTimeout(queryTimer);
+  armedPkg = null;
   Object.assign(state, {root: data.root, modhost: data.modhost || [], scan: null, verify: null, bisect: null, text: "", diag: null,
     selected: null, installModal: null, query: "", cat: "game", attention: false, scanError: null, logPath: null, diagError: null, diagBusy: false});
   state.openSects.clear();
@@ -1109,6 +1110,8 @@ async function refresh() {
   diagSeq++;
   Object.assign(state, {verify: null, diag: null, diagError: null, diagBusy: false});
   render();
+  await quiet(call("init", {}).then(data => { if (data.root === state.root) state.modhost = data.modhost || []; }));
+  render();
   await quiet(rescan(false));
   if (state.tab === "diag") quiet(diagnose("diagnose"));
   quiet(bisect("state"));
@@ -1117,6 +1120,7 @@ async function refresh() {
 function show(tab) {
   state.tab = tab;
   state.selected = null;
+  armedPkg = null;
   render();
   if (!state.root) return;
   if (tab === "bisect") quiet(bisect("state"));
@@ -1942,21 +1946,28 @@ async function togglePackage(name, paths, enable) {
   await rescan(true);
 }
 
+function showWarnings(result) {
+  for (const w of (result && result.warnings) || []) toast(w, "warn");
+}
+
 async function setLibraryPackage(id, name, enable) {
-  await call("setLibraryPackage", {id, enable});
+  const result = await call("setLibraryPackage", {id, enable});
   toast((enable ? "Turned on " : "Turned off ") + name, "ok");
+  showWarnings(result);
   await rescan(true);
 }
 
 async function deleteLibraryPackage(id, name) {
-  await call("deleteLibraryPackage", {id});
+  const result = await call("deleteLibraryPackage", {id});
   toast("Deleted " + name, "ok");
+  showWarnings(result);
   await rescan(true);
 }
 
 async function deleteMod(path) {
-  await call("deleteMod", {path});
+  const result = await call("deleteMod", {path});
   toast("Deleted " + fileName(path), "ok");
+  showWarnings(result);
   await rescan(true);
 }
 
@@ -1964,6 +1975,7 @@ async function removeMod(path) {
   const result = await call("removeMod", {path});
   if (result.ok) toast("Moved " + fileName(path) + " to removed\\", "ok");
   else toast(result.error || "Could not remove the mod", "danger");
+  showWarnings(result);
   await rescan(true);
 }
 
@@ -2507,6 +2519,10 @@ async function bisect(action) {
     } else render();
   } catch (error) {
     if (action !== "state") await quiet(bisect("state"));
+    else {
+      state.bisect = {active: false, runs: 0, enabled: [], held: [], damaged: error.message};
+      render();
+    }
   }
 }
 
@@ -2532,6 +2548,7 @@ function viewBisect() {
       mkStep(1, "Start the test"),
       mkStep(2, "Launch game & answer"),
       mkStep(3, "Culprit found!")),
+    b.damaged ? el("div", {class: "card sev-warn selectable"}, b.damaged) : null,
     hero("ok", "health", "Don't worry — nothing is deleted",
       "Mods turned off during testing are kept safe and put right back when you finish. Close the Tequila Launcher while testing and launch tequila.exe directly."),
     el("div", {class: "card action-card"},

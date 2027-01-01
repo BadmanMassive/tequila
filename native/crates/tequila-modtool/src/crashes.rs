@@ -18,6 +18,8 @@ const MAX_FRAMES: usize = 256;
 const SAME_CRASH_SECS: i64 = 30;
 /// How far apart a stall and a hang's stack may be and still tell of the same stand-still.
 const STALL_SECS: u64 = 120;
+/// How much older than its record the time inherited by a copy without a process number may be.
+const STALE_COPY_SECS: i64 = 3600;
 /// Before the message of a lost graphics card, in the crash log.
 const GPU_FAILURE: &str = "host GPU failure: ";
 
@@ -110,6 +112,10 @@ fn is_mod(module: &str) -> bool {
         "dxgi.dll",
         "kernel32.dll",
         "ntdll.dll",
+        "user32.dll",
+        "combase.dll",
+        "win32u.dll",
+        "gameoverlayrenderer64.dll",
     ]
     .contains(&lower.as_str())
         || (lower.ends_with(".dll")
@@ -133,6 +139,11 @@ fn is_mod(module: &str) -> bool {
                 "amd",
                 "d3d",
                 "dxgi",
+                "igc",
+                "igd",
+                "igvk",
+                "ig12",
+                "intel",
             ]
             .iter()
             .any(|own| lower.starts_with(own)))
@@ -264,10 +275,6 @@ fn normalized(message: &str) -> String {
 }
 
 fn gpu_failure(line: &str) -> Option<Finding> {
-    // The game's own words are not to be taken for ours.
-    if line.trim_start().starts_with("title said") {
-        return None;
-    }
     let (_, message) = line.split_once(GPU_FAILURE)?;
     Some(finding(
         "gpu_failure",
@@ -315,8 +322,20 @@ fn exception(line: &str) -> Option<(String, String, bool)> {
         ),
     };
     let (code, rest) = line[at..].split_once(" at ")?;
-    // The place ends after its offset, or before ` (read 0x...)`; a path may have spaces and brackets.
-    let place = match rest.find("+0x") {
+    // A raw address is cut first: the details after it may name a module.
+    let rest = if rest.starts_with("0x") {
+        rest.split(" (").next()?
+    } else {
+        rest
+    };
+    let location = basename(place_of(rest).trim());
+    (code.starts_with("0x") && !location.is_empty())
+        .then(|| (code.to_ascii_lowercase(), location.to_owned(), first_chance))
+}
+
+/// The place ends after its offset, or before ` (read 0x...)`; a path may have spaces and brackets.
+fn place_of(rest: &str) -> &str {
+    match rest.find("+0x") {
         Some(plus) => {
             let digits = &rest[plus + 3..];
             let length = digits
@@ -324,11 +343,8 @@ fn exception(line: &str) -> Option<(String, String, bool)> {
                 .unwrap_or(digits.len());
             &rest[..plus + 3 + length]
         }
-        None => rest.split(" (").next()?,
-    };
-    let location = basename(place.trim());
-    (code.starts_with("0x") && !location.is_empty())
-        .then(|| (code.to_ascii_lowercase(), location.to_owned(), first_chance))
+        None => rest.split(" (").next().unwrap_or(rest),
+    }
 }
 
 fn frame(line: &str) -> Option<(u32, &str)> {
@@ -350,6 +366,21 @@ fn blocked(line: &str) -> bool {
 
 /// The program file a line names, without its folders.
 fn named_file(line: &str) -> Option<&str> {
+    // After a folder or a quote the name is whole, spaces and all.
+    let lower = line.to_ascii_lowercase();
+    let end = [".dll", ".asi", ".exe"]
+        .into_iter()
+        .flat_map(|ext| lower.match_indices(ext).map(|(at, e)| at + e.len()))
+        .filter(|&end| !lower[end..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+        .min();
+    if let Some(end) = end
+        && let Some(start) = line[..end].rfind(['\\', '/', '"', '\'', '`'])
+    {
+        let name = &line[start + 1..end];
+        if !name.contains([':', ',', '=', '(']) && !name.starts_with(' ') {
+            return Some(name);
+        }
+    }
     line.split(|c: char| c.is_whitespace() || "\\/\"'`():,=".contains(c))
         .map(|word| word.trim_end_matches('.'))
         .find(|word| {
@@ -411,6 +442,21 @@ impl Reader {
     }
 
     fn line(&mut self, line: &str) {
+        // The game's own words are not to be taken for ours.
+        if line.trim_start().starts_with("title said") {
+            return;
+        }
+        // A stack overflow is reported by address alone, with its module on the next line.
+        if let Some(rest) = line.strip_prefix("  in ")
+            && self.block.frames.is_empty()
+            && let Some((code, location)) = &mut self.block.exception
+            && code == "0xc00000fd"
+            && location.starts_with("0x")
+            && rest.contains("+0x")
+        {
+            *location = basename(place_of(rest).trim()).to_owned();
+            return;
+        }
         if let Some(header) = line.strip_prefix("unix time ") {
             self.flush();
             let (time, pid) = header.split_once(", process ").unwrap_or((header, ""));
@@ -543,6 +589,8 @@ fn events_of_jsonl(text: &str, unreadable: &mut usize) -> Vec<Event> {
 /// Drops what two records say of one crash, then counts alike crashes together.
 fn collect(events: Vec<Event>) -> Vec<Finding> {
     let mut seen: Vec<Event> = Vec::new();
+    // Records that have already taken in an older copy.
+    let mut claimed = Vec::new();
     for event in events {
         let again = seen.iter().any(|old| {
             old.finding.signature == event.finding.signature
@@ -560,9 +608,31 @@ fn collect(events: Vec<Event>) -> Vec<Finding> {
                     },
                 }
         });
-        if !again {
-            seen.push(event);
+        if again {
+            continue;
         }
+        // The native log has no process numbers: its copy of a record is untimed, or has the time of an earlier line.
+        if event.pid.is_none() {
+            let alike = |old: &Event| old.finding.signature == event.finding.signature;
+            let record = seen.iter().enumerate().position(|(at, old)| {
+                alike(old)
+                    && old.pid.is_some()
+                    && !claimed.contains(&at)
+                    && match (old.time, event.time) {
+                        (_, None) => true,
+                        (Some(a), Some(b)) => (0..=STALE_COPY_SECS).contains(&a.saturating_sub(b)),
+                        (None, _) => false,
+                    }
+            });
+            if let Some(at) = record {
+                claimed.push(at);
+                continue;
+            }
+            if event.time.is_none() && seen.iter().any(alike) {
+                continue;
+            }
+        }
+        seen.push(event);
     }
     let mut groups: BTreeMap<(&'static str, String), Finding> = BTreeMap::new();
     for event in seen {
@@ -903,6 +973,45 @@ mod tests {
             assert!(!is_mod(name), "{name}");
         }
         assert!(is_mod("menu.dll"));
+    }
+
+    #[test]
+    fn a_stack_overflow_names_the_module_of_the_next_line() {
+        let f = one(
+            "larp: unhandled exception 0xc00000fd at 0x7ff612 (rsp 0x10)\n  in D:\\My Games\\mods\\deep.asi+0x40\n",
+        );
+        assert_eq!(f.signature, "0xc00000fd deep.asi+0x40");
+        assert_eq!(f.blame.as_deref(), Some("deep.asi"));
+    }
+
+    #[test]
+    fn details_of_a_raw_address_are_not_the_place() {
+        let f = one("larp: unhandled exception 0xc0000005 at 0x0 (read 0x1, in X.dll+0x10)\n");
+        assert_eq!((f.signature.as_str(), f.blame), ("0xc0000005 0x0", None));
+    }
+
+    #[test]
+    fn names_with_spaces_and_the_games_words() {
+        assert_eq!(
+            named_file("cannot load C:\\a b\\My Mod.asi: os error 225"),
+            Some("My Mod.asi")
+        );
+        assert_eq!(named_file("cannot load menu.asi: x"), Some("menu.asi"));
+        assert!(
+            found("  title said: larp: unhandled exception 0xc0000005 at a.dll+0x1\n").is_empty()
+        );
+        for name in ["user32.dll", "igc64.dll", "gameoverlayrenderer64.dll"] {
+            assert!(!is_mod(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn older_and_untimed_native_copies_count_once() {
+        for head in ["", "1970-01-01T00:00:10Z  INFO x\n"] {
+            let mut events = events_of(&record(500, 1, PLUGIN), None, None);
+            events.extend(events_of(&format!("{head}{PLUGIN}\n"), None, None));
+            assert_eq!(collect(events)[0].count, 1, "{head:?}");
+        }
     }
 
     #[test]

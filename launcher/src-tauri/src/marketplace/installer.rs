@@ -622,11 +622,14 @@ fn drop_native_copy(root: &Path, rel: &str, path: &Path) {
     let Ok(native) = installed_target(root, &format!("native/{rel}")) else {
         return;
     };
-    if let (Ok(copy), Ok(own)) = (fs::read(&native), fs::read(path))
-        && copy == own
-        && let Err(error) = fs::remove_file(&native)
-    {
-        eprintln!("launcher: {} was not removed: {error}", native.display());
+    if let (Ok(copy), Ok(own)) = (fs::read(&native), fs::read(path)) {
+        if copy != own {
+            eprintln!(
+                "launcher: warning: native/{rel} differs from the mod's {rel}, so it was left in place and may still load. Delete it if you do not want it."
+            );
+        } else if let Err(error) = fs::remove_file(&native) {
+            eprintln!("launcher: {} was not removed: {error}", native.display());
+        }
     }
 }
 

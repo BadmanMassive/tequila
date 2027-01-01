@@ -1060,7 +1060,7 @@ fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
             if dest.exists() {
                 fs::remove_file(dest)
                     .map_err(file_error(dest))
-                    .context("Could not replace a file — close TEQUILA / the game before updating")?;
+                    .context("Could not replace a file — close TEQUILA, the Mod Tool and the game before updating")?;
             }
             file.persist(dest)
                 .map(|_| ())

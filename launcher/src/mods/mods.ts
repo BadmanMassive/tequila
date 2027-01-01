@@ -161,8 +161,9 @@ export function createModsPage(host: ModsHost): ModsPage {
   }
   const locked = () => busy || host.active?.() || !list || !!list.gameFolder || !!tool?.bisect_active
 
-  const toolButton = () => tool?.found
-    ? `<button type="button" class="btn sm" data-action="mods-tool-open" title="${esc(tool.path)}">Open Mod Tool</button>` : ''
+  const TOOL_MISSING = 'tequila-modtool.exe was not found. Put it in the tools folder beside the launcher.'
+  const toolButton = () => !tool ? ''
+    : `<button type="button" class="btn sm" data-action="mods-tool-open" title="${esc(tool.found ? tool.path : TOOL_MISSING)}" ${tool.found ? '' : 'disabled'}>Open Mod Tool</button>`
 
   async function readTool(): Promise<ToolStatus | undefined> {
     try {
@@ -415,15 +416,17 @@ export function createModsPage(host: ModsHost): ModsPage {
       `<button type="button" class="btn sm ${primary ? 'primary' : 'ghost'}" data-work="${op}" data-id="${esc(id)}" ${lock || (disabled ? 'disabled' : '')}>${esc(label)}</button>`
     const enabled = packages.filter(p => p.enabled).length
     const issues = (list?.compatibility?.warnings.filter(w => !lib.ignored.includes(w)).length ?? 0) + packages.filter(p=>p.enabled && missing[p.id]?.length).length
-    const off = lib.safe || lib.active === 'Vanilla' || list?.allOff || list?.envOff
-    const profile = lib.safe ? 'Safe mode' : list?.allOff || list?.envOff ? 'Mods off' : lib.active || 'Current setup'
+    // Play leaves Safe mode and Vanilla aside while a bisect decides what loads.
+    const bisect = !!tool?.bisect_active
+    const off = (!bisect && (lib.safe || lib.active === 'Vanilla')) || list?.allOff || list?.envOff
+    const profile = list?.allOff || list?.envOff ? 'Mods off' : bisect ? 'Bisect running' : lib.safe ? 'Safe mode' : lib.active || 'Current setup'
     const missingDeps = [...new Set(packages.filter(p=>p.enabled).flatMap(p=>missing[p.id]||[]))]
     const needs = (dep: string) => dep.startsWith('vise') ? 'vise' : dep === 'vicehook.dll' ? 'vicehook' : dep === 'phone-kit.asi' ? 'phone-kit' : ''
     const available = releases.filter(r=>!selected(r.id) || selected(r.id)?.version !== r.version)
-    const changes = available.filter(r=>selected(r.id))
+    const changes = available.filter(r=>selected(r.id) || lib.hosts.includes(r.id))
     const page = (s:string) => `<button type="button" data-work="page" data-id="${s}" aria-pressed="${section===s}">${s}${s==='Installed'? ` <span>${packages.length}</span>` : s==='Diagnostics' && issues ? ` <span>${issues}</span>` : ''}</button>`
     const bar = `<div class="v-toolbar">
-        <div class="v-count"><strong>${esc(profile)}</strong><span>${off?'No mods on next launch':`${enabled} of ${packages.length} enabled`}</span></div>
+        <div class="v-count"><strong>${esc(profile)}</strong><span>${off?'No mods on next launch':bisect?'The bisect decides what loads':`${enabled} of ${packages.length} enabled`}</span></div>
         <div class="v-tools">
           ${toolButton()}
           <button type="button" class="btn sm" data-work="undo" title="${esc(lib.undo === null ? strings.undoNothing : fill(strings.undoTitle, lib.undo))}" ${lock || (lib.undo === null ? 'disabled' : '')}>${strings.undo}</button>
@@ -440,6 +443,7 @@ export function createModsPage(host: ModsHost): ModsPage {
     const search=`<label class="v-search"><input type="search" id="v-filter" placeholder="Find a mod or file" aria-label="Search mods" value="${esc(query)}"></label>`
     let head = lib.error ? note(lib.error,action('recover','','Recover')) : ''
     if (tool?.bisect_active) head+=note('A bisect is running in Tequila Mod Tool. Finish or stop it before changing mods here.')
+    if (bisect && tool && !tool.found) head+=note(TOOL_MISSING)
     if (host.active?.()) head+=note('Close the game before changing files.')
     if (busy) head+=note(working || (installing ? 'Checking and installing files…' : 'Applying changes…'))
     if (lib.crashed) head+=note('Last launch exited with an error. Review the log or try Safe mode.',action('page','Diagnostics','Review'))
@@ -482,10 +486,11 @@ export function createModsPage(host: ModsHost): ModsPage {
       body+=(browse?releases:changes).map(r=>{
         const p=selected(r.id)
         const external = !p && lib.hosts.includes(r.id)
-        const same=external || p?.version===r.version
+        // The version of a loader the library did not install is unknown, so it may be old.
+        const same=p?.version===r.version
         const needed=missingDeps.some(d=>needs(d)===r.id)
         const url=new URL(r.url)
-        return line(r.name,r.version+' · '+url.hostname+' · SHA-256',same?'':action('install',r.id,p?'Review version':'Install',needed),external?'On disk':same?'Installed':needed?'Required':'','on')
+        return line(r.name,r.version+' · '+url.hostname+' · SHA-256',same?'':action('install',r.id,p?'Review version':'Install',needed),external?'On disk':same?'Installed':needed?'Required':'',external?'idle':'on')
       }).join('')||note('No alternative versions listed in the connected catalog.')
       if(browse){
         body+=`<h3>Compatibility profiles · ${lib.catalog.length}</h3>`+lib.catalog.map(([id,n,f])=>line(n,f,'',selected(id)?'Detected':'Profile only',selected(id)?'on':'idle')).join('')
@@ -531,6 +536,16 @@ export function createModsPage(host: ModsHost): ModsPage {
       else if(op==='remove') notes=['Removed. Restore from Updates → Version history.']
       redraw()
     }
+  }
+  /** The mod tool may have switched the package already, and `toggle` only flips. */
+  async function setPackage(id: string, enabled: boolean) {
+    if (busy) { host.notice(strings.busy, true); redraw(); return }
+    busy = true
+    await refresh()
+    busy = false
+    const current = selected(id)
+    if (current && current.enabled !== enabled) await manage('toggle', id)
+    else redraw()
   }
   async function workspace(button:HTMLElement) {
     const {work:op,id=''}=button.dataset
@@ -621,7 +636,9 @@ export function createModsPage(host: ModsHost): ModsPage {
     if (!locked() && list?.library?.gone.length) await manage('tidy')
   }
 
-  async function refresh(): Promise<void> {
+  /** `onlyChanged` skips the redraw when nothing differs, which keeps typed text. */
+  async function refresh(onlyChanged = false): Promise<void> {
+    const before = onlyChanged ? JSON.stringify([list, tool, failed]) : ''
     const mine = ++request
     const status = readTool()
     try {
@@ -638,6 +655,7 @@ export function createModsPage(host: ModsHost): ModsPage {
       list = undefined
       failed = String(error)
     }
+    if (onlyChanged && before === JSON.stringify([list, tool, failed])) return
     redraw()
   }
 
@@ -755,12 +773,9 @@ export function createModsPage(host: ModsHost): ModsPage {
     }
   }).catch(error => console.warn('Drag and drop is not available', error))
 
-  // A bisect is started and stopped in the mod tool, so look again on return.
+  // The mod tool switches mods and runs bisects, so look again on return.
   window.addEventListener('focus', () => {
-    if (!host.visible() || busy) return
-    void readTool().then(next => {
-      if (JSON.stringify(next) !== JSON.stringify(tool)) void refresh()
-    })
+    if (host.visible() && !busy) void refresh(true)
   })
 
   // (`toggle` does not bubble.)
@@ -866,7 +881,7 @@ export function createModsPage(host: ModsHost): ModsPage {
         confirm={op:'install',id:'vise'};redraw()
         return true
       }
-      if(input.dataset.vtoggle){void manage('toggle',input.dataset.vtoggle);return true}
+      if(input.dataset.vtoggle){void setPackage(input.dataset.vtoggle,(input as HTMLInputElement).checked);return true}
       if (input.dataset.modProfile) {
         void change('set_mod_profile', { id: input.dataset.modProfile, enabled: (input as HTMLInputElement).checked })
         return true

@@ -81,9 +81,22 @@ pub(crate) fn scan(program: &Path, launcher: Option<&Path>) -> Snapshot {
     }
     loose(root, program, &mut snapshot, &owned, &mut vise);
     snapshot.vise_missing = vise && ![root, &root.join("native"), program].iter().any(|dir| dir.join("vise_core.dll").is_file());
+    // Nothing is loaded then, whatever is written down or lies where.
+    if mods_off(root, program) {
+        snapshot.mods.iter_mut().for_each(|m| m.enabled = false);
+        snapshot.vise_missing = false;
+    }
     snapshot.mods.sort_by_cached_key(|m| (m.source, m.name.to_lowercase()));
     snapshot.problems = conflicts(root);
     snapshot
+}
+
+/// `LARP_NO_MODS=1`, or an `all-off.txt` in any mods folder.
+fn mods_off(root: &Path, program: &Path) -> bool {
+    let named = std::env::var_os("LARP_MODS_DIR").filter(|dir| !dir.is_empty()).map(|dir| super::absolute_dir(dir.into()));
+    let mut dirs = super::dirs_of(named, Some(program));
+    dirs.extend([root.join("mods"), root.join("native/mods")]);
+    larp_modman::env_off() || dirs.iter().any(|dir| larp_modman::is_all_off(dir))
 }
 
 /// What of the files in Tequila's folder `root` gets in each other's way. Said only: nothing is kept from loading.
@@ -319,7 +332,9 @@ fn loose(root: &Path, program: &Path, snapshot: &mut Snapshot, owned: &HashSet<S
     // By the place from its base, so that a copy in `native/` is the same mod.
     let mut found: BTreeMap<String, Mod> = BTreeMap::new();
     for base in &bases {
-        for (folder, enabled) in [("mods".to_owned(), true), ("plugins".to_owned(), true), (format!("mods/{DISABLED_DIR}"), false), (format!("mods/{DOT_DISABLED_DIR}"), false)] {
+        let on = ["mods", "plugins"].map(|folder| (folder.to_owned(), true));
+        let off = ["mods", "plugins"].iter().flat_map(|folder| [DISABLED_DIR, DOT_DISABLED_DIR].map(|off| (format!("{folder}/{off}"), false)));
+        for (folder, enabled) in on.into_iter().chain(off) {
             for entry in fs::read_dir(base.join(&folder)).into_iter().flatten().flatten() {
                 let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
                 if mod_kind(Path::new(&name)).is_none() || !entry.file_type().is_ok_and(|t| t.is_file()) {
@@ -463,6 +478,29 @@ mod tests {
         assert!(snapshot.vise_missing, "a VISE plugin without its core");
         folder.put("native/vise_core.dll", "");
         assert!(!scan(&folder.0, None).vise_missing);
+    }
+
+    #[test]
+    fn disabled_plugins_are_shown() {
+        let folder = Folder::new("disabled-plugins");
+        folder.put("plugins/disabled/a.asi", "");
+        folder.put("native/plugins/.disabled/vise-b.asi", "");
+        let snapshot = scan(&folder.0, None);
+        let seen: Vec<_> = snapshot.mods.iter().map(|m| (m.name.as_str(), m.enabled)).collect();
+        assert_eq!(seen, [("a.asi", false), ("vise-b.asi", false)]);
+        assert!(!snapshot.vise_missing);
+    }
+
+    #[test]
+    fn all_off_shows_nothing_as_enabled() {
+        let folder = Folder::new("all-off");
+        folder.put(STATE, LIBRARY);
+        folder.put("mods/loose.asi", "");
+        folder.put("plugins/vise-x.asi", "");
+        folder.put("native/mods/all-off.txt", "");
+        let snapshot = scan(&folder.0, None);
+        assert_eq!(snapshot.mods.len(), 4, "{:?}", snapshot.mods);
+        assert!(snapshot.mods.iter().all(|m| !m.enabled) && !snapshot.vise_missing);
     }
 
     #[test]

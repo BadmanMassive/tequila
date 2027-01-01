@@ -21,17 +21,24 @@ pub(crate) fn start() {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let Some(root) = exe.parent().and_then(super::tequilas) else {
+    let Some(program) = exe.parent() else {
         return;
     };
+    let Some(root) = super::tequilas(program) else {
+        return;
+    };
+    let named = std::env::var_os("LARP_MODS_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| super::absolute_dir(dir.into()));
+    let dirs = super::dirs_of(named, Some(program));
     let mods = root.join("mods");
-    if larp_modman::is_all_off(&mods) || larp_modman::is_all_off(&root.join("native/mods")) {
+    if dirs.iter().chain([&root.join("native/mods")]).any(|dir| larp_modman::is_all_off(dir)) {
         return;
     }
     if let Some(why) = larp_modman::catalog::load_rules(&root).1 {
         tracing::warn!("Mod rules: {why}")
     }
-    let (all, issues) = larp_modman::compat::profiles(&mods);
+    let (all, issues) = manual_profiles(&dirs);
     let automatic = larp_modman::catalog::detect(&mods, &all);
     for issue in issues {
         tracing::warn!("Mod profile: {issue}")
@@ -113,6 +120,22 @@ pub(crate) fn start() {
         tracing::warn!("{VODKA_PLAYERS} does nothing here: it is the pause menu's half of VodkaPlayers.exe, which starts VODKA with other saves. Tequila has player profiles with their own saves: F1, Profile");
     }
     let _ = ACTIVE.set(list);
+}
+
+/// The profiles of all mods folders, highest priority first. Of one id, the earlier folder's counts.
+fn manual_profiles(dirs: &[PathBuf]) -> (Vec<Profile>, Vec<String>) {
+    let (mut all, mut issues) = (Vec::<Profile>::new(), Vec::new());
+    for dir in dirs {
+        let (found, said) = larp_modman::compat::profiles(dir);
+        for profile in found {
+            if !all.iter().any(|p| p.id == profile.id) {
+                all.push(profile);
+            }
+        }
+        issues.extend(said);
+    }
+    all.sort_by_key(|p| (std::cmp::Reverse(p.priority), p.id.clone()));
+    (all, issues)
 }
 
 /// Profiles that need VISE but can do with ViceHook.
@@ -204,6 +227,24 @@ mod tests {
         assert!(vodka_players_idle(there, false));
         assert!(!vodka_players_idle(there, true));
         assert!(!vodka_players_idle(|_| false, false));
+    }
+    #[test]
+    fn profiles_of_every_mods_folder() {
+        let root = std::env::temp_dir().join(format!("tequila-profile-dirs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (rel, ini) in [
+            ("mods/compat/one", "priority=1"),
+            ("native/mods/compat/one", "priority=9"),
+            ("native/mods/compat/two", "priority=5"),
+        ] {
+            std::fs::create_dir_all(root.join(rel)).unwrap();
+            std::fs::write(root.join(rel).join("profile.ini"), ini).unwrap();
+        }
+        let (all, issues) = manual_profiles(&[root.join("mods"), root.join("native/mods")]);
+        let seen: Vec<_> = all.iter().map(|p| (p.id.as_str(), p.priority)).collect();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(seen, [("two", 5), ("one", 1)]);
     }
     #[test]
     fn either_hook_serves_where_it_can() {

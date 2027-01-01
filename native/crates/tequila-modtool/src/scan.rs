@@ -656,12 +656,23 @@ fn walk(
             return;
         }
     };
-    for entry in entries.flatten() {
-        let Ok(kind) = entry.file_type() else {
-            continue;
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(why) => {
+                notes.push(format!("cannot read an entry of {prefix}: {why}"));
+                continue;
+            }
         };
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = format!("{prefix}{name}");
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(why) => {
+                notes.push(format!("cannot read {path}: {why}"));
+                continue;
+            }
+        };
         if kind.is_dir() {
             if depth > 0 && !name.eq_ignore_ascii_case("removed") {
                 walk(&entry.path(), &format!("{path}/"), depth - 1, out, notes);
@@ -863,6 +874,11 @@ pub fn scan_all(
     warn_missing_modules(root, &mut report.files);
     if root.join("native").is_dir() {
         warn_native_drift(&mut report.files);
+    } else {
+        // Without a `native` folder there is nowhere else a proxy could belong.
+        for f in &mut report.files {
+            f.warnings.retain(|w| !w.starts_with("misplaced:"));
+        }
     }
     Ok(report)
 }
@@ -1098,12 +1114,18 @@ fn warn_missing_modules(root: &Path, files: &mut [FileInfo]) {
             if BUILTIN_MODULES.contains(&wanted.as_str()) || !seen.insert(wanted.clone()) {
                 continue;
             }
+            // A dot may part folders or belong to the file's name.
+            let spelled = [wanted.replace('.', "/"), wanted];
             let found = ["scripts/lib", "native/scripts/lib", folder]
                 .iter()
                 .any(|place| {
                     [".luau", ".lua", "/init.luau", "/init.lua"]
                         .iter()
-                        .any(|end| present.contains(&format!("{place}/{wanted}{end}")))
+                        .any(|end| {
+                            spelled
+                                .iter()
+                                .any(|name| present.contains(&format!("{place}/{name}{end}")))
+                        })
                 });
             if !found {
                 f.warnings.push(format!(
@@ -1985,12 +2007,16 @@ mod tests {
             "local c, d = require(\"OK\"), require(\"pack\")\n",
             "local e, f = require(\"beside\"), require(\"./relative\")\n",
             "local g = require(prefix .. \"dynamic\")\n",
+            "local h, i = require(\"dir.inner\"), require(\"dot.ted\")\n",
         );
         let report = scanned(
             "require",
             &[
                 ("scripts/main.luau", main),
                 ("scripts/beside.lua", ""),
+                ("scripts/lib/dir/inner.lua", ""),
+                ("scripts/lib/dot.ted.lua", ""),
+                ("dxgi.dll", ""),
                 ("scripts/lib/ok.luau", "require(\"inside_lib\")"),
                 ("native/scripts/lib/pack/init.lua", ""),
             ],
@@ -2000,6 +2026,18 @@ mod tests {
             ["Missing script module 'missing_mod' (required by this script)."]
         );
         assert!(warnings_of(&report, "scripts/lib/ok.luau").is_empty());
+        // The root has a `native` folder here, so the proxy belongs there too.
+        assert!(
+            warnings_of(&report, "dxgi.dll")
+                .iter()
+                .any(|w| w.starts_with("misplaced:"))
+        );
+        let alone = scanned("no-native", &[("dxgi.dll", "")]);
+        assert!(
+            !warnings_of(&alone, "dxgi.dll")
+                .iter()
+                .any(|w| w.starts_with("misplaced:"))
+        );
     }
 
     #[test]

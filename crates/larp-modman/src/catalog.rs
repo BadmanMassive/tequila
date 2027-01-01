@@ -201,6 +201,10 @@ fn local_keys(root: &Path, p: &mut Profile) {
                 .filter(|k| (2..=12).contains(k));
             if let Some(i) = fields.iter().position(|&s| s == field) {
                 if value != "auto" && !value.starts_with("keys.") {
+                    // An override rule may list fewer keys than there are fields.
+                    if i >= keys.len() {
+                        keys.resize(i + 1, None);
+                    }
                     keys[i] = key
                 }
             } else if p.id == "kerosene" && field.ends_with("_key") && key.is_some() {
@@ -406,6 +410,17 @@ mod tests {
         assert_eq!(f.scan()[0].profile.keys, [8]);
         f.put("ModLibrary/rules.txt", "../bad|Extra|new.asi||8|||source");
         assert!(f.scan().is_empty());
+    }
+    #[test]
+    fn short_rule_takes_configured_keys() {
+        let f = Fixture::new();
+        f.put("scripts/devkit_keys.luau", "edit = 'F6', menu = 'F7'");
+        f.put(
+            "ModLibrary/rules.txt",
+            "devkit|Devkit|devkit.asi|||||source",
+        );
+        f.put("mods/devkit.asi", "");
+        assert_eq!(f.scan()[0].profile.keys, [6, 7]);
     }
     #[test]
     fn database() {

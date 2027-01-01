@@ -17,7 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use larp_modman::manifest::ManifestV2;
 
 use crate::json::{self, Value, obj, strings};
-use crate::{manifest, pe};
+use crate::{install, manifest, pe};
 
 const STATE: &str = "ModLibrary/bisect.json";
 const MAX_STATE: u64 = 16 * 1024 * 1024;
@@ -397,16 +397,17 @@ pub(crate) fn load(root: &Path) -> Result<Option<State>, String> {
     file.take(MAX_STATE + 1)
         .read_to_end(&mut text)
         .map_err(cannot)?;
+    let damaged = |what: &str| {
+        format!(
+            "{STATE} is damaged{what}; switched-off mods are in {HELD}: move them back to the same paths below the game folder, then run `bisect stop` to clear the record"
+        )
+    };
     if text.len() as u64 > MAX_STATE {
-        return Err(format!(
-            "{STATE} is damaged (too large); switched-off mods are in {HELD}"
-        ));
+        return Err(damaged(" (too large)"));
     }
     let text = String::from_utf8_lossy(&text);
     let state = json::parse(&text).ok().as_ref().and_then(State::from_json);
-    state
-        .map(Some)
-        .ok_or_else(|| format!("{STATE} is damaged; switched-off mods are in {HELD}"))
+    state.map(Some).ok_or_else(|| damaged(""))
 }
 
 fn save(root: &Path, state: &State) -> Result<(), String> {
@@ -436,22 +437,38 @@ struct Moved {
     lost: Vec<String>,
     /// Files that are still on the wrong side.
     stuck: Vec<String>,
+    /// Files that are on both sides.
+    both: Vec<String>,
 }
 
 impl Moved {
     fn check(&self) -> Result<(), String> {
-        if self.stuck.is_empty() {
+        let mut why = self.stuck.clone();
+        why.extend(
+            self.both.iter().map(|file| {
+                format!("{file} is both in its folder and in {HELD}; keep the right one")
+            }),
+        );
+        if why.is_empty() {
             return Ok(());
         }
         Err(format!(
             "{}. Every other file was moved; fix this, then run `bisect mark` again or `bisect stop`",
-            self.stuck.join("; ")
+            why.join("; ")
         ))
     }
 }
 
-/// Moves one file, `Ok(false)` when it is on neither side.
-fn move_file(file: &str, from: &Path, to: &Path) -> Result<bool, String> {
+enum Move {
+    Done,
+    /// The file is on neither side.
+    Lost,
+    /// The file is on both sides, and neither was touched.
+    Both,
+}
+
+/// Moves one file.
+fn move_file(file: &str, from: &Path, to: &Path) -> Result<Move, String> {
     let exists = |p: &Path| {
         p.try_exists()
             .map_err(|why| format!("cannot look at {}: {why}", p.display()))
@@ -462,12 +479,11 @@ fn move_file(file: &str, from: &Path, to: &Path) -> Result<bool, String> {
             fs::create_dir_all(parent)
                 .and_then(|()| fs::rename(from, to))
                 .map_err(|why| format!("cannot move {file}: {why} (is the game still open?)"))?;
-            Ok(true)
+            Ok(Move::Done)
         }
-        (true, true) => Err(format!(
-            "{file} is both in its folder and in {HELD}; keep the right one"
-        )),
-        (false, found) => Ok(found),
+        (true, true) => Ok(Move::Both),
+        (false, true) => Ok(Move::Done),
+        (false, false) => Ok(Move::Lost),
     }
 }
 
@@ -486,8 +502,9 @@ fn apply(root: &Path, state: &State, on: &[usize]) -> Result<Moved, String> {
                 (home, held)
             };
             match move_file(file, &from, &to) {
-                Ok(true) => {}
-                Ok(false) => moved.lost.push(format!(
+                Ok(Move::Done) => {}
+                Ok(Move::Both) => moved.both.push(file.clone()),
+                Ok(Move::Lost) => moved.lost.push(format!(
                     "{file} is gone (removed or updated outside the bisector)"
                 )),
                 Err(why) => moved.stuck.push(why),
@@ -760,8 +777,17 @@ fn running(root: &Path) -> Result<State, String> {
         .ok_or_else(|| "no bisect is running; use `bisect start`".to_owned())
 }
 
+/// Files must not move under a running game.
+fn game_closed(root: &Path) -> Result<(), String> {
+    if install::game_running(root) {
+        return Err("close the game before changing mods".into());
+    }
+    Ok(())
+}
+
 pub fn start(root: &Path) -> Result<String, String> {
     let _lock = lock(root)?;
+    game_closed(root)?;
     no_links(root, HELD)?;
     if root.join(PENDING).exists() {
         return Err(format!(
@@ -979,6 +1005,7 @@ pub(crate) fn mark_session(
     session: Option<&str>,
 ) -> Result<String, String> {
     let _lock = lock(root)?;
+    game_closed(root)?;
     let mut state = running(root)?;
     if session.is_some() && session != state.session.as_deref() {
         return Err(
@@ -1008,21 +1035,43 @@ pub(crate) fn mark_session(
 }
 pub fn stop(root: &Path) -> Result<String, String> {
     let _lock = lock(root)?;
-    let mut state = running(root)?;
+    game_closed(root)?;
+    let mut state = match running(root) {
+        Ok(state) => state,
+        // A damaged record can be cleared once nothing is held any more.
+        Err(why) if why.contains("damaged") && !has_files(&root.join(HELD)) => {
+            fs::remove_file(root.join(STATE))
+                .map_err(|why| format!("cannot remove {STATE}: {why}"))?;
+            return Ok(format!(
+                "Removed the damaged {STATE}; {HELD} held no files.\n"
+            ));
+        }
+        Err(why) => return Err(why),
+    };
     let all: Set = (0..state.units.len()).collect();
-    let moved = apply(root, &state, &all)?;
-    // Still active while anything is held, so that `stop` can be run again.
+    let mut moved = apply(root, &state, &all)?;
+    // A file recreated while it was held would never let the bisect end: it stays, and so does the held copy.
+    let recreated = std::mem::take(&mut moved.both);
+    // Still active while anything else is held, so that `stop` can be run again.
     moved.check()?;
     state.active = false;
     save(root, &state)?;
-    let warnings: String = moved
+    let mut warnings: String = moved
         .lost
         .iter()
         .map(|w| format!("Warning: {w}\n"))
         .collect();
-    Ok(format!(
-        "{warnings}Stopped. All mods are back as they were.\n"
-    ))
+    for file in &recreated {
+        warnings.push_str(&format!(
+            "Warning: {file} was recreated while held; the new file stays and the old one is kept in {HELD}/{file}\n"
+        ));
+    }
+    let end = if recreated.is_empty() {
+        "All mods are back as they were."
+    } else {
+        "Move or delete the kept files before the next `bisect start`."
+    };
+    Ok(format!("{warnings}Stopped. {end}\n"))
 }
 
 /// A short account for bug reports.
@@ -1420,15 +1469,25 @@ mod tests {
         let temp = folder("conflict");
         start(&temp.0).unwrap();
         temp.write("mods/a.dll", b"newer");
-        let why = stop(&temp.0).unwrap_err();
-        assert!(why.starts_with("mods/a.dll is both"), "{why}");
+        let said = stop(&temp.0).unwrap();
+        assert!(said.contains("mods/a.dll was recreated"), "{said}");
         for path in &MODS[1..] {
             assert!(temp.0.join(path).exists(), "{path}");
         }
-        assert!(load(&temp.0).unwrap().unwrap().active);
-        fs::remove_file(temp.0.join("mods/a.dll")).unwrap();
+        assert!(!load(&temp.0).unwrap().unwrap().active);
+        assert_eq!(fs::read(temp.0.join("mods/a.dll")).unwrap(), b"newer");
+        assert!(held_folder(&temp.0).join("mods/a.dll").is_file());
+    }
+
+    #[test]
+    fn a_damaged_state_is_cleared_once_nothing_is_held() {
+        let temp = Temp::new("clear");
+        temp.write(STATE, b"{");
+        temp.write("ModLibrary/bisect-held/mods/a.dll", b"a");
+        assert!(stop(&temp.0).unwrap_err().contains("damaged"));
+        fs::remove_file(held_folder(&temp.0).join("mods/a.dll")).unwrap();
         stop(&temp.0).unwrap();
-        intact(&temp);
+        assert_eq!(load(&temp.0).unwrap(), None);
     }
 
     #[test]

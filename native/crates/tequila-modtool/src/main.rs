@@ -456,6 +456,19 @@ fn bisect_command(
     }
 }
 
+/// Names from an archive are printed with their control characters escaped, so they cannot steer the console.
+fn printable_text(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
 /// Opens the window. Started by a double-click there is no console to read an error from, so it is also shown in a box.
 fn open_window(root: Option<PathBuf>) -> Result<()> {
     #[cfg(windows)]
@@ -568,19 +581,19 @@ fn run(cli: Cli) -> Result<bool> {
                     println!(
                         "{:<7} {} -> {} ({})",
                         item.action.name(),
-                        item.source,
-                        item.dest,
-                        item.reason
+                        printable_text(&item.source),
+                        printable_text(&item.dest),
+                        printable_text(&item.reason)
                     );
                 }
                 for warning in &done.warnings {
-                    println!("! {warning}");
+                    println!("! {}", printable_text(warning));
                 }
                 for blocker in &done.blockers {
-                    println!("Blocked: {blocker}");
+                    println!("Blocked: {}", printable_text(blocker));
                 }
                 if let Some(why) = &done.error {
-                    eprintln!("error: {why}");
+                    eprintln!("error: {}", printable_text(why));
                 } else if done.applied {
                     println!("Installed.");
                 } else {

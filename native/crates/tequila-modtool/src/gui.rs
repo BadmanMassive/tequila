@@ -149,14 +149,18 @@ fn answer_of(result: Answer) -> Value {
     }
 }
 
-/// The saved bisect, read directly so that looking at it never moves a file.
-fn bisect_state(root: &Path) -> Value {
+/// The saved bisect, read directly so that looking at it never moves a file. An error if it is damaged.
+fn bisect_state(root: &Path) -> Answer {
+    crate::bisect::load(root)?;
     let path = root.join("ModLibrary/bisect.json");
     let saved = std::fs::read_to_string(path)
         .ok()
         .and_then(|text| json::parse(&text).ok());
     let Some(saved) = saved else {
-        return obj([("active", Value::Bool(false)), ("runs", Value::Int(0))]);
+        return Ok(obj([
+            ("active", Value::Bool(false)),
+            ("runs", Value::Int(0)),
+        ]));
     };
     let files: Vec<&str> = saved
         .get("units")
@@ -177,7 +181,7 @@ fn bisect_state(root: &Path) -> Value {
         .get("history")
         .and_then(Value::as_arr)
         .map_or(0, <[Value]>::len);
-    obj([
+    Ok(obj([
         (
             "active",
             Value::Bool(saved.get("active") == Some(&Value::Bool(true))),
@@ -185,7 +189,7 @@ fn bisect_state(root: &Path) -> Value {
         ("runs", Value::Int(runs as i64)),
         ("enabled", strings(enabled)),
         ("held", strings(held)),
-    ])
+    ]))
 }
 
 /// An error if the saved bisect cannot be read: then nothing may be moved.
@@ -315,7 +319,8 @@ fn toggled(relative: &str) -> Option<String> {
 }
 
 fn is_package_path(path: &str) -> bool {
-    path.len() >= 16 && path[..16].eq_ignore_ascii_case("native/packages/")
+    path.get(..16)
+        .is_some_and(|start| start.eq_ignore_ascii_case("native/packages/"))
 }
 
 fn is_enabled_path(path: &str) -> bool {
@@ -479,15 +484,16 @@ fn verify_file(path: &Path) -> Answer {
 }
 fn bisect(shared: &Shared, action: &str, run: Option<i64>) -> Answer {
     let root = shared.root()?;
+    // Only reads, so it does not wait for a move in progress.
+    if action == "state" {
+        return Ok(obj([
+            ("state", bisect_state(&root)?),
+            ("text", json::str("")),
+        ]));
+    }
     let _moving = shared.moving.lock().unwrap_or_else(PoisonError::into_inner);
     let mut args: Vec<std::ffi::OsString> = vec!["bisect".into()];
     match action {
-        "state" => {
-            return Ok(obj([
-                ("state", bisect_state(&root)),
-                ("text", json::str("")),
-            ]));
-        }
         "start" | "stop" => args.push(action.into()),
         "fail" | "pass" | "unsure" => {
             args.extend(["mark", "--verdict", action].map(std::ffi::OsString::from));
@@ -505,7 +511,7 @@ fn bisect(shared: &Shared, action: &str, run: Option<i64>) -> Answer {
         return Err(out.failure());
     }
     Ok(obj([
-        ("state", bisect_state(&root)),
+        ("state", bisect_state(&root)?),
         ("text", json::str(out.stdout)),
     ]))
 }
@@ -640,7 +646,49 @@ fn run_exe_installer(shared: &Shared, path: &Path, shown: Option<&str>) -> Answe
     if !path.is_absolute() {
         return Err("choose an installer".to_owned());
     }
-    Ok(crate::exe_install::run_and_track(&root, path)?.to_json())
+    let before = read_library_state(&root).ok();
+    let mut result = crate::exe_install::run_and_track(&root, path)?;
+    if !result.package_id.is_empty()
+        && let Err(why) =
+            record_modified(&root, before.as_ref(), &result.package_id, &result.modified)
+    {
+        result
+            .warnings
+            .push(format!("the changed files could not be recorded: {why}"));
+    }
+    Ok(result.to_json())
+}
+
+/// Notes in the package which files existed before its installer ran, keeping those of earlier runs.
+fn record_modified(
+    root: &Path,
+    before: Option<&Value>,
+    id: &str,
+    modified: &[String],
+) -> Result<(), String> {
+    let _lock = crate::bisect::lock(root)?;
+    let mut state = read_library_state(root)?;
+    let mut all: std::collections::BTreeSet<String> =
+        modified.iter().map(|rel| rel.to_lowercase()).collect();
+    if let Some(earlier) = before.and_then(|state| installed(state, id).modified) {
+        all.extend(earlier);
+    }
+    let Value::Obj(top) = &mut state else {
+        return Err("ModLibrary/state.json is invalid".to_owned());
+    };
+    let package = top
+        .iter_mut()
+        .find(|(k, _)| k == "packages")
+        .and_then(|(_, v)| match v {
+            Value::Obj(packages) => packages.iter_mut().find(|(k, _)| k == id),
+            _ => None,
+        });
+    let Some((_, Value::Obj(members))) = package else {
+        return Err(format!("package '{id}' was not found in ModLibrary"));
+    };
+    members.retain(|(k, _)| k != "modified");
+    members.push(("modified".to_owned(), strings(&all)));
+    write_library_state(root, &state)
 }
 
 pub(crate) fn read_library_state(root: &Path) -> Result<Value, String> {
@@ -780,6 +828,293 @@ fn validate_rel_safe(root: &Path, rel: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// SHA-256 of the file at `path`, or `None` if it cannot be read.
+fn hash_of(path: &Path) -> Option<String> {
+    std::fs::read(path)
+        .ok()
+        .map(|data| crate::scan::sha256(&data))
+}
+
+fn matches_hash(path: &Path, hash: &str) -> bool {
+    hash_of(path).is_some_and(|found| found.eq_ignore_ascii_case(hash))
+}
+
+/// Where the library keeps the copy of a file with this hash, if the hash is usable.
+fn object_of(root: &Path, hash: &str) -> Option<PathBuf> {
+    (hash.len() >= 4 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| root.join("ModLibrary/objects").join(&hash[..2]).join(hash))
+}
+
+/// Installer backups keep no copy of files above this size.
+const INSTALLER_COPY_LIMIT: u64 = 32 * 1024 * 1024;
+
+/// What an installer run changed, as far as the library knows it.
+#[derive(Default)]
+struct Installed {
+    by_installer: bool,
+    /// Files that existed before the installer ran; `None` if that was not recorded.
+    modified: Option<Vec<String>>,
+}
+
+fn installed(state: &Value, id: &str) -> Installed {
+    let Some(package) = state.get("packages").and_then(|p| p.get(id)) else {
+        return Installed::default();
+    };
+    let version = package
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    Installed {
+        by_installer: package.get("manual") != Some(&Value::Bool(true))
+            && matches!(
+                crate::scan::extension(version).as_str(),
+                "exe" | "bat" | "cmd"
+            ),
+        modified: package.get("modified").and_then(Value::as_arr).map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_lowercase)
+                .collect()
+        }),
+    }
+}
+
+/// The installer backup folder that holds an earlier version of `rel`.
+fn saved_original(root: &Path, rel: &str) -> Option<String> {
+    std::fs::read_dir(root.join("ModLibrary/installer-backup"))
+        .ok()?
+        .flatten()
+        .find(|entry| entry.path().join(rel).is_file())
+        .map(|entry| {
+            format!(
+                "ModLibrary/installer-backup/{}",
+                entry.file_name().to_string_lossy()
+            )
+        })
+}
+
+/// Why the file at `path`, recorded by a package as `rel`, must stay. `None`: it may be removed.
+fn keep_reason(
+    root: &Path,
+    installed: &Installed,
+    path: &str,
+    rel: &str,
+    hash: &str,
+    need_backup: bool,
+) -> Option<String> {
+    let full = root.join(path);
+    if !matches_hash(&full, hash) {
+        return Some("it differs from what the package recorded".to_owned());
+    }
+    if need_backup && !object_of(root, hash).is_some_and(|object| matches_hash(&object, hash)) {
+        return Some("its backup copy is missing or damaged".to_owned());
+    }
+    if installed.by_installer && saved_original(root, rel).is_none() {
+        let modified = match &installed.modified {
+            Some(list) => list.contains(&rel.to_lowercase()),
+            // Without a record, a file too large to be copied may have existed before.
+            None => std::fs::metadata(&full).is_ok_and(|m| m.len() > INSTALLER_COPY_LIMIT),
+        };
+        if modified {
+            return Some("the installer may have changed it and no original was saved".to_owned());
+        }
+    }
+    None
+}
+
+#[derive(Default)]
+struct RemovalPlan {
+    /// Files of the package, each with its recorded hash.
+    files: Vec<(String, String)>,
+    /// Switched-off copies of them.
+    copies: Vec<String>,
+    warnings: Vec<String>,
+}
+
+/// Decides what may be removed of a package. Nothing is changed here.
+fn plan_removal(
+    root: &Path,
+    state: &Value,
+    id: &str,
+    need_backup: bool,
+) -> Result<RemovalPlan, String> {
+    let files = package_files_from_state(state, id)?;
+    let shared_files = shared_by_other_enabled(state, id);
+    let installed = installed(state, id);
+    let own: std::collections::BTreeSet<String> =
+        files.iter().map(|(rel, _)| rel.to_lowercase()).collect();
+    let mut plan = RemovalPlan::default();
+    for (rel, hash) in &files {
+        if shared_files.contains(&rel.to_lowercase()) {
+            continue;
+        }
+        if let Err(why) = validate_rel_safe(root, rel) {
+            plan.warnings
+                .push(format!("{rel} was left in place: {why}"));
+            continue;
+        }
+        if root.join(rel).is_file() {
+            if let Some(why) = keep_reason(root, &installed, rel, rel, hash, need_backup) {
+                plan.warnings
+                    .push(format!("{rel} was left in place: {why}"));
+            } else {
+                if installed.by_installer
+                    && let Some(folder) = saved_original(root, rel)
+                {
+                    plan.warnings.push(format!(
+                        "{rel} existed before the installer ran; an earlier version is in {folder}"
+                    ));
+                }
+                plan.files.push((rel.clone(), hash.clone()));
+            }
+        }
+        for off in switched_off(rel) {
+            if shared_files.contains(&off.to_lowercase()) || !root.join(&off).is_file() {
+                continue;
+            }
+            let why = validate_rel_safe(root, &off)
+                .err()
+                .or_else(|| keep_reason(root, &installed, &off, rel, hash, need_backup));
+            match why {
+                Some(why) => plan
+                    .warnings
+                    .push(format!("{off} was left in place: {why}")),
+                None => plan.copies.push(off),
+            }
+        }
+        if !is_package_path(rel) {
+            let twin = twin_of(rel);
+            if !own.contains(&twin.to_lowercase())
+                && root.join(&twin).is_file()
+                && !matches_hash(&root.join(&twin), hash)
+            {
+                plan.warnings.push(format!(
+                    "{twin} differs from {rel} and was left in place; the game may still load it"
+                ));
+            }
+        }
+    }
+    Ok(plan)
+}
+
+/// Puts removed files back from the library, and says which could not be.
+fn restore(root: &Path, removed: &[(String, String)]) -> Vec<String> {
+    removed
+        .iter()
+        .filter(|(rel, hash)| {
+            !object_of(root, hash).is_some_and(|object| {
+                let full = root.join(rel);
+                full.parent()
+                    .is_some_and(|parent| std::fs::create_dir_all(parent).is_ok())
+                    && std::fs::copy(object, full).is_ok()
+            })
+        })
+        .map(|(rel, _)| rel.clone())
+        .collect()
+}
+
+fn with_missing(why: String, missing: Vec<String>) -> String {
+    if missing.is_empty() {
+        format!("{why}. The package was left as it was")
+    } else {
+        format!(
+            "{why}. The package is incomplete, these files could not be put back: {}",
+            missing.join(", ")
+        )
+    }
+}
+
+/// Removes the planned files and saves `state`. On failure the files are put back and the library is not changed.
+fn remove_and_save(root: &Path, files: &[(String, String)], state: &Value) -> Result<(), String> {
+    for (index, (rel, _)) in files.iter().enumerate() {
+        if let Err(why) = std::fs::remove_file(root.join(rel)) {
+            let why = format!("cannot remove {rel}: {why}. Is the game still open?");
+            return Err(with_missing(why, restore(root, &files[..index])));
+        }
+    }
+    write_library_state(root, state).map_err(|why| with_missing(why, restore(root, files)))
+}
+
+/// Removes the switched-off copies and emptied folders. Returns how many copies went.
+fn clean_up(root: &Path, plan: &mut RemovalPlan) -> usize {
+    let mut count = 0;
+    for off in &plan.copies {
+        match std::fs::remove_file(root.join(off)) {
+            Ok(()) => {
+                count += 1;
+                remove_empty_parents(root, off);
+            }
+            Err(why) => plan.warnings.push(format!(
+                "the switched-off copy {off} could not be removed: {why}"
+            )),
+        }
+    }
+    for (rel, _) in &plan.files {
+        remove_empty_parents(root, rel);
+    }
+    count
+}
+
+/// Copies the package's files back. A file already there is never replaced.
+fn restore_package(
+    root: &Path,
+    state: &Value,
+    id: &str,
+    files: &[(String, String)],
+) -> Result<(), String> {
+    let mut plan: Vec<(PathBuf, &str)> = Vec::with_capacity(files.len());
+    let mut taken = Vec::new();
+    for (rel, hash) in files {
+        validate_rel_safe(root, rel)?;
+        if crate::install::destination(root, rel)? {
+            if !matches_hash(&root.join(rel), hash) {
+                taken.push(rel.as_str());
+            }
+            continue;
+        }
+        let object = object_of(root, hash)
+            .ok_or_else(|| format!("package '{id}' is missing backup data for {rel}"))?;
+        if !object.is_file() {
+            return Err(format!(
+                "backup object missing for {rel}; cannot turn on '{id}'"
+            ));
+        }
+        plan.push((object, rel));
+    }
+    if !taken.is_empty() {
+        return Err(format!(
+            "cannot turn on '{id}': other files are already at {}; move them away first. Nothing was changed",
+            taken.join(", ")
+        ));
+    }
+    let mut created: Vec<PathBuf> = Vec::new();
+    let mut put = || -> Result<(), String> {
+        for (object, rel) in &plan {
+            let dest = root.join(rel);
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|why| format!("cannot create folder for {rel}: {why}"))?;
+            }
+            let tmp =
+                dest.with_file_name(format!(".tq-pkg-{}-{}", std::process::id(), created.len()));
+            let res = std::fs::copy(object, &tmp).and_then(|_| std::fs::rename(&tmp, &dest));
+            if let Err(why) = res {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(format!("cannot restore {rel}: {why}"));
+            }
+            created.push(dest);
+        }
+        write_library_state(root, state)
+    };
+    let result = put();
+    if result.is_err() {
+        for path in created.iter().rev() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    result
+}
+
 fn set_library_package(shared: &Shared, id: &str, enable: bool) -> Answer {
     if id.is_empty() {
         return Err("choose a package".to_owned());
@@ -797,6 +1132,7 @@ fn set_library_package(shared: &Shared, id: &str, enable: bool) -> Answer {
         return Err(format!("package '{id}' has no recorded files"));
     }
 
+    let mut warnings = Vec::new();
     if enable {
         let taken = shared_by_other_enabled(&state, id);
         if let Some((rel, _)) = files
@@ -807,75 +1143,20 @@ fn set_library_package(shared: &Shared, id: &str, enable: bool) -> Answer {
                 "cannot turn on '{id}': {rel} belongs to another enabled package; turn that one off first"
             ));
         }
-        let mut plan: Vec<(PathBuf, PathBuf, String)> = Vec::with_capacity(files.len());
-        for (rel, hash) in &files {
-            validate_rel_safe(&root, rel)?;
-            if hash.len() < 4 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
-                return Err(format!("package '{id}' is missing backup data for {rel}"));
-            }
-            let obj = root.join("ModLibrary/objects").join(&hash[..2]).join(hash);
-            if !obj.is_file() {
-                return Err(format!(
-                    "backup object missing for {rel}; cannot turn on '{id}'"
-                ));
-            }
-            plan.push((obj, root.join(rel), rel.clone()));
-        }
-        let mut created: Vec<PathBuf> = Vec::new();
-        for (obj, dest, rel) in &plan {
-            if let Some(parent) = dest.parent()
-                && let Err(why) = std::fs::create_dir_all(parent)
-            {
-                for p in created.iter().rev() {
-                    let _ = std::fs::remove_file(p);
-                }
-                return Err(format!("cannot create folder for {rel}: {why}"));
-            }
-            let tmp =
-                dest.with_file_name(format!(".tq-pkg-{}-{}", std::process::id(), created.len()));
-            let res = std::fs::copy(obj, &tmp).and_then(|_| std::fs::rename(&tmp, dest));
-            if let Err(why) = res {
-                let _ = std::fs::remove_file(&tmp);
-                for p in created.iter().rev() {
-                    let _ = std::fs::remove_file(p);
-                }
-                return Err(format!("cannot restore {rel}: {why}"));
-            }
-            created.push(dest.clone());
-        }
         set_pkg_enabled_flag(&mut state, id, true)?;
-        write_library_state(&root, &state)?;
+        restore_package(&root, &state, id, &files)?;
     } else {
-        let shared_files = shared_by_other_enabled(&state, id);
-        for (rel, _) in &files {
-            if shared_files.contains(&rel.to_lowercase()) {
-                continue;
-            }
-            if validate_rel_safe(&root, rel).is_err() {
-                continue;
-            }
-            let full = root.join(rel);
-            if full.is_file() {
-                std::fs::remove_file(&full).map_err(|why| {
-                    format!("cannot remove {rel}: {why}. Is the game still open?")
-                })?;
-                remove_empty_parents(&root, rel);
-            }
-            // Also clean any disabled copy left behind if the user toggled individual files earlier.
-            for off in switched_off(rel) {
-                if !shared_files.contains(&off.to_lowercase()) && root.join(&off).is_file() {
-                    let _ = std::fs::remove_file(root.join(&off));
-                    remove_empty_parents(&root, &off);
-                }
-            }
-        }
+        let mut plan = plan_removal(&root, &state, id, true)?;
         set_pkg_enabled_flag(&mut state, id, false)?;
-        write_library_state(&root, &state)?;
+        remove_and_save(&root, &plan.files, &state)?;
+        clean_up(&root, &mut plan);
+        warnings = plan.warnings;
     }
     Ok(obj([
         ("id", json::str(id)),
         ("enabled", Value::Bool(enable)),
         ("files", Value::Int(files.len() as i64)),
+        ("warnings", strings(&warnings)),
     ]))
 }
 
@@ -891,36 +1172,14 @@ fn delete_library_package(shared: &Shared, id: &str) -> Answer {
         return Err("close the game before deleting mods".to_owned());
     }
     let mut state = read_library_state(&root)?;
-    let files = package_files_from_state(&state, id)?;
-    let shared_files = shared_by_other_enabled(&state, id);
-    let mut removed = 0i64;
-    for (rel, _) in &files {
-        if shared_files.contains(&rel.to_lowercase()) {
-            continue;
-        }
-        if validate_rel_safe(&root, rel).is_err() {
-            continue;
-        }
-        let full = root.join(rel);
-        if full.is_file() {
-            std::fs::remove_file(&full)
-                .map_err(|why| format!("cannot delete {rel}: {why}. Is the game still open?"))?;
-            remove_empty_parents(&root, rel);
-            removed += 1;
-        }
-        for off in switched_off(rel) {
-            if !shared_files.contains(&off.to_lowercase()) && root.join(&off).is_file() {
-                let _ = std::fs::remove_file(root.join(&off));
-                remove_empty_parents(&root, &off);
-                removed += 1;
-            }
-        }
-    }
+    let mut plan = plan_removal(&root, &state, id, false)?;
     remove_pkg_from_state(&mut state, id)?;
-    write_library_state(&root, &state)?;
+    remove_and_save(&root, &plan.files, &state)?;
+    let removed = plan.files.len() + clean_up(&root, &mut plan);
     Ok(obj([
         ("id", json::str(id)),
-        ("removed", Value::Int(removed)),
+        ("removed", Value::Int(removed as i64)),
+        ("warnings", strings(&plan.warnings)),
     ]))
 }
 
@@ -937,6 +1196,7 @@ fn delete_mod(shared: &Shared, relative: &str) -> Answer {
         return Err(format!("{relative}: there is no such file"));
     }
     let mut targets = vec![relative.to_owned()];
+    let mut warnings = Vec::new();
     if !is_package_path(relative) {
         let twin = twin_of(relative);
         if crate::install::destination(&root, &twin)? {
@@ -944,6 +1204,10 @@ fn delete_mod(shared: &Shared, relative: &str) -> Answer {
             let b = std::fs::read(root.join(&twin)).map_err(|e| e.to_string())?;
             if a == b {
                 targets.push(twin);
+            } else {
+                warnings.push(format!(
+                    "{twin} differs from {relative} and was left in place; the game may still load it"
+                ));
             }
         }
     }
@@ -952,7 +1216,10 @@ fn delete_mod(shared: &Shared, relative: &str) -> Answer {
             .map_err(|why| format!("cannot delete {rel}: {why}. Is the game still open?"))?;
         remove_empty_parents(&root, rel);
     }
-    Ok(obj([("removed", Value::Int(targets.len() as i64))]))
+    Ok(obj([
+        ("removed", Value::Int(targets.len() as i64)),
+        ("warnings", strings(&warnings)),
+    ]))
 }
 
 fn remove_mod(shared: &Shared, relative: &str) -> Answer {
@@ -1297,6 +1564,13 @@ mod tests {
             std::fs::write(full, data).unwrap();
         }
 
+        /// Stores a library object and returns its hash.
+        fn object(&self, data: &[u8]) -> String {
+            let hash = crate::scan::sha256(data);
+            self.write(&format!("ModLibrary/objects/{}/{hash}", &hash[..2]), data);
+            hash
+        }
+
         fn has(&self, path: &str) -> bool {
             self.0.join(path).is_file()
         }
@@ -1388,11 +1662,8 @@ mod tests {
     #[test]
     fn library_package_enable_disable_and_delete() {
         let (temp, shared) = Temp::new("libpkg");
-        // sha256("hello") is not checked during copy; store valid hex ids.
-        let h1 = "aa".repeat(32);
-        let h2 = "bb".repeat(32);
-        temp.write(&format!("ModLibrary/objects/aa/{h1}"), b"mod-a");
-        temp.write(&format!("ModLibrary/objects/bb/{h2}"), b"shared");
+        let h1 = temp.object(b"mod-a");
+        let h2 = temp.object(b"shared");
         temp.write("mods/shared.txt", b"shared");
         let state = format!(
             r#"{{"packages":{{"a":{{"id":"a","title":"Mod A","enabled":false,"files":{{"mods/a.dll":"{h1}","mods/shared.txt":"{h2}"}}}},"b":{{"id":"b","title":"Mod B","enabled":true,"files":{{"mods/shared.txt":"{h2}"}}}}}}}}"#
@@ -1422,6 +1693,123 @@ mod tests {
         let after = read_library_state(&temp.0).unwrap();
         assert!(after.get("packages").unwrap().get("a").is_none());
         assert!(temp.has("mods/shared.txt"));
+    }
+
+    fn library(temp: &Temp, extra: &str, enabled: bool, files: &[(&str, &str)]) {
+        let files: Vec<String> = files
+            .iter()
+            .map(|(rel, hash)| format!(r#""{rel}":"{hash}""#))
+            .collect();
+        let state = format!(
+            r#"{{"packages":{{"a":{{"id":"a",{extra}"enabled":{enabled},"files":{{{}}}}}}}}}"#,
+            files.join(",")
+        );
+        temp.write("ModLibrary/state.json", state.as_bytes());
+    }
+
+    fn enabled(temp: &Temp) -> bool {
+        let state = read_library_state(&temp.0).unwrap();
+        state
+            .get("packages")
+            .unwrap()
+            .get("a")
+            .unwrap()
+            .get("enabled")
+            == Some(&Value::Bool(true))
+    }
+
+    #[test]
+    fn a_non_ascii_name_is_not_a_package_path() {
+        assert!(!is_package_path(
+            "mods/\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}.dll"
+        ));
+        assert!(is_package_path("Native/Packages/x/plugins/a.asi"));
+    }
+
+    #[test]
+    fn turning_off_keeps_changed_files_and_files_without_a_backup() {
+        let (temp, shared) = Temp::new("keep");
+        let good = temp.object(b"good");
+        let lost = crate::scan::sha256(b"lost");
+        temp.write("mods/a.dll", b"good");
+        temp.write("mods/b.dll", b"edited");
+        temp.write("mods/c.dll", b"lost");
+        library(
+            &temp,
+            "",
+            true,
+            &[
+                ("mods/a.dll", &good),
+                ("mods/b.dll", &good),
+                ("mods/c.dll", &lost),
+            ],
+        );
+        set_library_package(&shared, "a", false).unwrap();
+        assert!(!temp.has("mods/a.dll") && temp.has("mods/b.dll") && temp.has("mods/c.dll"));
+        // The changed file is not written over when the package is turned on again.
+        assert!(set_library_package(&shared, "a", true).is_err());
+        assert!(!temp.has("mods/a.dll") && !enabled(&temp));
+    }
+
+    #[test]
+    fn deleting_a_switched_off_package_keeps_unowned_files() {
+        let (temp, shared) = Temp::new("unowned");
+        let hash = temp.object(b"package");
+        temp.write("mods/a.dll", b"manual");
+        temp.write("mods/disabled/a.dll", b"manual too");
+        library(&temp, "", false, &[("mods/a.dll", &hash)]);
+        delete_library_package(&shared, "a").unwrap();
+        assert!(temp.has("mods/a.dll") && temp.has("mods/disabled/a.dll"));
+    }
+
+    #[test]
+    fn an_installer_change_without_an_original_is_kept() {
+        let (temp, shared) = Temp::new("installer");
+        let hash = temp.object(b"new");
+        temp.write("mods/a.dll", b"new");
+        temp.write("mods/b.dll", b"new");
+        temp.write("ModLibrary/installer-backup/1/mods/b.dll", b"old");
+        let extra =
+            r#""version":"setup.exe","manual":false,"modified":["mods/a.dll","mods/b.dll"],"#;
+        library(
+            &temp,
+            extra,
+            true,
+            &[("mods/a.dll", &hash), ("mods/b.dll", &hash)],
+        );
+        set_library_package(&shared, "a", false).unwrap();
+        assert!(temp.has("mods/a.dll") && !temp.has("mods/b.dll"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_removal_puts_the_package_back() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let (temp, shared) = Temp::new("rollback");
+        let hash = temp.object(b"x");
+        temp.write("mods/a.dll", b"x");
+        temp.write("mods/b.dll", b"x");
+        library(
+            &temp,
+            "",
+            true,
+            &[("mods/a.dll", &hash), ("mods/b.dll", &hash)],
+        );
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(temp.0.join("mods/b.dll"))
+            .unwrap();
+        assert!(set_library_package(&shared, "a", false).is_err());
+        drop(held);
+        assert!(temp.has("mods/a.dll") && temp.has("mods/b.dll") && enabled(&temp));
+    }
+
+    #[test]
+    fn a_damaged_bisect_is_reported() {
+        let (temp, shared) = Temp::new("badstate");
+        temp.write("ModLibrary/bisect.json", b"{");
+        assert!(bisect(&shared, "state", None).is_err());
     }
 
     #[test]
