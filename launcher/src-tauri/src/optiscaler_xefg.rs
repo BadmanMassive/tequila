@@ -606,7 +606,14 @@ fn update_ini(target_dir: &Path, multiplier: u32, route: Route, pair: Pair, f5: 
         fs::rename(&saved, &path).with_context(|| format!("Restoring {}", path.display()))?;
     }
     let ours = render_ini(multiplier, dlss_rel_path(target_dir), route, pair);
-    let current = read_ini(&path)?;
+    let mut current = read_ini(&path)?;
+    // 1.0.0 knew nothing of the saved file, and wrote its own beside it.
+    if current.as_deref().is_some_and(untouched)
+        && read_ini(&saved)?.is_some_and(|text| !text.trim().is_empty() && !text.contains('\0'))
+    {
+        fs::rename(&saved, &path).with_context(|| format!("Restoring {}", path.display()))?;
+        current = read_ini(&path)?;
+    }
     // What was switched on for Intel's library alone goes with it: beside `dlssg-to-xefg` two would change it.
     let left = current
         .as_deref()
