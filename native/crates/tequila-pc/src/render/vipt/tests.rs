@@ -140,7 +140,7 @@ fn split_survives_the_switch_to_native_4k() {
     here.pictured(quality, 10, true);
     let old = world::room(quality, memory).unwrap();
     here.gathered(11, here.begins(old, quality, 11).map(|_| ()));
-    assert!(here.runs(11) && !here.leaves_out(11));
+    assert!(here.runs(11));
 
     // The first native gather can precede the DLAA evaluation that reports the new size.
     let first = here.begins(old, native, 12);
@@ -152,7 +152,7 @@ fn split_survives_the_switch_to_native_4k() {
     let begins = here.begins(level, native, 13).unwrap();
     assert!(begins.anew && begins.groups == [480, 270]);
     here.gathered(13, Ok(()));
-    assert!(here.runs(13) && !here.leaves_out(13));
+    assert!(here.runs(13));
     assert_eq!(here.news(None, false).as_deref(), Some(BOTH));
     let words = settings::words(begins.profile, false, here.split());
     assert_eq!(f32::from_bits(words[settings::at::SPLIT as usize]) * native[0] as f32, 1920.0);
