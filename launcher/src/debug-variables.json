@@ -1494,6 +1494,8 @@
 {"name": "LARP_SAFECOPY_SSE2_CUTOFF", "in": "classic", "about": "Coordinator: register LARP_SAFECOPY_SSE2_CUTOFF and LARP_SAFECOPY_VEX128 in pipeline/manifest.rs RUNTIME_ONLY."},
 {"name": "LARP_SAFECOPY_VEX128", "in": "classic", "about": "Coordinator: register LARP_SAFECOPY_SSE2_CUTOFF and LARP_SAFECOPY_VEX128 in pipeline/manifest.rs RUNTIME_ONLY."},
 {"name": "LARP_SAMPLER_ONE_TAP", "in": "classic", "about": "LARP_SAMPLER_ONE_TAP=1: as_point, off until its pictures are compared.", "value": "1"},
+{"name": "LARP_SANDWICH_DUALSENSE", "in": "native", "about": "What the car does, felt in L2 and R2 of a DualSense: anti-lock, slipping and spinning wheels, changes of gear, rough ground and crashes. 1: on, soft: half as hard. Off unless asked for. Needs Adaptive Triggers.", "value": "1"},
+{"name": "LARP_SANDWICH_DUALSENSE_LOG", "in": "native", "about": "What is read of the car and what the triggers get of it, twice a second, in the log. Also with LARP_SANDWICH_DUALSENSE off.", "value": "1"},
 {"name": "LARP_SAVE_BACKUPS", "in": "native+classic", "about": "A copy of the saves at each start of the game, in save-backups beside them, if something in them is new. The last 10 stay. 0: none.", "value": "0"},
 {"name": "LARP_SCENE", "in": "native", "about": "With LARP_SCENE=<file>, puts the scene's hook in the title image at base (of the build with this BLAKE3 hash) and starts the scene"},
 {"name": "LARP_SCENE_END", "in": "native", "about": "The shots go to LARP_SCENE_SHOTS, else the folder of LARP_LOG_FILE, else a scenes folder beside the title's temp folder. LARP_SCENE_END=quit ends the title after the last step (as on a close)", "value": "quit"},
