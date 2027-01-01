@@ -1648,6 +1648,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
         inverted: asked.flags & DEPTH_INVERTED != 0,
         vectors_jittered: asked.flags & VECTORS_JITTERED != 0,
     };
+    let vipt_picture = vipt::guides::for_picture(frame);
     let prepare = |batch: &Batch| {
         let standalone = || dlss_inputs::clean(&renderer.device, batch, [(&color, render), (&vectors, area)]);
         let joint = found.is_some() && dlss_inputs::joint_guides();
@@ -1677,12 +1678,12 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
             let colour = clean[0].as_ref().unwrap_or(&color.resource);
             let given = vipt::guides::Given { guides: g.surfaces, mask: g.mask, colour, view: found.as_ref().and_then(|f| f.view.as_ref()) };
             // SAFETY: an open list of ours; the textures are at home in it.
-            unsafe { vipt::guides::tell(&renderer.device, batch, frame, render, &given) }
+            unsafe { vipt::guides::tell(&renderer.device, batch, vipt_picture.as_ref()?, render, &given) }
         });
         (clean, guides, paths)
     };
     // Ray Reconstruction as it goes on from picture to picture, beside the engine's next frame ([`overlap`]).
-    let goes_on = vipt::guides::wanted(frame) == asked.of_paths && asked.other.is_none() && asked.last == Some(true) && asked.steady >= STEADY && !reset && !raw::begins();
+    let goes_on = vipt_picture.is_some() == asked.of_paths && asked.other.is_none() && asked.last == Some(true) && asked.steady >= STEADY && !reset && !raw::begins();
     let beside = found.as_ref().filter(|_| goes_on && r.may_end_beside()).zip(asked.rays.as_ref()).zip(NGX.get());
     overlap::lives(beside.is_some());
     if let Some(((found, f), ngx)) = beside {

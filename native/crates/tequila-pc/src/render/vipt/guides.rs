@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 
 use super::super::passes::{Batch, Is, Pass, plain, texture, turn_batch};
 use super::super::rr::View;
-use super::{HERE, Leaves, held, is_shared, programs, settings, world};
+use super::{HERE, Leaves, Recording, held, is_shared, programs, settings, world};
 
 const READ: usize = 7;
 const WRITTEN: usize = 8;
@@ -114,9 +114,13 @@ pub(in crate::render) struct Told {
     _hold: Arc<[ID3D12Resource; WRITTEN]>,
 }
 
-/// Whether the picture that is to be made is of our light, as far as that is known before its list is recorded.
-pub(in crate::render) fn wanted(frames: u64) -> bool {
-    super::open() && HERE.runs(frames)
+/// Make the overlap decision and record both guide production and NGX evaluation
+/// against one publication. Take this before the NGX lock, never between lists.
+pub(in crate::render) fn for_picture(frames: u64) -> Option<Recording<'static>> {
+    if !super::open() {
+        return None;
+    }
+    HERE.tracer().filter(|_| HERE.runs(frames))
 }
 
 /// Records ours into the list that has the engine's guides, where the light of this picture is ours. `None`: it is not, or something is refused; the library keeps
@@ -124,12 +128,11 @@ pub(in crate::render) fn wanted(frames: u64) -> bool {
 ///
 /// # Safety
 /// An open list, with the textures given at home in it.
-pub(in crate::render) unsafe fn tell(device: &ID3D12Device, batch: &Batch, frames: u64, render: [u32; 2], given: &Given) -> Option<Told> {
+pub(in crate::render) unsafe fn tell(device: &ID3D12Device, batch: &Batch, tracer: &Recording<'_>, render: [u32; 2], given: &Given) -> Option<Told> {
     let list = batch.list;
-    if !wanted(frames) || render.contains(&0) {
+    if render.contains(&0) || world::pixels(render) > world::SIZES[tracer.level] {
         return None;
     }
-    let tracer = HERE.tracer().filter(|e| world::pixels(render) <= world::SIZES[e.level])?;
     let mut made = held(&MADE);
     if made.as_ref().is_none_or(|m| m.size != render || m.level != tracer.level) {
         retire(made.take());

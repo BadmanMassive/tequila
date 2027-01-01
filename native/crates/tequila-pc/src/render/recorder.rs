@@ -2556,16 +2556,7 @@ impl Recorder {
             if clock::running().is_some() || crash::on() {
                 self.mark_dispatch(object);
             }
-            let ours = if vipt::open() { self.vipt_before(pipe) } else { paths::Behind::Nothing };
-            if ours == paths::Behind::LeftOut {
-                r.counts.left_out.fetch_add(1, Relaxed);
-                self.write_down(pipe, "LEFT OUT (its light is VIPT's)", None, None, None);
-                // (It says where the camera is all the same.)
-                if rr::on() {
-                    self.tell_of_rays(pipe);
-                }
-                return;
-            }
+            let ours = if vipt::open() { self.vipt_before(pipe) } else { None };
             let hash = self.hashes()[0];
             if indirect.is_some() && hash.is_some_and(raw_shadows::lamp_trace) && lamp_fence_enabled() {
                 // Both stages are legal on a compute queue. Queue this before either
@@ -2690,11 +2681,11 @@ impl Recorder {
                     self.follow(&cmd, pipe, &made.plan, role);
                 }
             }
-            if raw::goes() && !self.vipt_mirrors() {
+            if raw::goes() && !(ours.is_some() && self.vipt_mirrors()) {
                 self.follow_raw(pipe, indirect);
             }
             // (Last: ours go over what is there, and over what was done to it.)
-            if ours != paths::Behind::Nothing {
+            if let Some(ours) = ours {
                 self.vipt_behind(pipe, ours);
             }
             self.smooth(pipe);

@@ -1,10 +1,10 @@
-//! The recorder's part of [`super::super::vipt`]: which of the engine's dispatches ours stand before, behind, or in place of.
+//! The recorder's part of [`super::super::vipt`]: which of the engine's dispatches ours stand before or behind.
 //!
 //! Before one of them ours take over what the engine gave it: where the frame's materials and structures are, its lamps, sun and sky, what the
 //! picture shows. The final gather of its light probes is where a frame's paths are made. Behind the passes that hand light on to the final shading
 //! ours is put where that reads it. Until ours is there the engine's own stays: nothing is taken away that is not replaced in the same frame.
 use super::super::vipt::{
-    Tracer, HERE, Scenes,
+    Tracer, HERE, Recording, Scenes,
     tracer::{self, Steps, root},
     places::hash,
     settings,
@@ -22,17 +22,6 @@ pub(super) struct Segment {
     lights: bool,
     /// What the engine's passes for the sun's shade read.
     sun: bool,
-}
-
-/// What comes after a dispatch of the engine's.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Behind {
-    /// Nothing of ours.
-    Nothing,
-    /// It is not to run at all: ours stands in its place.
-    LeftOut,
-    /// The jobs of [`Recorder::vipt_behind`].
-    Jobs,
 }
 
 /// A kind of program, for the times of passes.
@@ -56,22 +45,18 @@ impl Recorder {
     ///
     /// # Safety
     /// As [`Self::dispatch`], with a list open and the engine's barriers told.
-    pub(super) unsafe fn vipt_before(&mut self, pipe: Pipe) -> Behind {
-        let Some(program) = self.hashes()[0] else { return Behind::Nothing };
-        let frames = self.shared().space.frames();
-        let of_probes = hash::OF_PROBES.contains(&program);
-        if of_probes || hash::MIRROR_TRACES.contains(&program) {
-            return if HERE.leaves_out(frames) { Behind::LeftOut } else { Behind::Nothing };
-        }
+    pub(super) unsafe fn vipt_before(&mut self, pipe: Pipe) -> Option<Recording<'static>> {
+        let program = self.hashes()[0]?;
         if !vipt::knows(program) {
-            return Behind::Nothing;
+            return None;
         }
-        let Some(tracer) = HERE.tracer() else { return Behind::Nothing };
+        let tracer = HERE.tracer()?;
+        let frames = self.shared().space.frames();
         const ONCE: [u32; 3] = [1, 1, 1];
         // SAFETY: the caller's, all the way down.
         unsafe {
             // (What is bound for this dispatch, not for the one before: [`Self::says`] looks in what was brought up to date last.)
-            let Some(roots) = pipe.roots(self.ctx) else { return Behind::Nothing };
+            let roots = pipe.roots(self.ctx)?;
             for i in 0..4 {
                 self.table(pipe, 1, i, &roots);
             }
@@ -83,14 +68,17 @@ impl Recorder {
                     let near = [near(1), near(3)];
                     HERE.scenes_said(frames, near.map(|at| at.unwrap_or(0)));
                     self.vipt_beside(&tracer, pipe, program, &[("records", ONCE)]);
-                    if HERE.leaves_out(frames) { Behind::LeftOut } else { Behind::Nothing }
+                    // Always record the engine's producer AND consumers. Parallel lists
+                    // can straddle a toggle. noProbes/noTiles cull work on the GPU
+                    // through the same inputs the engine tests, in submission order.
+                    None
                 }
                 hash::LIGHTS => {
                     if !std::mem::replace(&mut self.vipt.lights, true) {
                         let jobs = [("lampsBegin", ONCE), ("lampsMask", [64, 1, 1]), ("lampsCopy", [4, 1, 1]), ("sky", [4, 4, 1]), ("clouds", [32, 32, 1]), ("skyFine", [32, 32, 1])];
                         self.vipt_beside(&tracer, pipe, program, &jobs);
                     }
-                    Behind::Nothing
+                    None
                 }
                 // (These each time: the tables may move from one to the next.)
                 hash::SUN_RECORDS | hash::MATERIALS | hash::SERIES | hash::LAMP_SHADOWS => {
@@ -101,25 +89,25 @@ impl Recorder {
                         _ => "nightInputs",
                     };
                     self.vipt_beside(&tracer, pipe, program, &[(name, ONCE)]);
-                    Behind::Nothing
+                    None
                 }
                 hash::SUN_FIRST => {
                     self.vipt.sun = HERE.runs(frames) && self.vipt_beside(&tracer, pipe, program, &[("sunInputs", ONCE)]);
-                    Behind::Nothing
+                    None
                 }
                 hash::GATHER_A | hash::GATHER_B => {
                     if !std::mem::replace(&mut self.vipt.gathered, true) {
                         let made = self.vipt_paths(&tracer, pipe, program, frames);
                         HERE.gathered(frames, made);
                     }
-                    Behind::Nothing
+                    None
                 }
                 hash::PANES | hash::PANES_RAW if HERE.runs(frames) => {
                     let [x, y] = HERE.groups(tracer.level);
                     let made = self.vipt_beside(&tracer, pipe, program, &[("glassInputs", [x, y, 1])]) && self.vipt_panes(&tracer, false, [x, y], frames);
-                    if made { Behind::Jobs } else { Behind::Nothing }
+                    made.then_some(tracer)
                 }
-                hash::PANES | hash::PANES_RAW => Behind::Nothing,
+                hash::PANES | hash::PANES_RAW => None,
                 // (All there is to know of water is bound here, and only here: its last pass comes in two forms, one of which knows no depth.)
                 _ if hash::WATER_RAYS.contains(&program) => {
                     if HERE.runs(frames) {
@@ -128,29 +116,28 @@ impl Recorder {
                             HERE.water_made(frames);
                         }
                     }
-                    Behind::Nothing
+                    None
                 }
-                hash::WATERS | hash::WATERS_RAW if !HERE.has_water(frames) => Behind::Nothing,
-                _ => Behind::Jobs,
+                hash::WATERS | hash::WATERS_RAW if !HERE.has_water(frames) => None,
+                _ => Some(tracer),
             }
         }
     }
 
     /// Whether the last dispatch made the engine's mirrors, and ours go over them: nothing of what Ray Reconstruction needs of its own is done to those.
     pub(super) fn vipt_mirrors(&self) -> bool {
-        vipt::open() && self.hashes()[0] == Some(hash::GLEAM_RAW) && HERE.leaves_out(self.shared().space.frames())
+        self.hashes()[0] == Some(hash::GLEAM_RAW) && HERE.replaces_light(self.shared().space.frames())
     }
 
     /// Behind that dispatch, which ran just now. Whether what it wrote is ours now.
     ///
     /// # Safety
     /// As [`Self::vipt_before`].
-    pub(super) unsafe fn vipt_behind(&mut self, pipe: Pipe, behind: Behind) -> bool {
+    pub(super) unsafe fn vipt_behind(&mut self, pipe: Pipe, tracer: Recording<'_>) -> bool {
         let (Some(program), frames) = (self.hashes()[0], self.shared().space.frames()) else { return false };
-        if matches!(behind, Behind::Nothing | Behind::LeftOut) || !HERE.runs(frames) {
+        if !HERE.runs(frames) {
             return false;
         }
-        let Some(tracer) = HERE.tracer() else { return false };
         let [x, y] = HERE.groups(tracer.level);
         let every = [x, y, 1];
         // SAFETY: the caller's, all the way down.
@@ -323,10 +310,10 @@ impl Recorder {
         const TABLE: u32 = 22;
         let Some(pixel) = self.hashes()[2] else { return };
         let Some((kind_of, &(_, first, lamps, thrown))) = LAMPS.iter().enumerate().find(|(_, l)| l.0 == pixel) else { return };
+        let Some(tracer) = HERE.tracer() else { return };
         if !HERE.runs(self.shared().space.frames()) {
             return;
         }
-        let Some(tracer) = HERE.tracer() else { return };
         let (Work::Vertices { instances, .. } | Work::Indices { instances, .. }, Some(drawn)) = (work, &tracer.drawn) else {
             return self.shared().why("VIPT: lamps that are drawn in a way it does not know");
         };

@@ -73,7 +73,7 @@ fn each_of_the_game_s_programs_has_one_part() {
     all.dedup();
     assert_eq!(all.len(), many);
     assert!(JOBS.iter().all(|b| knows(b.0.hash)) && knows(hash::SUN_LAST));
-    // (Those are only left out.)
+    // No CPU-side suppression of the engine's probe and mirror chains.
     assert!(!hash::OF_PROBES.iter().any(|h| knows(*h)) && !hash::MIRROR_TRACES.iter().any(|h| knows(*h)) && !knows(0));
 }
 
@@ -167,6 +167,55 @@ fn water_is_not_put_where_none_was_made() {
     assert!(here.has_water(7) && here.has_water(8) && !here.has_water(9) && !here.has_water(5));
 }
 
+#[test]
+fn recording_spans_late_lists_and_rechecks_the_switch_under_the_lock() {
+    let slot = RwLock::new(Some(Box::new(1u32)));
+    let open = AtomicBool::new(true);
+    let first = Recording::acquire(&slot, &open).unwrap();
+    std::thread::scope(|scope| {
+        let (begun, wait) = std::sync::mpsc::channel();
+        let (finish, done) = std::sync::mpsc::channel();
+        let (shared, switch) = (&slot, &open);
+        let worker = scope.spawn(move || {
+            let recording = Recording::acquire(shared, switch).unwrap();
+            begun.send(*recording).unwrap();
+            done.recv().unwrap();
+            // A follow-up list (e.g. NGX after guide preparation) starts here.
+            assert_eq!(*recording, 1);
+        });
+        assert_eq!(wait.recv().unwrap(), 1);
+        drop(first);
+        assert!(slot.try_write().is_err(), "a second recorder can still start a list");
+        finish.send(()).unwrap();
+        worker.join().unwrap();
+    });
+    {
+        let mut current = slot.try_write().unwrap();
+        open.store(false, Relaxed);
+        assert_eq!(current.take().as_deref(), Some(&1));
+    }
+    assert!(Recording::acquire(&slot, &open).is_none());
+    *slot.write().unwrap() = Some(Box::new(2));
+    assert!(Recording::acquire(&slot, &open).is_none(), "a warm tracer is not necessarily active");
+    open.store(true, Relaxed);
+    assert_eq!(*Recording::acquire(&slot, &open).unwrap(), 2);
+}
+
+#[test]
+fn rapid_toggle_discards_scenes_water_and_history_even_within_one_frame() {
+    let here = Here::new();
+    let size = [1707, 960];
+    here.pictured(size, 10, true);
+    here.scenes_said(10, [1, 2]);
+    here.gathered(10, Ok(()));
+    here.water_made(10);
+    assert!(here.has_water(10) && here.replaces_light(10));
+    here.reset_world();
+    assert!(!here.has_water(10) && !here.replaces_light(10));
+    assert!(held(&here.named).is_none());
+    assert!(here.begins(0, size, 10).unwrap().anew);
+}
+
 /// On, off and on again: what stood before does not count, and the reason is told once and then taken back.
 #[test]
 fn it_goes_and_comes_back_anew() {
@@ -253,9 +302,9 @@ fn beside_the_game_s_own_light_nothing_is_left_out() {
     let here = Here::new();
     here.pictured([1707, 960], 1, true);
     here.gathered(2, here.begins(0, [1707, 960], 2).map(|_| ()));
-    assert!(here.runs(2) && here.leaves_out(2));
+    assert!(here.runs(2) && here.replaces_light(2));
     here.split.store(true, Relaxed);
-    assert!(here.runs(2) && !here.leaves_out(2));
+    assert!(here.runs(2) && !here.replaces_light(2));
 }
 
 /// The game's own clock runs two seconds of ours for each of its minutes and goes over midnight: what is kept stays. A jump lets go of it, until the sky has followed.
@@ -312,7 +361,7 @@ fn other_lists_wait_until_the_size_stands() {
 /// Off, nothing is held and no recorder looks.
 #[test]
 fn off_it_is_nothing() {
-    assert!(!settings::on() && !open() && !HERE.any.load(Relaxed) && held(&HERE.tracer).is_none());
+    assert!(!settings::on() && !open() && !HERE.any.load(Relaxed) && !ready());
     assert_eq!((status(), line()), ("Off".into(), String::new()));
 }
 
