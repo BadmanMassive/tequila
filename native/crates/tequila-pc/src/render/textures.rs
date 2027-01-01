@@ -21,12 +21,14 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::{HSTRING, Interface};
 
+use super::alias::{self, Lies};
 use super::card;
 use super::decode::{self, Part, family, members, pc_format, typeless};
 use super::engine::at;
 use super::fast::Map;
 use super::limit::{self, Pressure};
 use super::resources::{self, Name, Way, What};
+use super::sizes;
 use super::slow::{self, On};
 use super::space::{Space, Wants};
 use crate::d3d::err;
@@ -127,6 +129,71 @@ pub(super) fn cold_base_rest(tight_card: bool, pressure: Pressure) -> u64 {
         (false, true) => COLD_REST_ROOMY_PRESSURE,
         (false, false) => COLD_REST_ROOMY,
     }
+}
+
+/// How often it is looked for targets nothing is left of ([`Textures::dead_go`]), and how many and how much go at a time.
+const DEAD_LOOK: u64 = 150;
+const DEAD_MOST: usize = 16;
+const DEAD_BYTES: u64 = 64 << 20;
+const DEAD_LEAST: u64 = 1 << 20;
+/// Frames of the world nobody uses such a one before it goes: with every page written over, where there is room, and where memory is short; where others
+/// were written over its addresses; and where it was never written at all.
+const BURIED_EARLY: u64 = 300;
+const BURIED: u64 = 600;
+const OVER: u64 = 3600;
+const UNWRITTEN: u64 = 120;
+/// So often it is looked for targets that can share memory, and so much changes places at a time.
+const GATHER_LOOK: u64 = 60;
+const GATHER_BYTES: u64 = 128 << 20;
+
+/// Which targets give their memory back though their objects stay (from Xiaohu v4.2.4, GPL-3.0-or-later: see [`alias`]). Each on by its own switch, or by
+/// `LARP_PC_VRAM_PACK`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Dead {
+    /// `LARP_PC_FREE_DEAD_TARGETS`: another was written over its addresses, and the card is short.
+    over: bool,
+    /// `LARP_PC_DEAD_BY_PAGES`: no page of it is left, and the card is short.
+    pages: bool,
+    /// `LARP_PC_FREE_DEAD_PROACTIVE`: no page of it is left, on a card with room as well.
+    early: bool,
+    /// `LARP_PC_LAZY_UAV_BIRTH`: it was made for a barrier or a view, and nothing was ever written into it.
+    unwritten: bool,
+}
+
+impl Dead {
+    fn asked() -> Dead {
+        use limit::in_pack;
+        let over = in_pack(limit::FREE_DEAD);
+        Dead { over, pages: in_pack(limit::BY_PAGES), early: in_pack(limit::PROACTIVE), unwritten: in_pack(limit::LAZY_UAV) }
+    }
+
+    fn any(self) -> bool {
+        self != Dead::default()
+    }
+
+    fn by_pages(self) -> bool {
+        self.pages || self.early
+    }
+
+    /// For how many frames of the world nobody has used one that goes now. `None`: it stays.
+    fn after(self, short: bool, quiet: u64, unwritten: bool, buried: bool, over: bool) -> Option<u64> {
+        let rules = [
+            (self.unwritten && unwritten, UNWRITTEN),
+            (self.early && buried, BURIED_EARLY),
+            (self.pages && short && buried, BURIED),
+            (self.over && short && over, OVER),
+        ];
+        rules.into_iter().find(|&(holds, after)| holds && quiet >= after).map(|(_, after)| after)
+    }
+}
+
+/// Whether somebody needs the pages behind the targets. (Before the card is known they are written down in any case.)
+pub(super) fn wants_pages() -> bool {
+    static WANTS: OnceLock<bool> = OnceLock::new();
+    if card::get().is_none() {
+        return true;
+    }
+    *WANTS.get_or_init(|| alias::enabled() || Dead::asked().by_pages())
 }
 
 #[derive(Clone, Copy, Default)]
@@ -417,6 +484,18 @@ pub(crate) struct Tex {
     play_used: AtomicU64,
     /// The engine let it go: it goes [`FRAMES`] later ([`Tex::still`]).
     let_go: AtomicBool,
+    /// Who writes it, and when.
+    pub(super) watch: alias::Watch,
+    /// The memory it takes turns in with others, and the pages it was chosen by.
+    pub(super) shares: Option<Shares>,
+    /// Where the engine has it ([`Textures::place_of`]; `None`: nobody asked yet), and the pages behind it as of so many changes of theirs.
+    lies_at: OnceLock<(u64, u64)>,
+    pages: Mutex<Option<(u64, Option<Arc<[u64]>>)>>,
+}
+
+pub(super) struct Shares {
+    pub(super) slot: Arc<alias::Slot>,
+    pages: Arc<[u64]>,
 }
 
 // SAFETY: D3D12 resources are free-threaded.
@@ -507,6 +586,14 @@ impl Tex {
 
     pub(crate) fn depth(&self) -> bool {
         self.flags & DEPTH != 0
+    }
+
+    /// It is used in a way that allows no sharing of its memory: it is not chosen for that, and parts from those it shares with.
+    pub(super) fn stays_alone(&self) {
+        self.watch.never();
+        if let Some(shares) = &self.shares {
+            shares.slot.breaks();
+        }
     }
 
     /// Shaders may write it. (Whether there is something to write by now is another matter: [`Self::twins`].)
@@ -1340,6 +1427,14 @@ pub(crate) struct Textures {
     cold_meta: Mutex<Map<usize, ColdMeta>>,
     #[cfg(test)]
     test_alias_objects: Mutex<HashSet<usize>>,
+    /// Which give their memory back with nothing left in them, those that did, whether they are gone now, and how often they came back.
+    dead: Dead,
+    dead_meta: Mutex<Map<usize, (bool, u32)>>,
+    pool: alias::Pool,
+    /// Those that share memory, by their objects, and the changes of the engine's pages they were last looked at with.
+    sharing: Mutex<(Vec<(usize, Weak<Tex>)>, u64)>,
+    #[cfg(test)]
+    test_pages: Mutex<Map<usize, Arc<[u64]>>>,
     /// Opted in ([`asked_to_rest`]).
     pub(crate) rest_targets: bool,
     /// Those that may be given back when idle, by their objects.
@@ -1374,6 +1469,11 @@ pub(crate) struct Counts {
     pub(crate) cold_evicted_bytes: AtomicU64,
     pub(crate) cold_returned: AtomicU64,
     pub(crate) cold_pinned: AtomicU64,
+    /// Targets that went with nothing left in them, their bytes, and how many came back; of those, never written: how many, and their bytes.
+    pub(crate) dead: [AtomicU64; 3],
+    pub(crate) unwritten: [AtomicU64; 2],
+    /// The longest it took to look for them, in microseconds.
+    dead_us: AtomicU64,
     /// Depth textures that got twins, those of them that got them again, and those that got none for want of memory.
     pub(crate) twins: AtomicU64,
     twins_again: AtomicU64,
@@ -1442,6 +1542,7 @@ impl Textures {
         let share_casts = on("LARP_PC_TEXTURES_CASTS");
         let copies = if on("LARP_PC_TEX_HITCH_OPT") { Copies::new(device.clone(), share_casts) } else { None };
         let spares = if spare::Spares::wanted() { spare::Spares::new(&device) } else { None };
+        let pool = alias::Pool::new(&device);
         Ok(Textures {
             cards: Cards { stand_in, one_queue: false, device, share_casts, sizes: AllocationSizes::default(), copies, spares },
             opt2: on("LARP_PC_TEXTURES_OPT2"),
@@ -1469,6 +1570,12 @@ impl Textures {
             cold_meta: Mutex::default(),
             #[cfg(test)]
             test_alias_objects: Mutex::default(),
+            dead: Dead::asked(),
+            dead_meta: Mutex::default(),
+            pool,
+            sharing: Mutex::default(),
+            #[cfg(test)]
+            test_pages: Mutex::default(),
             rest_targets: asked_to_rest(std::env::var("LARP_PC_RENDER_IDLE_TARGETS").ok().as_deref()),
             resting: Mutex::default(),
             rested: OnceLock::new(),
@@ -1562,10 +1669,10 @@ impl Textures {
 
     #[cfg(test)]
     pub(crate) fn make(&self, title: Shape) -> Result<Tex, String> {
-        self.make_with_clear(title, self.initial_clear(0, title.flags))
+        self.make_with_clear(0, title, self.initial_clear(0, title.flags))
     }
 
-    fn make_with_clear(&self, title: Shape, value: Option<D3D12_CLEAR_VALUE_0>) -> Result<Tex, String> {
+    fn make_with_clear(&self, object: usize, title: Shape, value: Option<D3D12_CLEAR_VALUE_0>) -> Result<Tex, String> {
         let (format, flags) = self.plan(&title);
         let (mut casts, list) = if flags & DEPTH == 0 {
             cast_formats(format, flags & UNORDERED != 0, self.cards.share_casts, value.is_some())
@@ -1582,7 +1689,8 @@ impl Textures {
         };
         let copies = self.cards.copies.as_ref().filter(|_| flags == 0 && title.samples == 1);
         let original = desc(format, flags);
-        let spares = self.cards.spares.as_ref().filter(|_| flags & (TARGET | DEPTH | UNORDERED) != 0);
+        let placed = self.place(object, &title, format, &original, layout(flags), &list, clear(format, flags, &list).as_ref());
+        let spares = self.cards.spares.as_ref().filter(|_| placed.is_none() && flags & (TARGET | DEPTH | UNORDERED) != 0);
         let spares = spares.map(|s| (s, spare::Recipe::new(original, layout(flags), list.clone(), clear(format, flags, &list))));
         let ready = match (copies, &spares) {
             (Some(copies), _) => copies.take(&original).map(|ready| (ready.resource, ready.bytes)),
@@ -1591,11 +1699,19 @@ impl Textures {
         };
         let mut used = format;
         let mut prepared_bytes = None;
+        let (mut shares, mut lies_with_another) = (None, false);
+        let ready = match placed {
+            Some((resource, its, with_another)) => {
+                (shares, lies_with_another) = (Some(its), with_another);
+                Some((resource, 0))
+            }
+            None => ready,
+        };
         let mut made = match ready {
             Some((resource, bytes)) => {
                 // The producer received the size of this exact description on
                 // this device. Even a cache hit would take a read lock and hash it.
-                prepared_bytes = self.opt2.then_some(bytes);
+                prepared_bytes = (self.opt2 && shares.is_none()).then_some(bytes);
                 Ok(Some(resource))
             }
             None => card::again(|| create(format, flags, &list), || self.give_back()),
@@ -1614,7 +1730,8 @@ impl Textures {
             Ok(None) => return Err(format!("{title:?}: nothing came back")),
             Err(e) => return Err(format!("{title:?} as format {used}: {e}")),
         };
-        let own_bytes = prepared_bytes.unwrap_or_else(|| self.size(&title, used, flags));
+        // (Of those that share memory the first counts it.)
+        let own_bytes = if lies_with_another { 0 } else { prepared_bytes.unwrap_or_else(|| self.size(&title, used, flags)) };
         if let Some(copies) = refill {
             copies.request(original, own_bytes);
         }
@@ -1667,6 +1784,10 @@ impl Textures {
             used: AtomicU64::new(0),
             play_used: AtomicU64::new(self.play_frame.load(Relaxed)),
             let_go: AtomicBool::new(false),
+            watch: alias::Watch::default(),
+            shares,
+            lies_at: OnceLock::new(),
+            pages: Mutex::default(),
         };
         self.name(&tex, std::iter::once(&tex.resource));
         if let Some(twins) = tex.twins() {
@@ -2030,7 +2151,7 @@ impl Textures {
     #[cold]
     fn create(&self, object: usize, words: &[u32; 14], shape: Shape) -> Option<Arc<Tex>> {
         let began = Instant::now();
-        let made = self.make_with_clear(shape, self.initial_clear(object, shape.flags));
+        let made = self.make_with_clear(object, shape, self.initial_clear(object, shape.flags));
         let took = began.elapsed();
         slow::spent(On::Targets, took);
         if took >= LONG {
@@ -2056,7 +2177,9 @@ impl Textures {
                 let now_play = self.play_frame.load(Relaxed);
                 let idle_4k = self.rest_targets && may_rest(&t.title, t.in_place.is_some(), now);
                 let cold_eligible = in_pool && t.in_place.is_none() && t.own_bytes >= COLD_MIN_BYTES && cold_mode() != ColdMode::Off;
-                t.rests = idle_4k || cold_eligible;
+                // (The views keep books of those alone that may go while their objects stay.)
+                let may_go = (self.dead.any() || alias::enabled()) && t.title.drawn() && t.in_place.is_none();
+                t.rests = idle_4k || cold_eligible || may_go;
                 t.used = AtomicU64::new(now);
                 t.play_used = AtomicU64::new(now_play);
                 let t = Arc::new(t);
@@ -2091,6 +2214,15 @@ impl Textures {
                         }
                         self.counts.cold_returned.fetch_add(1, Relaxed);
                     }
+                }
+                if may_go && let Some((gone, returns)) = self.dead_meta.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&object)
+                    && std::mem::take(gone)
+                {
+                    *returns = returns.saturating_add(1);
+                    self.counts.dead[2].fetch_add(1, Relaxed);
+                }
+                if t.shares.is_some() {
+                    self.sharing.lock().unwrap_or_else(|e| e.into_inner()).0.push((object, Arc::downgrade(&t)));
                 }
                 self.counts.made.fetch_add(1, Relaxed);
                 self.counts.in_place.fetch_add(t.in_place.is_some().into(), Relaxed);
@@ -2142,6 +2274,10 @@ impl Textures {
         }
         self.address_of.write().unwrap_or_else(|e| e.into_inner()).remove(&object);
         self.cold_meta.lock().unwrap_or_else(|e| e.into_inner()).remove(&object);
+        if self.dead.any() {
+            self.dead_meta.lock().unwrap_or_else(|e| e.into_inner()).remove(&object);
+        }
+        self.pool.forget(object);
     }
 
     fn forget_address(&self, object: usize, address: u64) {
@@ -2534,7 +2670,7 @@ impl Textures {
             let copied = self.copied.read().unwrap_or_else(|e| e.into_inner());
             let meta = self.cold_meta.lock().unwrap_or_else(|e| e.into_inner());
             candidates.extend(by_object.iter().filter_map(|(&object, t)| {
-                if !t.in_alias_pool || t.in_place.is_some() || t.presented.load(Relaxed) {
+                if !t.in_alias_pool || t.in_place.is_some() || t.shares.is_some() || t.presented.load(Relaxed) {
                     return None;
                 }
                 let bytes = t.bytes();
@@ -2581,6 +2717,240 @@ impl Textures {
             count += 1;
         }
         freed
+    }
+
+    /// The engine's pages behind the texture of `object`, if they are all known.
+    fn pages(&self, object: usize, t: &Tex) -> Option<Arc<[u64]>> {
+        let changes = crate::system::memory::pool_changes();
+        let mut kept = t.pages.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((as_of, pages)) = &*kept && *as_of == changes {
+            return pages.clone();
+        }
+        let pages = self.pages_at(object, *t.lies_at.get_or_init(|| Self::place_of(object).unwrap_or_default()));
+        *kept = Some((changes, pages.clone()));
+        pages
+    }
+
+    fn pages_of(&self, object: usize) -> Option<Arc<[u64]>> {
+        self.pages_at(object, Self::place_of(object).unwrap_or_default())
+    }
+
+    fn pages_at(&self, object: usize, (address, bytes): (u64, u64)) -> Option<Arc<[u64]>> {
+        #[cfg(test)]
+        if let Some(pages) = self.test_pages.lock().unwrap_or_else(|e| e.into_inner()).get(&object) {
+            return Some(pages.clone());
+        }
+        #[cfg(not(test))]
+        let _ = object;
+        crate::system::memory::pool_pages_of(address, bytes)
+    }
+
+    /// Where the engine has the texture of `object`, and how much it takes there.
+    fn place_of(object: usize) -> Option<(u64, u64)> {
+        // (Small numbers are names of our own, and no addresses.)
+        if object < 0x1_0000 {
+            return None;
+        }
+        let Some(What::Texture { desc, address }) = resources::what(object) else { return None };
+        let bytes = sizes::of(&desc)?.bytes;
+        (address != 0 && !super::files::is_handle(address)).then_some((address, bytes))
+    }
+
+    /// Targets with nothing left in them give their memory back ([`Dead`]), the largest first and a few at a time. Their objects stay the engine's, and
+    /// [`Self::of`] makes them anew. What the map, a photograph or a room once needed stays otherwise until the engine gives it up, and it gives up few.
+    ///
+    /// Only frames of the world count, so what waits behind a menu does not grow old, and one that came back has to wait four times as long for the next
+    /// time.
+    fn dead_go(&self, rules: Dead, short: bool) -> (usize, u64) {
+        let began = Instant::now();
+        let all = self.all();
+        let play = self.play_frame.load(Relaxed);
+        let waits: Vec<Option<u64>> = {
+            let copied = self.copied.read().unwrap_or_else(|e| e.into_inner());
+            let meta = self.dead_meta.lock().unwrap_or_else(|e| e.into_inner());
+            let wait = |(object, t): &(usize, Arc<Tex>)| {
+                let may = t.rests && t.title.drawn() && t.in_place.is_none() && t.shares.is_none() && t.lamps.get().is_none() && !t.presented.load(Relaxed);
+                if !may || t.bytes() < DEAD_LEAST || t.address != 0 && copied.get(&t.address) == Some(object) {
+                    return None;
+                }
+                let returns = meta.get(object).map_or(0, |m| m.1).min(4);
+                Some(play.saturating_sub(self.last_touched(t)) >> (2 * returns)).filter(|&quiet| quiet >= UNWRITTEN)
+            };
+            all.iter().map(wait).collect()
+        };
+        // (Where everything lies takes a while to look up: only if somebody may go by it.)
+        let by_others = (rules.early || short && rules.pages) && waits.iter().flatten().any(|&quiet| quiet >= BURIED_EARLY)
+            || short && rules.over && waits.iter().flatten().any(|&quiet| quiet >= OVER);
+        let lies: Vec<Lies> = if by_others { all.iter().map(|(object, t)| self.lies(*object, t)).collect() } else { Vec::new() };
+        let buried = alias::buried(&lies, crate::system::memory::pool_moved_in());
+        let mut these: Vec<(u64, usize, u64)> = (0..all.len())
+            .filter_map(|n| {
+                let (t, quiet) = (&all[n].1, waits[n]?);
+                let over = || lies.get(n).is_some_and(|l| alias::written_over(&lies, l));
+                let over = short && rules.over && quiet >= OVER && over();
+                let after = rules.after(short, quiet, t.watch.written() == 0, buried.get(n) == Some(&true), over)?;
+                Some((t.bytes(), n, after))
+            })
+            .collect();
+        these.sort_unstable_by_key(|&(bytes, n, _)| (std::cmp::Reverse(bytes), n));
+        let (mut count, mut freed) = (0, 0);
+        for (bytes, n, after) in these {
+            if count >= DEAD_MOST || freed >= DEAD_BYTES {
+                break;
+            }
+            let (object, t) = &all[n];
+            let unwritten = t.watch.written() == 0;
+            // (Somebody may have begun something with it just now: that is marked under the same lock.)
+            let still = |t: &Arc<Tex>| play.saturating_sub(self.last_touched(t)) >= after && (t.watch.written() == 0) == unwritten;
+            let Some(gone) = self.live.remove_if(*object, t.id, self.opt2, still) else { continue };
+            self.dead_meta.lock().unwrap_or_else(|e| e.into_inner()).entry(*object).or_default().0 = true;
+            if let Some(tell) = self.rested.get() {
+                tell(*object);
+            }
+            self.retire(gone);
+            if unwritten {
+                self.counts.unwritten[0].fetch_add(1, Relaxed);
+                self.counts.unwritten[1].fetch_add(bytes, Relaxed);
+            }
+            (count, freed) = (count + 1, freed + bytes);
+        }
+        self.counts.dead_us.fetch_max(began.elapsed().as_micros() as u64, Relaxed);
+        if count != 0 {
+            self.counts.dead[1].fetch_add(freed, Relaxed);
+            if self.counts.dead[0].fetch_add(count as u64, Relaxed) < 200 {
+                tracing::info!("PC renderer: {count} targets with nothing left in them give {} MiB back, found in {} us", freed >> 20, began.elapsed().as_micros());
+            }
+        }
+        (count, freed)
+    }
+
+    fn lies(&self, object: usize, t: &Tex) -> Lies {
+        let (at, bytes) = *t.lies_at.get_or_init(|| Self::place_of(object).unwrap_or_default());
+        Lies { at, bytes, pages: self.pages(object, t), written: t.watch.written() }
+    }
+
+    /// Whether a texture of this kind can share its memory: one part, which a single barrier names whole, and nothing beside it.
+    fn can_share(title: &Shape, format: u32) -> bool {
+        title.samples == 1 && title.mips == 1 && title.depth <= 1 && title.drawn() && !matches!(format, 19 | 44) && title.flags & (DEPTH | UNORDERED) != DEPTH | UNORDERED
+    }
+
+    /// The texture of `object` in memory it shares, if it was chosen for that ([`Self::gather`]); and whether another lies there already.
+    #[expect(clippy::too_many_arguments, reason = "what a texture is made of")]
+    fn place(
+        &self,
+        object: usize,
+        title: &Shape,
+        format: u32,
+        desc: &D3D12_RESOURCE_DESC1,
+        layout: D3D12_BARRIER_LAYOUT,
+        casts: &[DXGI_FORMAT],
+        clear: Option<&D3D12_CLEAR_VALUE>,
+    ) -> Option<(ID3D12Resource, Shares, bool)> {
+        if object == 0 || !alias::enabled() || !self.pool.ready() || !self.pool.knows(object) || !Self::can_share(title, format) {
+            return None;
+        }
+        let pages = self.pages_of(object)?;
+        let (resource, slot, with_another) = self.pool.place(&self.cards.device, object, &pages, desc, layout, casts, clear)?;
+        Some((resource, Shares { slot, pages }, with_another))
+    }
+
+    /// The texture of `object` goes, and the next one is made when something is done with the object again.
+    fn goes(&self, object: usize, id: u32) {
+        let Some(t) = self.live.remove(object, id, self.opt2) else { return };
+        if let Some(tell) = self.rested.get() {
+            tell(object);
+        }
+        self.retire(t);
+    }
+
+    /// A frame ended: targets that may not share any longer part, and others that can are put together.
+    fn take_turns(&self, now: u64, in_world: bool) {
+        let ready = self.pool.ready();
+        self.part(ready);
+        if ready && in_world && now.is_multiple_of(GATHER_LOOK) {
+            self.gather();
+        }
+    }
+
+    /// Those whose memory holds their texels keep it, alone from then on. All others of that heap have lost theirs to them already, and go.
+    fn part(&self, ready: bool) {
+        let changes = crate::system::memory::pool_changes();
+        let mut sharing = self.sharing.lock().unwrap_or_else(|e| e.into_inner());
+        let (all, as_of) = &mut *sharing;
+        let moved = std::mem::replace(as_of, changes) != changes;
+        let there: Vec<(usize, Arc<Tex>)> = all.iter().filter_map(|(object, t)| Some((*object, t.upgrade().filter(|t| !t.let_go.load(Relaxed))?))).collect();
+        let broken: Vec<Arc<alias::Slot>> = there
+            .iter()
+            .filter_map(|(object, t)| {
+                let its = t.shares.as_ref()?;
+                let other = || moved && self.pages_of(*object).is_none_or(|pages| pages != its.pages);
+                (!ready || its.slot.is_broken() || t.presented.load(Relaxed) || other()).then(|| its.slot.clone())
+            })
+            .collect();
+        let parts = |t: &Tex| t.shares.as_ref().is_some_and(|its| broken.iter().any(|slot| Arc::ptr_eq(slot, &its.slot)));
+        all.retain(|(_, t)| t.upgrade().is_some_and(|t| !t.let_go.load(Relaxed) && !parts(&t)));
+        drop(sharing);
+        for (object, t) in there.iter().filter(|(_, t)| parts(t)) {
+            self.pool.refuse(*object);
+            self.pool.parted();
+            if t.shares.as_ref().and_then(|its| its.slot.owner()) != Some(t.id) {
+                self.goes(*object, t.id);
+            }
+        }
+    }
+
+    /// Targets that one segment a frame writes, in every frame, and that lie over one another in the engine's pool are to share a heap: they go, and are
+    /// made there when something is done with them again, in the next frame.
+    fn gather(&self) {
+        let now = alias::now();
+        let could = |(object, t): &(usize, Arc<Tex>)| {
+            t.rests && t.shares.is_none() && t.beside.is_none() && t.in_place.is_none() && t.lamps.get().is_none() && !t.presented.load(Relaxed)
+                && t.own_bytes >= alias::LEAST && Self::can_share(&t.title, t.format) && t.watch.may_share(now) && !self.pool.knows(*object)
+        };
+        let all: Vec<_> = self.all().into_iter().filter(could).collect();
+        let these: Vec<(alias::Candidate, u32)> =
+            all.iter().filter_map(|(object, t)| Some((alias::Candidate { object: *object, bytes: t.own_bytes, pages: self.pages(*object, t)? }, t.id))).collect();
+        let candidates: Vec<alias::Candidate> = these.iter().map(|(c, _)| c.clone()).collect();
+        let mut bytes = 0;
+        for group in alias::groups(&candidates) {
+            let its = group.iter().map(|&n| candidates[n].bytes).sum::<u64>();
+            if bytes != 0 && bytes + its > GATHER_BYTES {
+                break;
+            }
+            bytes += its;
+            self.pool.adopt(&group.iter().map(|&n| &candidates[n]).collect::<Vec<_>>());
+            group.iter().for_each(|&n| self.goes(candidates[n].object, these[n].1));
+            let largest = group.iter().map(|&n| candidates[n].bytes).max().unwrap_or(0);
+            tracing::info!("PC renderer: {} targets with {} MiB are to share {} MiB ({}=1)", group.len(), its >> 20, largest >> 20, alias::SWITCH);
+        }
+    }
+
+    /// The pages the engine would have behind an object, for a test.
+    #[cfg(test)]
+    pub(super) fn lay_on_pages(&self, object: usize, pages: &[u64]) {
+        self.test_pages.lock().unwrap().insert(object, pages.into());
+    }
+
+    /// With every rule on, or none.
+    #[cfg(test)]
+    pub(super) fn with_dead(mut self, on: bool) -> Textures {
+        self.dead = Dead { over: on, pages: on, early: on, unwritten: on };
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) fn dead_go_now(&self) -> (usize, u64) {
+        self.dead_go(self.dead, false)
+    }
+
+    #[cfg(test)]
+    pub(super) fn gather_now(&self) {
+        self.gather();
+    }
+
+    #[cfg(test)]
+    pub(super) fn part_now(&self) {
+        self.part(self.pool.ready());
     }
 
     /// Whether the object's texture is still the one with this number. (No use of it.)
@@ -2717,6 +3087,13 @@ impl Textures {
         if in_world && now.is_multiple_of(COLD_LOOK) {
             self.reclaim_cold_alias();
         }
+        alias::frame_ended();
+        if in_world && now.is_multiple_of(DEAD_LOOK) && self.dead.any() {
+            self.dead_go(self.dead, card::short() || limit::pressure() == Pressure::Tight);
+        }
+        if alias::enabled() {
+            self.take_turns(now, in_world);
+        }
     }
 
     /// The log hears of a frame in which the game made its pictures anew (after some of its settings changed): both the old and the new ones take
@@ -2828,6 +3205,21 @@ impl Textures {
             held.len(),
             held_bytes >> 20,
             c.outlived.load(Relaxed)
+        ) + &self.dead_line()
+            + &self.pool.line()
+    }
+
+    fn dead_line(&self) -> String {
+        if !self.dead.any() {
+            return String::new();
+        }
+        let [n, bytes, back] = self.counts.dead.each_ref().map(|n| n.load(Relaxed));
+        let [never, never_bytes] = self.counts.unwritten.each_ref().map(|n| n.load(Relaxed));
+        format!(
+            "; {n} with nothing left in them gave {} MiB back, of those {never} with {} MiB never written, and {back} were made again (looked for in {} us at the most)",
+            bytes >> 20,
+            never_bytes >> 20,
+            self.counts.dead_us.load(Relaxed)
         )
     }
 }
@@ -2997,7 +3389,7 @@ mod tests {
             (20, DEPTH, D3D12_CLEAR_VALUE_0 { DepthStencil: depth }),
         ] {
             let shape = Shape::of(&words(3, 32, 32, 1, 1, format, 1, flags));
-            let tex = Arc::new(all.make_with_clear(shape, Some(value)).unwrap());
+            let tex = Arc::new(all.make_with_clear(0, shape, Some(value)).unwrap());
             let (view, _) = tex.target_view(None, tex.depth()).unwrap();
             let (kind, layout) = if tex.depth() { (D3D12_DESCRIPTOR_HEAP_TYPE_DSV, Layout::Depth) } else { (D3D12_DESCRIPTOR_HEAP_TYPE_RTV, Layout::Target) };
             gpu.run(|list| {

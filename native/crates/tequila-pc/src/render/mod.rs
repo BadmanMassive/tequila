@@ -9,7 +9,7 @@
 //!   of that data. [`pipelines`]: all of it for a description, and the pipeline state from a thread of its own ([`values`] and [`joined`]: which
 //!   programs fit each other; [`formats`]: the engine's formats as the card has them). [`programs`]: the engine's pipeline objects.
 //! * [`card`]: which card, and its device. [`space`]: the title's memory on the card, [`buffers`]: what the engine puts into it. [`textures`], [`targets`], [`views`]: what is
-//!   drawn into and read from. [`files`]: the textures of the game's files. [`rays`]: the structures rays are traced through.
+//!   drawn into and read from; [`alias`]: which of it nothing is left of, and what can share memory. [`files`]: the textures of the game's files. [`rays`]: the structures rays are traced through.
 //! * [`amd_ags`]: the device by way of AMD's own library, where there is one.
 //! * [`device`]: what the engine takes for the console's device; [`objects`], [`resources`], [`samplers`]: what that gives it; [`sizes`], [`pace`],
 //!   [`met`]: what it answers and hears.
@@ -23,6 +23,7 @@
 //!   [`broken`]: those its compiler crashes on.
 mod ab;
 mod ahead;
+mod alias;
 mod amd_ags;
 mod asked;
 pub mod bindings;
@@ -306,6 +307,16 @@ pub(crate) fn compiles() -> bool {
 /// How many bytes of the card's memory are in pictures that the engine gave up and that are not gone yet.
 pub(crate) fn pictures_given_up() -> u64 {
     hooks::pictures_given_up()
+}
+
+/// Whether somebody goes by the pages the engine lays its render targets over ([`alias`]).
+pub(crate) fn wants_pool_pages() -> bool {
+    textures::wants_pages()
+}
+
+/// The frame of the textures' books ([`alias::now`]).
+pub(crate) fn frame_now() -> u32 {
+    alias::now()
 }
 
 /// How many bytes of memory the card has (0: there is no card yet).
