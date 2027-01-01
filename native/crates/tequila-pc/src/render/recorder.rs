@@ -467,6 +467,9 @@ counts! {
     /// Constants copied for a list, and their bytes.
     beside,
     beside_bytes,
+    /// Bindings that reach into spilled heaps, and how many of their bytes lie there (bound, not necessarily read).
+    spill_binds,
+    spill_bound_bytes,
 }
 
 impl Renderer {
@@ -714,6 +717,10 @@ impl Renderer {
         }
         whys.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
         whys.truncate(16);
+        let spilled = match n(&c.spill_binds) {
+            0 => String::new(),
+            binds => format!("; {binds} spilled binds ({} MiB bound, not bus reads)", n(&c.spill_bound_bytes) >> 20),
+        };
         format!(
             "recorded: {} draws, {} dispatches ({} of both with arguments of the card's; {} dispatches in parts), {} clears ({} of a depth that is only tested: kept), {} copies in {} lists ({} with nothing in them); left out {} ({} of them because the engine has no pipeline for them yet) and {} by \
              their quad mask; {} tables of {} words, {} ready ones ({} copied); {} runs of views copied, {} kept, {} in place, {} copied before in the frame; {} entries of ready tables written; {} constants copied for a list ({} KiB); pieces: at most {} a frame, {} too \
@@ -750,7 +757,7 @@ impl Renderer {
             n(&c.entered),
             n(&c.handed),
             n(&c.trimmed_34fb)
-        ) + &self.shelf.line() + &vipt::line()
+        ) + &spilled + &self.shelf.line() + &vipt::line()
     }
 }
 
@@ -812,6 +819,18 @@ impl Cell {
 fn rows_end() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| !std::env::var("LARP_PC_ROWS_END").is_ok_and(|v| matches!(v.trim(), "0" | "off")))
+}
+
+/// `LARP_PC_RAW_UAV_TWIN=0`: a raw unordered view of a table keeps the typed `R32_UINT` view its record describes.
+fn raw_uav_twin() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_RAW_UAV_TWIN"))
+}
+
+/// The program takes the view for raw bytes and writes them: its record may still describe texels ([`Views::raw_twin`]).
+#[inline]
+fn wants_raw(v: &super::plan::TableView, unordered: bool) -> bool {
+    unordered && v.shape & 0x7f == 11 && raw_uav_twin()
 }
 
 /// One of the engine's tables as it is bound now.
@@ -3278,9 +3297,20 @@ impl Recorder {
         }
     }
 
+    /// Counts a binding that reaches into spilled heaps.
+    #[inline]
+    fn count_spilled(&mut self, address: u64, len: u64) {
+        let spill = self.r.space.spilled_overlap(address, len);
+        if spill > 0 {
+            self.tally.spill_binds += 1;
+            self.tally.spill_bound_bytes += spill;
+        }
+    }
+
     /// Vertex and index data need the same address for the list and its dependency record.
     #[inline]
     fn input_va(&mut self, address: u64, len: u64) -> u64 {
+        self.count_spilled(address, len);
         if !self.r.fast_lookup {
             self.reads_at(address, len);
             return self.r.space.va(address);
@@ -3687,6 +3717,7 @@ impl Recorder {
         match bytes {
             Some((address, len)) => {
                 let address = r.space.title_address(address);
+                self.count_spilled(address, len);
                 let size = if constants.is_some() { len as u32 } else { 0 };
                 let bytes = if constants.is_some() { 0 } else { len.min(u32::MAX.into()) as u32 };
                 if r.fast_lookup && address % 16 == 0 && let Some((va, short)) = r.space.backed_view(address, len) {
@@ -4260,6 +4291,7 @@ impl Recorder {
                 // Watched lists, half-format views and missing entries retain the full path.
                 if r.fast_lookup && !has_touch && let (1, [(0, v)]) = (run.count, &run.views[..])
                     && stage.halves.binary_search(&(v.slot, v.entry)).is_err()
+                    && !wants_raw(v, unordered)
                     && let Some(i) = slots.table_at(v.slot)
                     && let Some((handle, shift)) = self.single_view(n, i, v.entry, v.shift_index < 16)
                 {
@@ -4406,6 +4438,18 @@ impl Recorder {
         }
     }
 
+    /// A slot of the ring with the raw twin of an entry's view ([`Views::raw_twin`]), else `slot`.
+    unsafe fn raw_slot(&mut self, n: usize, i: usize, entry: u32, slot: u32) -> u32 {
+        let record = self.slot_record(n, i, entry);
+        if record == 0 {
+            return slot;
+        }
+        // The ring takes nothing back: where there is no twin, this slot stays unused until the ring starts over.
+        let to = self.ring_slots(1);
+        // SAFETY: the caller's: a record the engine wrote.
+        if unsafe { self.r.views.raw_twin(to, record) } { to } else { slot }
+    }
+
     unsafe fn run_of(&mut self, n: usize, slots: &SlotTable<'_>, run: &Run, halves: &[(u8, u32)], unordered: bool) -> (u32, u32) {
         let r = self.shared();
         let program = self.argument_touch().map(|t| t.program);
@@ -4422,6 +4466,10 @@ impl Recorder {
                         if program.is_some() {
                             let record = self.slot_record(n, i, v.entry);
                             slot = self.sees(slot, record, unordered, 0);
+                        }
+                        // Behind `sees`, which may have put a view of its own of the same record in the slot's place.
+                        if wants_raw(v, unordered) {
+                            slot = self.raw_slot(n, i, v.entry, slot);
                         }
                         (slot, shift(v, slot))
                     }
@@ -4465,6 +4513,9 @@ impl Recorder {
                 if program.is_some() {
                     let record = self.slot_record(n, i, v.entry);
                     slot = self.sees(slot, record, unordered, *place);
+                }
+                if wants_raw(v, unordered) {
+                    slot = self.raw_slot(n, i, v.entry, slot);
                 }
                 if let Some(f) = from.get_mut(*place as usize) {
                     *f = slot;

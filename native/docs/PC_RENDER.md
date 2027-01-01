@@ -1860,6 +1860,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_PC_RENDER_LOOKS=1` | while a long frame goes on, the log gets the stacks of all threads ("Long frames") |
 | `LARP_PC_HITCH_CHAIN=1` | the log says of a long frame which thread held it up, wait by wait back from its picture ("Long frames", "Wait by wait") |
 | `LARP_PC_RENDER_WATCH=<width>x<height>x<format>` | logs every call, in every frame, that writes a texture of this size and format of the card's |
+| `LARP_PC_RAW_UAV_TWIN=0` | skip creating a raw `R32_TYPELESS` view twin when a typed `R32_UINT` table UAV is bound to a raw shader slot (previous behaviour) |
 
 ## Its neighbours
 

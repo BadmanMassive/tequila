@@ -498,7 +498,7 @@ const _: () = assert!(TILES_PER_HEAP > 0 && TILES_PER_HEAP <= u32::BITS as usize
 /// GPL-3.0-or-later) so sparse heaps drain completely instead of stranding single 64 KiB tiles
 /// across many otherwise-idle heaps.
 struct TilePool<const N: usize = TILES_PER_HEAP> {
-    /// Heaps bucketed by `free_count - 1` (`0`: 1 free — fullest; `N - 1`: `N` free / empty stock).
+    /// Heaps bucketed by `free_count - 1` (`0`: 1 free â€” fullest; `N - 1`: `N` free / empty stock).
     by_free: [BTreeSet<u32>; N],
     masks: Vec<u32>,
     len: usize,
@@ -776,14 +776,16 @@ struct Tile(usize);
 impl Tile {
     const UPLOAD: usize = 1;
     const FIRST: usize = 2;
+    /// The granule lies in an explicitly spilled heap.
+    const SPILL: usize = 4;
 
-    fn new(cpu: usize, upload: bool, first: bool) -> Self {
-        assert_eq!(cpu & (Self::UPLOAD | Self::FIRST), 0);
-        Self(cpu | if upload { Self::UPLOAD | (usize::from(first) * Self::FIRST) } else { 0 })
+    fn new(cpu: usize, upload: bool, first: bool, spill: bool) -> Self {
+        assert_eq!(cpu & (Self::UPLOAD | Self::FIRST | Self::SPILL), 0);
+        Self(cpu | if upload { Self::UPLOAD | (usize::from(first) * Self::FIRST) } else { 0 } | (usize::from(spill) * Self::SPILL))
     }
 
     fn cpu(self) -> usize {
-        self.0 & !(Self::UPLOAD | Self::FIRST)
+        self.0 & !(Self::UPLOAD | Self::FIRST | Self::SPILL)
     }
 
     fn upload(self) -> bool {
@@ -1264,6 +1266,18 @@ impl Space {
     #[inline]
     fn granule(&self, g: u64) -> usize {
         self.part(g / PER).map_or(0, |p| Tile(p.granules[(g % PER) as usize].load(Acquire)).cpu())
+    }
+
+    /// How many of these bytes lie in explicitly spilled heaps. Takes no lock; what lies past the span counts for nothing.
+    pub(crate) fn spilled_overlap(&self, address: u64, len: u64) -> u64 {
+        if len == 0 || address >= SPAN || self.counts.spilled.load(Relaxed) == 0 {
+            return 0;
+        }
+        let end = address.saturating_add(len).min(SPAN);
+        (address / GRANULE..=(end - 1) / GRANULE)
+            .filter(|&g| self.part(g / PER).is_some_and(|p| p.granules[(g % PER) as usize].load(Relaxed) & Tile::SPILL != 0))
+            .map(|g| end.min((g + 1) * GRANULE) - address.max(g * GRANULE))
+            .sum()
     }
 
     fn set_granule(&self, g: u64, tile: Tile) {
@@ -2416,7 +2430,7 @@ impl Space {
                 }
                 self.counts.instead.fetch_add(1, Relaxed);
             }
-            self.set_granule(g, Tile::new(cpu, heap.gpu_upload, tile == 0));
+            self.set_granule(g, Tile::new(cpu, heap.gpu_upload, tile == 0, heap.spill));
             self.part_of(g / PER).shown_at[(g % PER) as usize].store(0, Release);
         }
         for g in over_seam {
@@ -2546,7 +2560,7 @@ impl Space {
             }
             b.held.entry(g).or_default().users += 1;
             let offset = tile as u64 * GRANULE;
-            self.set_granule(g, Tile::new(cpu + offset as usize, upload && offset < on_card, tile == 0));
+            self.set_granule(g, Tile::new(cpu + offset as usize, upload && offset < on_card, tile == 0, false));
         }
         drop(b);
         let short = self.short(address, named).unwrap_or(0);
@@ -3948,6 +3962,47 @@ mod tests {
         // Refused or not known is no room even so.
         let it = LocalRoom::new(true, Some(0));
         assert!(!it.fits(0));
+    }
+
+    #[test]
+    fn a_tile_keeps_its_address_apart_from_the_spill_bit() {
+        let cpu = 3 * GRANULE as usize;
+        for (upload, first) in [(false, false), (true, false), (true, true)] {
+            for spill in [false, true] {
+                let tile = Tile::new(cpu, upload, first, spill);
+                assert_eq!(tile.cpu(), cpu);
+                assert_eq!(tile.upload(), upload);
+                assert_eq!(tile.0 & Tile::SPILL != 0, spill);
+            }
+        }
+    }
+
+    #[test]
+    fn spilled_overlap_counts_only_the_bytes_in_spilled_granules() {
+        let Some(gpu) = Gpu::get() else { return };
+        let space = Space::new(&gpu.device).expect("the space");
+        let at = 4 * STEP;
+        let (g, last) = (at / GRANULE, SPAN / GRANULE - 1);
+        // Only the words are looked at: nothing lies behind these addresses.
+        let cpu = GRANULE as usize;
+        space.set_granule(g, Tile::new(cpu, false, false, true));
+        space.set_granule(g + 1, Tile::new(2 * cpu, false, false, false));
+        space.set_granule(g + 2, Tile::new(3 * cpu, false, false, true));
+        space.set_granule(last, Tile::new(4 * cpu, false, false, true));
+        assert_eq!(space.spilled_overlap(at, GRANULE), 0, "no spilled heap is counted");
+        space.counts.spilled.store(HEAP, Relaxed);
+        assert_eq!(space.spilled_overlap(at, 0), 0);
+        assert_eq!(space.spilled_overlap(at + 100, 200), 200);
+        assert_eq!(space.spilled_overlap(at, GRANULE), GRANULE);
+        assert_eq!(space.spilled_overlap(at + GRANULE, GRANULE), 0);
+        assert_eq!(space.spilled_overlap(at + GRANULE - 64, 128), 64);
+        assert_eq!(space.spilled_overlap(at + 100, 2 * GRANULE), GRANULE, "the ends of two spilled granules");
+        assert_eq!(space.spilled_overlap(at, 4 * GRANULE), 2 * GRANULE);
+        assert_eq!(space.spilled_overlap(SPAN - 100, u64::MAX), 100);
+        assert_eq!(space.spilled_overlap(SPAN, GRANULE), 0);
+        assert_eq!(space.spilled_overlap(u64::MAX, u64::MAX), 0);
+        space.counts.spilled.store(0, Relaxed);
+        assert_eq!(space.spilled_overlap(at, GRANULE), 0);
     }
 
     #[test]
