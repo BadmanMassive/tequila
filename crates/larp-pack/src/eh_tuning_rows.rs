@@ -6,8 +6,8 @@
 //! In particular the 240 lamp readers expect six light bits and two history
 //! bits in EngineHook. Tequila has eight light bits and separate history.
 //!
-//! Of 329 distinct containers, 21 have DLL builtins and six more have
-//! Native HLSL. Of the rest, 230 are lamp readers, 67 have other Tequila
+//! Of 329 distinct containers, 26 have DLL builtins and six more have
+//! Native HLSL. Of the rest, 230 are lamp readers, 62 have other Tequila
 //! paths, four are unported hair solves and one is the fog rule below.
 
 use super::{Made, Stage, USUAL, bindings, emit, ours};
@@ -408,12 +408,13 @@ mod tests {
     ];
     #[rustfmt::skip]
     const BUILTINS: &[u64] = &[
-            0x1702_071f_810b_ed34, 0x2dc3_64df_5d32_78b8, 0x34fb_51b8_a031_2e82, 0x481d_8caa_494c_661c,
-            0x4842_6bae_580a_080c, 0x488b_12f5_81b3_7bfc, 0x48e7_4d16_cbfa_45e3, 0x60aa_3af5_24b8_e3d4,
-            0x612d_f297_5f09_11b8, 0x6495_2657_564a_c80b, 0x7188_3e40_620a_567a, 0x731a_3917_1b56_8298,
-            0x776d_835d_a5ff_a646, 0x7c14_19b5_888b_6d38, 0x8bbc_bda6_008e_aa37, 0x90f6_6a7c_e8cd_6085,
-            0x940c_2635_dc13_12f4, 0x9a33_a94e_2820_9a2f, 0xc7fe_ccae_4e01_e454, 0xdf11_dcd0_12cd_7382,
-            0xe5a6_ec76_5799_0b89,
+            0x002e_93a6_cc2a_a355, 0x07c9_3bfb_77fe_cebb, 0x0e64_f14f_ae06_0d04, 0x1702_071f_810b_ed34,
+            0x2dc3_64df_5d32_78b8, 0x34fb_51b8_a031_2e82, 0x481d_8caa_494c_661c, 0x4842_6bae_580a_080c,
+            0x488b_12f5_81b3_7bfc, 0x48e7_4d16_cbfa_45e3, 0x60aa_3af5_24b8_e3d4, 0x612d_f297_5f09_11b8,
+            0x6495_2657_564a_c80b, 0x7188_3e40_620a_567a, 0x731a_3917_1b56_8298, 0x776d_835d_a5ff_a646,
+            0x7c14_19b5_888b_6d38, 0x8bbc_bda6_008e_aa37, 0x90f6_6a7c_e8cd_6085, 0x940c_2635_dc13_12f4,
+            0x96cc_b14e_f981_fd85, 0x9a33_a94e_2820_9a2f, 0xc7fe_ccae_4e01_e454, 0xdbdb_f362_9872_7135,
+            0xdf11_dcd0_12cd_7382, 0xe5a6_ec76_5799_0b89,
         ];
     #[rustfmt::skip]
     const SOURCE_ONLY: &[u64] = &[
