@@ -20,6 +20,7 @@ mod past_fixes;
 mod mips;
 mod mods;
 mod native;
+mod object_room;
 mod patch_pair;
 mod pieces;
 mod poolfix;

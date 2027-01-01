@@ -451,6 +451,8 @@ pub fn run(
         crate::record_room::install_fallback(&hash, image.base());
     }
     crate::poolfull::install(&hash, image.base());
+    // SAFETY: the mapped title image; no title thread runs yet.
+    unsafe { crate::object_room::install(&hash, image.base()) };
     crate::vehfree::install(&hash, image.base(), image.info().size_of_image as usize);
     crate::vehlock::install();
     // SAFETY: the mapped title image; no title thread runs yet.
