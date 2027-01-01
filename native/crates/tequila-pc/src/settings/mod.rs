@@ -40,7 +40,7 @@ struct Opt {
     running: Option<usize>,
     /// What an environment variable says.
     env: Option<f64>,
-    /// A texture distance or an upscaler's render scale between the menu's steps, until the player picks a step or resets it.
+    /// A texture distance, an upscaler's render scale or a frame rate between the menu's steps, until the player picks a step or resets it.
     between: Option<f64>,
     /// The engine's own value, as its first settings have it.
     own: Option<f64>,
@@ -372,8 +372,8 @@ fn options_with(path: &Path, file: &file::File, legacy: bool) -> Vec<Opt> {
             continue;
         }
         let pick = choice(o.def, e.value);
-        if pick.is_none() && let Some((min, max)) = texture_distance(e.key).or_else(|| render_scale(o.def))
-            && let Ok(n) = e.value.parse::<f64>() && (min..=max).contains(&n)
+        if pick.is_none() && let Some((min, max)) = texture_distance(e.key).or_else(|| render_scale(o.def)).or_else(|| frame_rate(o.def))
+            && let Ok(n) = e.value.parse::<f64>() && (min..=max).contains(&n) && (frame_rate(o.def).is_none() || n.fract() == 0.0)
         {
             o.pick = None;
             o.between = Some(n);
@@ -1328,6 +1328,11 @@ fn render_scale(of: &Setting) -> Option<(f64, f64)> {
     (of.target == Target::UpscalerScale).then_some((0.33, 1.0))
 }
 
+/// The whole numbers of frames a second that the cap takes beside the menu's.
+fn frame_rate(of: &Setting) -> Option<(f64, f64)> {
+    (of.key == "frame_rate").then_some((10.0, 1000.0))
+}
+
 /// What the option for how far things are drawn makes of the engine's own value of a field; none: it does not concern this one.
 fn at_distance(key: &str, own: f64, scale: f64) -> Option<f64> {
     Some(match key {
@@ -1815,6 +1820,29 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_rate_between_the_steps_counts_from_the_file() {
+        let read = |text: &str| {
+            let mut all = opts(&format!("[picture]\nframe_rate = {text}\n"));
+            let o = opt(&mut all, "frame_rate");
+            (o.pick.map(|i| o.def.choices[i].text), o.value())
+        };
+        for (text, rate) in [("10", 10.0), ("45", 45.0), ("117", 117.0), ("1000", 1000.0)] {
+            assert_eq!(read(text), (None, Some(rate)), "{text}");
+        }
+        assert_eq!(read("60"), (Some("60"), Some(60.0)));
+        for bad in ["0", "9", "1001", "-45", "45.5", "fast", "NaN", "inf"] {
+            assert_eq!(read(bad), (None, None), "{bad}");
+        }
+        // A step picked in the menu takes its place, and the default too.
+        for (pick, value) in [("60", Some(60.0)), ("default", None)] {
+            let mut all = opts("[picture]\nframe_rate = 117\n");
+            let o = opt(&mut all, "frame_rate");
+            assert!(o.select(choice(o.def, pick).unwrap()));
+            assert_eq!(o.value(), value);
+        }
+    }
+
+    #[test]
     fn every_upscaler_mode_is_kept_for_the_next_start() {
         let _alone = alone();
         let folder = std::env::temp_dir().join(format!("tequila-modes-{}", std::process::id()));
@@ -2087,7 +2115,7 @@ mod tests {
 
     #[test]
     fn the_last_good_value_counts_and_the_environment_before_it() {
-        let mut all = opts("[picture]\nframe_rate = 30\nframe_rate = 40\nframe_rate = 45\nvignette = OFF\nvignette = typo\nheat_haze = off\nheat_haze = default\nwho = 1\nstray\n");
+        let mut all = opts("[picture]\nframe_rate = 30\nframe_rate = 40\nframe_rate = fast\nvignette = OFF\nvignette = typo\nheat_haze = off\nheat_haze = default\nwho = 1\nstray\n");
         assert_eq!(opt(&mut all, "frame_rate").value(), Some(40.0));
         assert_eq!((opt(&mut all, "vignette").value(), opt(&mut all, "heat_haze").value()), (Some(0.0), None));
         let rate = opt(&mut all, "frame_rate");

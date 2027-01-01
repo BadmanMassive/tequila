@@ -337,7 +337,18 @@ fn default_is_off(def: &Setting) -> bool {
 
 /// The choice a row's list is opened at.
 fn begins_at(o: &Shown) -> usize {
+    if let Some(near) = between_rates(o) {
+        return index(Some(near));
+    }
     if default_is_off(o.def) { index(o.pick).max(1) } else { index(o.pick) }
+}
+
+/// The step nearest to a frame rate that is none of the menu's: the launcher's field takes any. None: it is one of them, or nothing is chosen.
+fn between_rates(o: &Shown) -> Option<usize> {
+    let rate = o.usual.parse::<f64>().ok().filter(|r| o.def.key == "frame_rate" && o.pick.is_none() && (10.0..=1000.0).contains(r))?;
+    let away = |i: usize| (o.def.choices[i].value - rate).abs();
+    let near = (0..o.def.choices.len()).min_by(|&a, &b| away(a).total_cmp(&away(b)))?;
+    (away(near) >= 1e-4).then_some(near)
 }
 
 /// A key as the menu says it: by its choice's word.
@@ -409,6 +420,8 @@ fn text(o: &Shown, pick: Pick) -> String {
         Some(i) if o.def.key == "depth_of_field" && o.def.choices[i].text == "cutscenes" => "Cutscenes only".into(),
         // A render scale between the steps, from the launcher's slider.
         None if target == Target::UpscalerScale && o.usual.parse::<f32>().is_ok() => format!("custom ({:.0}%)", o.usual.parse().unwrap_or(1.0_f32) * 100.0),
+        // And a frame rate from the launcher's field.
+        None if between_rates(o).is_some() => format!("custom ({})", o.usual),
         None if o.def.key == "aim_vignette" => "Follow dark edges".into(),
         None if matches!(target, Target::Warmth | Target::Darkening | Target::NrColorTone | Target::NrPasses | Target::SharperTextures | Target::Ours(Ours::AudioVolume | Ours::AudioDevice)) => o.usual.clone(),
         None if matches!(target, Target::FirstPersonFov | Target::ThirdPersonFov) => "Game default".into(),

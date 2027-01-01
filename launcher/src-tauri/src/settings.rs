@@ -885,8 +885,22 @@ impl FileSetting {
     fn has(&self, value: &str) -> bool {
         self.free.is_some_and(|free| free(value))
             || self.choices.iter().any(|choice| choice.text == value)
-            || (self.key == "upscaler_mode" && custom_scale(value).is_some())
+            || between_steps(self.key, value)
     }
+}
+
+/// Whether the file may have `value` for `key` although the menus have no such step.
+fn between_steps(key: &str, value: &str) -> bool {
+    match key {
+        "upscaler_mode" => custom_scale(value).is_some(),
+        "frame_rate" => custom_frame_rate(value).is_some(),
+        _ => false,
+    }
+}
+
+/// A whole number of frames a second that `frame_rate` takes, whether the menus have it or not.
+pub(crate) fn custom_frame_rate(value: &str) -> Option<u32> {
+    value.parse::<u32>().ok().filter(|rate| (10..=1000).contains(rate) && rate.to_string() == value)
 }
 
 /// A part of the output's width that `upscaler_mode` takes beside its named steps.
@@ -912,7 +926,7 @@ fn parse_value<'a>(def: &FileSetting, value: &'a str) -> Option<&'a str> {
                 .find(|choice| (choice.value - number).abs() < 1e-4)
         })
         .map(|choice| choice.text)
-        .or_else(|| Some(value).filter(|value| def.key == "upscaler_mode" && custom_scale(value).is_some()))
+        .or_else(|| Some(value).filter(|value| between_steps(def.key, value)))
 }
 
 /// `panel_side` of the native version until v1.1.0, which knew the two upper corners, as a value of `panel_corner`.

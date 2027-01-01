@@ -1415,6 +1415,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     {
         child.env("LARP_UPSCALER_SCALE", scale);
     }
+    // And a frame rate that is none of the menu's. (One of the menu's stays in the file alone, and can be changed in F10.)
+    if !native::chosen(config)
+        && let Some(rate) = saved_settings.get("frame_rate").filter(|rate| crate::settings::custom_frame_rate(rate).is_some())
+        && !SETTINGS.iter().any(|def| def.key == "frame_rate" && def.choices.iter().any(|choice| choice.text == rate.as_str()))
+    {
+        child.env("LARP_FRAME_RATE", rate);
+    }
     // Off is not "0": the native engine leaves out what a Resolution the game does not list (3440x1440) needs then, which
     // the classic one has whatever this says.
     if launch.ultrawide {
@@ -5167,6 +5174,40 @@ mod tests {
             assert_eq!(set.and_then(|value| value.to_str()), variable, "{engine}");
         }
         assert_eq!(crate::settings::load(&config.paths.data_dir).unwrap()["upscaler_mode"], "0.75");
+    }
+
+    #[test]
+    fn a_custom_frame_rate_reaches_both_engines() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        shader_fixture(&root);
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(is_managed_larp_env("LARP_FRAME_RATE"), "one left from outside would win over the file");
+        for (rate, classic) in [("117", Some("117")), ("45", Some("45")), ("60", None), ("240", None)] {
+            crate::settings::save(&config.paths.data_dir, &Values::from([("frame_rate".into(), rate.into())])).unwrap();
+            assert_eq!(crate::settings::load(&config.paths.data_dir).unwrap()["frame_rate"], rate);
+            for (engine, variable) in [(config::ENGINE_NATIVE, None), (config::ENGINE_CLASSIC, classic)] {
+                config.launch.engine = engine.into();
+                let child = prepare_command(&config, &root, Kind::Play).unwrap();
+                let set = child.get_envs().find(|(key, _)| key.eq_ignore_ascii_case("LARP_FRAME_RATE")).and_then(|(_, value)| value);
+                assert_eq!(set.and_then(|value| value.to_str()), variable, "{engine} {rate}");
+            }
+        }
+        for bad in ["9", "1001", "45.5", "+45", "045", "fast", ""] {
+            assert!(!crate::settings::valid_choice("frame_rate", bad), "{bad:?}");
+        }
     }
 
     #[test]

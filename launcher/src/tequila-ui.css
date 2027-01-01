@@ -2802,6 +2802,22 @@ button.fact-item:hover {
   padding-right: 44px;
 }
 
+/* A frame cap: its number stands beside the buttons */
+.cap-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cap-control > .num-wrap {
+  flex: none;
+  width: 104px;
+}
+
 .num-unit {
   right: 12px;
   color: var(--text-2);
