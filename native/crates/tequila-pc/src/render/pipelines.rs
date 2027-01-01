@@ -467,6 +467,20 @@ impl Made {
         self.state().is_some()
     }
 
+    /// [`Self::comes`] for a draw that may be made only once: while the driver is at it, it is not left out because `most` is over. That ends when the
+    /// driver is done, refuses it or is [`Self::stuck`]. (One that nobody has begun by then is given up, as there.)
+    pub(super) fn comes_once(&self, most: Duration) -> bool {
+        self.comes(most) || {
+            while self.is_begun() && !self.is_stuck() && self.failed().is_none() && !self.comes(Duration::from_secs(1)) {}
+            self.state().is_some()
+        }
+    }
+
+    /// The driver is at it now.
+    fn is_begun(&self) -> bool {
+        self.since.load(Ordering::Acquire) != 0
+    }
+
     /// For whoever began to make it.
     fn finish(&self, result: Result<ID3D12PipelineState, String>) {
         let mut done = lock(&self.done);
@@ -3835,6 +3849,40 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A draw that may be made only once stays while the driver is at its pipeline, and goes where nobody is, or the driver does not come back.
+    #[test]
+    fn what_is_made_once_outwaits_a_slow_driver_and_no_dead_one() {
+        let ms = Duration::from_millis;
+        let plan = || Arc::new(Plan { slot_entries: Vec::new(), slot_index: Default::default(), system: None, reno4: None, stages: Vec::new(), dwords: 0 });
+        let made = || Made::new(plan(), None, Rectangles::No, None, 0);
+        let took = |of: &Made| {
+            let began = Instant::now();
+            assert!(!of.comes_once(ms(20)));
+            began.elapsed()
+        };
+        assert!(took(&made()) < ms(900), "nobody has begun it");
+        let begun = || {
+            let of = made();
+            of.asked.store(NOW, Ordering::Release);
+            assert!(of.begin(false));
+            of
+        };
+        let slow = begun();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(ms(400));
+                slow.finish(Err("refused".into()));
+            });
+            assert!(!slow.comes(ms(20)) && slow.failed().is_none(), "any other draw is left out by now");
+            assert!(took(&slow) >= ms(200), "it waits for the driver's answer");
+        });
+        assert_eq!(slow.failed(), Some("refused"));
+        let long = STUCK.as_millis() as u64 + 1000;
+        let stuck = begun();
+        stuck.since.store(clock() - long, Ordering::Release);
+        assert!(took(&stuck) < ms(900));
+    }
+
     /// 193 ms at Windows' lock are no work of the driver's.
     #[test]
     fn only_a_threads_own_work_counts() {
@@ -3848,7 +3896,7 @@ pub(crate) mod tests {
             return;
         }
         use super::super::compiled::{Compiled, HEAD, card, tests::folder};
-        use super::super::{driver::Place, finished::Mark};
+        use super::super::{driver::Place, finished::{self, Mark}};
         let (Some(device), Some(pack)) = (device(), small_pack("stale")) else { return };
         let at = folder("stale-kept");
         let _ = std::fs::remove_dir_all(&at);
@@ -3868,7 +3916,7 @@ pub(crate) mod tests {
         assert_eq!(keeps(), [Missing::Whole; 2]);
         assert_eq!(keeps(), [Missing::Nothing; 2], "a healthy cache has nothing to do");
         let mark = Mark::new(&at, &head, &place);
-        std::fs::write(at.join("stale-a.bin"), [&b"HPCSTAL1"[..], &head, &5u64.to_le_bytes()].concat()).unwrap();
+        std::fs::write(at.join("stale-a.bin"), [&finished::MARKS[..], &head, &5u64.to_le_bytes()].concat()).unwrap();
         assert!(mark.settle());
         assert_eq!(keeps(), [Missing::Rest; 2]);
         assert!(!mark.settle());
