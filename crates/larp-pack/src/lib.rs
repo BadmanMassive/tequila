@@ -297,6 +297,8 @@ pub fn set_card(card: Card) {
     emit::set_host_blackwell(card.blackwell);
     emit::set_host_rdna2(card.rdna2);
     emit::set_host_wine(card.wine);
+    // The native renderer makes its table of strides with the heap, or does not start.
+    emit::set_lane_picks_checked(card.wine);
     // (By the numbers of one of them.)
     emit::set_host_rx_9000(if card.rx_9000 { 0x1002 } else { 0 }, if card.rx_9000 { 0x7550 } else { 0 });
 }
