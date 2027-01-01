@@ -386,8 +386,6 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     let calibration = emit::hdr_join::needs_layer_constants(hash);
     let titles = |stage: Stage, form: u8, note: Option<String>| -> Result<Made, String> {
         let (host, _) = chosen(container, stage == Stage::Quad)?;
-        let stock = Made { hash, stage, bindings: bindings::written_for(&host, &native, Some(hash))?, code: with_whole_ballots(host.dxil, stage, native.wave64), ours: false, form, note };
-        Ok(eh_abi_bridge::translate_or_stock(stock, container))
         let bindings = bindings::written_for(&host, &native, Some(hash))?;
         let (mut code, mut note) = (host.dxil, note);
         // (Not where others work on the translation's own code: the finer hair, and the HDR branch.)
@@ -397,7 +395,8 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
                 Err(why) => note = Some(note.map_or_else(String::new, |n| n + "; ") + "the other backend is not taken: " + &why),
             }
         }
-        Ok(Made { hash, stage, bindings, code: with_whole_ballots(code, stage, native.wave64), ours: false, form, note })
+        let stock = Made { hash, stage, bindings, code: with_whole_ballots(code, stage, native.wave64), ours: false, form, note };
+        Ok(eh_abi_bridge::translate_or_stock(stock, container))
     };
     let missing = |why: String| Missing { hash, stage: Some(stage), why };
     // Darner f45d664 (GPL-3.0-or-later). The regular translation and raw RT forms

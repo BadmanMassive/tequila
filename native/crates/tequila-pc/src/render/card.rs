@@ -613,17 +613,17 @@ pub(super) fn make() -> Result<(), String> {
         if let Some(kind) = radeon {
             tracing::info!("PC renderer: AMD {kind:?} ({:#06x}), using safe ray structure builds", said.DeviceId);
         }
-        let _ = CARD.set(Card { device, graphics, memory: said.DedicatedVideoMemory as u64, vendor: said.VendorId, pci_device: said.DeviceId, radeon, traces: can.traces(), ags, _samplers: samplers });
-        amd_ags::keep(session);
         let selected = Card {
             device, graphics, memory: said.DedicatedVideoMemory as u64, vendor: said.VendorId, pci_device: said.DeviceId,
-            radeon, traces: can.traces(), polling, _samplers: samplers,
+            radeon, traces: can.traces(), ags, polling, _samplers: samplers,
         };
-        if CARD.set(selected).is_ok()
-            && let Some(card) = get()
-            && let Some(budget) = &card.polling
-        {
-            budget.start(card, || segments_with(query_memory));
+        if CARD.set(selected).is_ok() {
+            amd_ags::keep(session);
+            if let Some(card) = get()
+                && let Some(budget) = &card.polling
+            {
+                budget.start(card, || segments_with(query_memory));
+            }
         }
         return Ok(());
     }
