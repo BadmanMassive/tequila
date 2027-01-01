@@ -1999,7 +1999,6 @@
 {"name": "TEQUILA_NATIVE_D3D12", "in": "classic", "about": "TEQUILA_NATIVE_LIST=<file>: the same for a list of the engine's pipelines that tequila pipeline-list --carry made; those met since, in src/native/more.pipelines, go with it. TEQUILA_NATIVE_D3D12=<file>: the same for Microsoft's D3D12Core.dll, for an install whose own is missing."},
 {"name": "TEQUILA_NATIVE_LIST", "in": "classic", "about": "Without the variable none are carried; with it, one that is missing fails the build. TEQUILA_NATIVE_LIST=<file>: the same for a list of the engine's pipelines that tequila pipeline-list --carry made"},
 {"name": "TEQUILA_PART", "in": "native", "about": "(d) All of the game's pipelines, on the software device. TEQUILA_PART=2/10: the second tenth"},
-{"name": "TEQUILA_PAST_FIXES", "in": "classic", "about": "A line that is gone or turned round on purpose: run these tests once with TEQUILA_PAST_FIXES=write, and the list is written anew.", "value": "write"},
 {"name": "TEQUILA_PLUGIN_WINDOW_MS", "in": "native", "about": "start::set_up has already checked the original title against this build."},
 {"name": "TEQUILA_QUAD", "in": "native", "about": "TEQUILA_PART=2/10: the second tenth; TEQUILA_QUAD=1: with the quad mask", "value": "1"},
 {"name": "TEQUILA_RENO4_TEST_PACK", "in": "native", "about": "Pass the two-program make-pack output (or the complete pack) to check actual GPU pipeline creation."},

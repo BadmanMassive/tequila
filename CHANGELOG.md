@@ -1,6 +1,6 @@
 # Changelog — Tequila
 
-## v1.2.0-rc3 (not released yet)
+## v2.0.0-rc1 (not released yet)
 
 **Shaders are prepared again once (Classic and Native),** because the recipe for `render.pack` changed. **The Fast-Stream Cache fills again from the start,** see below.
 
