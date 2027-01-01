@@ -142,6 +142,9 @@ export const nativeOnlyFields: string[] = [
   'reflection_estimate',
   'fog_cap',
   'mirror_light',
+  'water_steady',
+  'water_brightness',
+  'water_sharpness',
   // HDR, Color & Effects (Native)
   'hdr_brightness_multiplier',
   'hdr_peak_nits',

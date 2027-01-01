@@ -291,7 +291,8 @@ mod tests {
         let notes = notes(Look::Kept, false, None);
         assert!(notes.complete && notes.notes.len() >= 21, "{}", notes.notes.len());
         for note in &notes.notes {
-            assert!(!note.body.is_empty() && note.date.len() == 10, "{}", note.version);
+            // (This build's own has no date until it is released.)
+            assert!(!note.body.is_empty() && (note.date.len() == 10 || note.is_current && note.date.is_empty()), "{}", note.version);
             assert!(!note.body.contains("\n## "), "{}", note.version);
         }
         assert!(notes.notes.windows(2).all(|w| parse_semver(&w[0].version) > parse_semver(&w[1].version)));

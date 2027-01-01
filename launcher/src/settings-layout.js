@@ -42,7 +42,7 @@ export const settingsLayout = {
       keys: ['ray_tracing', 'vipt', 'vipt_profile', 'vipt_split', 'full_reflections', 'rtFarObjects', 'distant_rt_shadows', 'steadyLight', 'standalone_rtao'],
       owns: ['path_tracing'],
     },
-    { title: 'Ray Reconstruction', keys: ['ray_reconstruction', 'rr_preset', 'beer_rr', 'rrWater'], owns: ['rrPreset'] },
+    { title: 'Ray Reconstruction', keys: ['ray_reconstruction', 'rr_preset', 'beer_rr', 'rrWater', 'water_steady', 'water_brightness', 'water_sharpness'], owns: ['rrPreset'] },
     {
       title: 'Fallback Lighting (RT Off)',
       keys: ['light_estimate', 'neutral_probe', 'reflection_estimate', 'mirror_light', 'fog_cap', 'water_light', 'shadow_lift'],

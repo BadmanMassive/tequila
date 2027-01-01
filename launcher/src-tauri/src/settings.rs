@@ -278,7 +278,7 @@ fn native_upscaling() -> [FileSetting; 5] {
 }
 
 /// Ray tracing & fallback lighting rows that only the native version keeps.
-fn native_ray_tracing() -> [FileSetting; 12] {
+fn native_ray_tracing() -> [FileSetting; 15] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -291,6 +291,12 @@ fn native_ray_tracing() -> [FileSetting; 12] {
         c("off", 0.0), c("10%", 0.03), c("20%", 0.06), c("30%", 0.09), c("40%", 0.12), c("50%", 0.15),
         c("60%", 0.18), c("70%", 0.21), c("80%", 0.24), c("90%", 0.27), c("100%", 0.3),
     ];
+    const WATER_STEADY: &[Choice] = &[c("off", 0.0), c("low", 1.0), c("medium", 2.0), c("high", 3.0)];
+    const WATER_BRIGHTNESS: &[Choice] = &[
+        c("100%", 1.0), c("125%", 1.25), c("150%", 1.5), c("175%", 1.75), c("200%", 2.0),
+        c("225%", 2.25), c("250%", 2.5), c("275%", 2.75), c("300%", 3.0), c("325%", 3.25), c("350%", 3.5), c("375%", 3.75), c("400%", 4.0),
+    ];
+    const WATER_SHARPNESS: &[Choice] = &[c("softest", 0.0), c("soft", 1.0), c("normal", 2.0), c("sharp", 3.0), c("sharpest", 4.0)];
     const LIGHT_ESTIMATE: &[Choice] = &[c("0.8", 0.8), c("1", 1.0), c("0.5", 0.5), c("off", 0.0)];
     const NEUTRAL_PROBE: &[Choice] = &[c("off", 0.0), c("on", 0.3)];
     const FOG_CAP: &[Choice] = &[c("1", 1.0), c("0.5", 0.5), c("0.6", 0.6), c("0.75", 0.75), c("1.5", 1.5), c("2", 2.0), c("no cap", 0.0)];
@@ -372,6 +378,27 @@ fn native_ray_tracing() -> [FileSetting; 12] {
             "Lights the room in mirrors, which is black otherwise. More is brighter. Needs the light estimate. Only with ray tracing off.",
             MIRROR_LIGHT,
             "1",
+        ),
+        native(
+            "water_steady",
+            "Steady water lights",
+            "Lamps and signs mirrored in water do not flicker. Higher is calmer. Needs Max Ray Tracing and Water in Ray Reconstruction.",
+            WATER_STEADY,
+            "off",
+        ),
+        native(
+            "water_brightness",
+            "Water light brightness",
+            "How bright lamps and signs are in water. 100% is as the rays found them. Needs Steady water lights.",
+            WATER_BRIGHTNESS,
+            "100%",
+        ),
+        native(
+            "water_sharpness",
+            "Water sharpness",
+            "Sharper keeps lamps in water small and shaped by the waves, but can show spots. Softer hides spots. Needs Steady water lights.",
+            WATER_SHARPNESS,
+            "normal",
         ),
         // (Not shown: the launcher's own switch stands for it, `Config::follow_steady_light`.)
         native("steady_indirect_light", "", "", SWITCH, "off"),
