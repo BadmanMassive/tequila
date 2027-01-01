@@ -28,6 +28,10 @@ holds hashes of the game's programs and states, none of the programs. Defaults t
 .PARAMETER BuildId
 Explicit build ID (<commit12>-<yyyyMMddHHmmss>) to stamp in build mode or require in -SkipBuild mode.
 When omitted, build mode generates a fresh UTC timestamp and -SkipBuild accepts any ID matching HEAD.
+.PARAMETER TestPasswordFile
+A text file with the password of a closed test. The launcher of that package asks for it before it starts
+the game (launcher/src-tauri/src/test_lock.rs); only a key made from it goes into the program. Keep the
+file out of the checkout. Without it the package asks for nothing, and a launcher that does is refused.
 .PARAMETER SkipBuild
 Packages existing builds. All must carry a build ID of the current commit, from the same run
 of this script.
@@ -45,6 +49,7 @@ param(
     [ValidateSet('fat', 'thin')][string]$Lto = 'fat',
     [string]$PipelineList = $env:TEQUILA_NATIVE_LIST,
     [string]$BuildId = '',
+    [string]$TestPasswordFile = '',
     [switch]$SkipBuild,
     [switch]$SkipInstaller,
     [switch]$AllowDirty,
@@ -107,6 +112,24 @@ function Get-BuildIds([byte[]]$Bytes) {
     $text = [Text.Encoding]::GetEncoding(28591).GetString($Bytes)
     @([regex]::Matches($text, 'TEQUILA-BUILD-ID:([0-9a-f]{12}-[0-9]{14});') | ForEach-Object { $_.Groups[1].Value } |
         Select-Object -Unique)
+}
+
+# The key of a closed test's password, as launcher/src-tauri/src/test_lock.rs makes it.
+function Get-TestKey([string]$Password) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes('tequila-test:' + $Password.Trim()))
+    for ($i = 0; $i -lt 100000; $i++) { $hash = $sha.ComputeHash($hash) }
+    -join ($hash | ForEach-Object { $_.ToString('x2') })
+}
+
+# Throws unless the launcher asks for the test's password, or for none if this is no test.
+function Assert-TestKey([byte[]]$Bytes, [string]$Expected) {
+    $text = [Text.Encoding]::GetEncoding(28591).GetString($Bytes)
+    $found = [regex]::Match($text, 'tequila-test-lock:([0-9a-f]{64})').Groups[1].Value
+    if ($found -ne $Expected) {
+        $has = if ($found) { 'asks for a test password' } else { 'asks for no test password' }
+        throw "tequila-launcher.exe $has, and this package is to be different (-TestPasswordFile). Refusing to package it."
+    }
 }
 
 # Throws unless the executable carries exactly the expected build ID.
@@ -246,6 +269,13 @@ if ($BuildId -and ($BuildId -notmatch '^[0-9a-f]{12}-[0-9]{14}$' -or -not $Build
     throw "BuildId '$BuildId' must match '$($commit.Substring(0, 12))-<yyyyMMddHHmmss>'."
 }
 
+$testKey = ''
+if ($TestPasswordFile) {
+    $testPassword = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $TestPasswordFile).ProviderPath)
+    if (-not $testPassword.Trim()) { throw "There is no password in '$TestPasswordFile'." }
+    $testKey = Get-TestKey $testPassword
+}
+
 if ($SkipBuild) {
     foreach ($path in @($exe, $launcherExe) + @($nativeFiles.Values)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -335,6 +365,7 @@ if ($SkipBuild) {
         CARGO_ENCODED_RUSTFLAGS = Join-RustFlags $repo @()
         CARGO_TARGET_DIR = $launcherTargetDir
         TEQUILA_BUILD_ID = $buildId
+        TEQUILA_TEST_LOCK = $testKey
     }
     if ($env:TEQUILA_DISCORD_APP_ID) { $launcherEnv['TEQUILA_DISCORD_APP_ID'] = $env:TEQUILA_DISCORD_APP_ID }
     if ($env:TEQUILA_DISCORD_CONFIG_URL) { $launcherEnv['TEQUILA_DISCORD_CONFIG_URL'] = $env:TEQUILA_DISCORD_CONFIG_URL }
@@ -343,6 +374,7 @@ if ($SkipBuild) {
 
 Assert-BuildId 'tequila.exe' ([IO.File]::ReadAllBytes($exe)) $buildId
 Assert-BuildId 'tequila-launcher.exe' ([IO.File]::ReadAllBytes($launcherExe)) $buildId
+Assert-TestKey ([IO.File]::ReadAllBytes($launcherExe)) $testKey
 # (The native library holds the ID as plain text, for its log.)
 $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($nativeFiles['native/tequila_native.dll']))
 if ($text.IndexOf($buildId, [StringComparison]::Ordinal) -lt 0) {

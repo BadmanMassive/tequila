@@ -45,6 +45,7 @@ mod settings;
 mod shader_cache;
 mod share;
 mod support;
+mod test_lock;
 mod trophies;
 mod updater;
 mod xemfg;
@@ -364,6 +365,17 @@ fn start_process(
         .map_err(|_| "Another launcher operation is in progress".to_owned())?;
     let _settings = state.settings_io.lock().unwrap();
     reply(state.runner.start(app, &state.base, config, kind, changes, benchmark.unwrap_or(false), None))
+}
+
+/// Whether this is a closed test whose password has not been entered yet.
+#[tauri::command]
+fn test_locked(state: State<'_, Launcher>) -> bool {
+    test_lock::locked(&state.base)
+}
+
+#[tauri::command(async)]
+fn unlock_test(state: State<'_, Launcher>, password: String) -> Reply<bool> {
+    reply(test_lock::unlock(&state.base, &password))
 }
 
 /// Off the main thread: the player's data is copied first.
@@ -1499,6 +1511,8 @@ fn main() {
             read_debug_vars,
             save_config,
             sync_pad_menu,
+            test_locked,
+            unlock_test,
             sync_steady_light,
             load_settings,
             chosen_resolution,

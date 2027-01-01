@@ -17,6 +17,7 @@ import { shadersPrepared, warnAboutShaders } from './shader-warning'
 import { CUSTOM_RES_BOUNDS, parseCustomResolution } from './custom-resolution'
 import { closeReleaseNotes, openReleaseNotes } from './release-notes-dialog'
 import { askBeforeReset } from './reset-dialog'
+import { askForTestPassword } from './test-lock-dialog'
 import { allowsNative, parseResolution, recommendedPresetFor, upscalerModeChoices } from './preset'
 import { asyncComputeNote, withoutAsyncOn } from './async-compute'
 import { agreeMultiplier, optiscalerFollows } from './optiscaler-multiplier'
@@ -6013,6 +6014,7 @@ async function pickPath(key: keyof Paths | 'mfgUnlocker'): Promise<void> {
 
 const MAX_RT_WARNING_KEY = 'tequila.maxRtWarning'
 let askingAboutMaxRt = false
+let askingForPassword = false
 
 /** Tells a player with Max Ray Tracing on that this run would lose it. False: the game is not to start. */
 async function mayPlayWithoutMaxRt(): Promise<boolean> {
@@ -6082,9 +6084,25 @@ function setShadersReady(on: boolean): void {
   }
 }
 
+/** A closed test asks for its password before the first start of the game. Everything else, and the way back to another version, stays open. */
+async function mayPlayTest(): Promise<boolean> {
+  if (askingForPassword) return false
+  askingForPassword = true
+  try {
+    // (The launcher refuses the start by itself too: an answer that does not come opens nothing.)
+    if (!await invoke<boolean>('test_locked').catch(() => false)) return true
+    const answer = await askForTestPassword(password => invoke<boolean>('unlock_test', { password }))
+    if (answer === 'versions') await showAllVersions()
+    return answer === 'open' && !isBusyProcess() && !runtimeBusy && ready
+  } finally {
+    askingForPassword = false
+  }
+}
+
 async function launchProcess(kind: ProcessKind, benchmark = false, flicker = false): Promise<void> {
   if (isBusyProcess() || runtimeBusy) return
   if (kind === 'play' && !ready) return
+  if (kind === 'play' && !await mayPlayTest()) return
   if (kind === 'play' && !benchmark && !flicker && warnAboutShaders(config.launch.engine, boot?.appVersion ?? '', shadersReadyFor())) {
     setNotice('The shaders may not be prepared for this version yet. If you play now, the start will be very slow and can look frozen. Prepare Shaders is much faster.', false, [
       { label: 'Prepare Shaders', action: 'prepare-shaders', primary: true },
