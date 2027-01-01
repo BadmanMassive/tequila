@@ -343,3 +343,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Offline shader verification
+
+The software-only shader tests in **EngineHook** ([SavageCore/EngineHook](https://github.com/SavageCore/EngineHook),
+`d20f72b`) and **EngineHook Revamped** ([Volteone/EngineHook-Revamped](https://github.com/Volteone/EngineHook-Revamped),
+`8246067`) informed `tools/ssa_diff_prover`. Their `crates/enginehook-decompiler/tests` demonstrate DXIL validation,
+WARP dispatch and draw tests, and output readback. Tequila's implementation compares two compiled programs using
+reflected layouts and deterministic inputs. Credit also goes to Gamerviciado and the Darner contributors for
+related work in this project family. These upstream projects are licensed under GPL-3.0-or-later.
