@@ -18,7 +18,10 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Map, Value, json};
 
 use crate::{
+    bindings,
     config::{Config, FRAME_CAPS},
+    hardware, native,
+    optiscaler_xefg::{self, Route},
     process, settings,
     updater::{self, CURRENT_VERSION, JOURNAL, SemVer, parse_semver, sha_hex, write_atomic_file},
 };
@@ -34,6 +37,8 @@ pub fn too_old(version: &SemVer) -> bool {
 /// In the launcher's own folder: `<version>/` holds the settings as that version left them.
 const FOLDER: &str = "version-switch";
 const CONFIG: &str = "launcher-config.json";
+/// There too: the `bindings.ini` that 0.7.0 and 0.7.1 would have refused, and its place.
+const BINDINGS: &str = "bindings.json";
 /// The version the player went back to, for which newer ones are not announced at each start.
 const CHOSEN: &str = "chosen.txt";
 
@@ -46,10 +51,22 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
     settings::atomic_write(path, format!("{value:#}\n").as_bytes())
 }
 
+/// Asked only when it matters: the maker of the graphics card.
+type Vendor = fn() -> Option<u32>;
+
+fn vendor() -> Option<u32> {
+    hardware::detect().vendor_id
+}
+
+fn before_1_1_0(version: &SemVer) -> bool {
+    parse_semver("1.1.0-0").is_some_and(|there| *version < there)
+}
+
 /// The settings in the words of `version`. Up to 0.7.2 the DualSense speaker was a switch, with the police radio as
 /// another; a text there made those launchers refuse the whole file and start without the player's folders. Before
-/// 1.1.0 the frame cap was one of a list, and another number meant none: there it is the next lower one.
-fn in_words_of(version: &SemVer, config: &Value) -> Value {
+/// 1.1.0 the frame cap was one of a list, and another number meant none: there it is the next lower one. And 1.0.0 had
+/// OptiScaler for NVIDIA alone: on another graphics card (`vendor`) it is off, as its page does not let it be changed.
+fn in_words_of(version: &SemVer, config: &Value, vendor: Vendor) -> Value {
     let mut config = config.clone();
     let switches = parse_semver("0.8.0-0").is_some_and(|texts| *version < texts);
     if switches
@@ -59,7 +76,7 @@ fn in_words_of(version: &SemVer, config: &Value) -> Value {
         launch.insert("dsSpeaker".into(), json!(on));
         launch.insert("dsPoliceRadio".into(), json!(true));
     }
-    if parse_semver("1.1.0-0").is_some_and(|numbers| *version < numbers)
+    if before_1_1_0(version)
         && let Some(cap) = config.pointer_mut("/launch/frameCap")
         && let Some(own) = cap.as_str().filter(|own| !FRAME_CAPS.contains(own)).and_then(|own| own.parse::<u32>().ok())
     {
@@ -67,12 +84,22 @@ fn in_words_of(version: &SemVer, config: &Value) -> Value {
         let lower = listed().filter(|listed| *listed <= own).max().or_else(|| listed().min());
         *cap = json!(lower.map(|cap| cap.to_string()));
     }
+    if before_1_1_0(version)
+        && let Some(on) = config.pointer_mut("/launch/optiscalerXefg").filter(|on| **on == json!(true))
+        && optiscaler_xefg::route_for_vendor(vendor()) != Some(Route::NvidiaNative)
+    {
+        *on = json!(false);
+    }
     config
 }
 
 /// Keeps the settings of this version, and leaves them in a form that `version` reads. Nothing is kept on the way up:
 /// a newer launcher reads what an older one saved.
 pub fn leave(base: &Path, version: &str) -> Result<()> {
+    leave_on(base, version, vendor)
+}
+
+fn leave_on(base: &Path, version: &str, vendor: Vendor) -> Result<()> {
     let folder = base.join(FOLDER);
     let (Some(to), Some(own)) = (parse_semver(version), parse_semver(CURRENT_VERSION)) else { return Ok(()) };
     if to >= own {
@@ -80,23 +107,68 @@ pub fn leave(base: &Path, version: &str) -> Result<()> {
     }
     let kept = folder.join(CURRENT_VERSION);
     let saved = base.join(CONFIG);
-    if let Ok(config) = Config::load(base)
-        && !config.paths.data_dir.as_os_str().is_empty()
-        && let Ok(bytes) = fs::read(settings::path(&config.paths.data_dir))
-    {
-        settings::atomic_write(&kept.join("settings.ini"), &bytes)?;
+    if let Ok(config) = Config::load(base) {
+        if !config.paths.data_dir.as_os_str().is_empty()
+            && let Ok(bytes) = fs::read(settings::path(&config.paths.data_dir))
+        {
+            settings::atomic_write(&kept.join("settings.ini"), &bytes)?;
+        }
+        if before_1_1_0(&to) {
+            clear_optiscaler(&config.paths.larp_exe)?;
+        }
+        if parse_semver("0.7.2").is_some_and(|reads_all| to < reads_all)
+            && let Err(error) = shorten_bindings(&config, base, &kept.join(BINDINGS))
+        {
+            // (Only their page for the controls needs it.)
+            eprintln!("launcher: the controls could not be put in the words of the other version: {error:#}");
+        }
     }
     // (One that does not read is left alone: each launcher keeps such a file before it saves another.)
     if let Some(config) = read_json(&saved) {
         write_json(&kept.join(CONFIG), &config).context("Keeping the launcher's settings")?;
-        put_in_words_of(&to, &saved)?;
+        put_in_words_of(&to, &saved, vendor)?;
     }
     settings::atomic_write(&folder.join(CHOSEN), version.as_bytes())
 }
 
-fn put_in_words_of(version: &SemVer, saved: &Path) -> Result<()> {
+/// Takes OptiScaler's files away from the game. Before 1.0.0 nothing would, and it would load them; and 1.0.0 knows a
+/// part of them only, so that this version took the rest for the player's own when it was back. With the setting on,
+/// the next start of the game brings them again.
+fn clear_optiscaler(larp_exe: &Path) -> Result<()> {
+    let Ok(root) = process::runtime_dir(larp_exe) else { return Ok(()) };
+    for dir in [Some(root), native::folder(larp_exe)].into_iter().flatten() {
+        optiscaler_xefg::cleanup(&dir)?;
+    }
+    Ok(())
+}
+
+fn shorten_bindings(config: &Config, base: &Path, kept: &Path) -> Result<()> {
+    let path = bindings::resolve_path(&config.paths.bindings, &config.paths.game_dir, base);
+    let Ok(own) = fs::read_to_string(&path) else { return Ok(()) };
+    let theirs = bindings::for_0_7_1(&own);
+    if theirs != own {
+        write_json(kept, &json!({"path": path, "text": own}))?;
+        settings::atomic_write(&path, theirs.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn bring_bindings_back(kept: &Path) -> Result<()> {
+    let Some(was) = read_json(kept) else { return Ok(()) };
+    if let (Some(path), Some(own)) = (was["path"].as_str().map(Path::new), was["text"].as_str())
+        && let Ok(now) = fs::read_to_string(path)
+    {
+        let back = bindings::back_from_0_7_1(&now, own);
+        if back != now {
+            settings::atomic_write(path, back.as_bytes())?;
+        }
+    }
+    Ok(fs::remove_file(kept)?)
+}
+
+fn put_in_words_of(version: &SemVer, saved: &Path, vendor: Vendor) -> Result<()> {
     let Some(config) = read_json(saved) else { return Ok(()) };
-    let theirs = in_words_of(version, &config);
+    let theirs = in_words_of(version, &config, vendor);
     if theirs != config {
         write_json(saved, &theirs).context("Saving the settings for the other version")?;
     }
@@ -105,12 +177,15 @@ fn put_in_words_of(version: &SemVer, saved: &Path) -> Result<()> {
 
 /// The switch did not happen: the settings are again as they were.
 fn put_back(base: &Path) -> Result<()> {
-    let kept = base.join(FOLDER).join(CURRENT_VERSION).join(CONFIG);
+    let kept = base.join(FOLDER).join(CURRENT_VERSION);
+    let controls = bring_bindings_back(&kept.join(BINDINGS));
+    let kept = kept.join(CONFIG);
     if kept.is_file() {
         settings::atomic_write(&base.join(CONFIG), &fs::read(&kept)?)?;
         fs::remove_file(kept)?;
     }
-    forget_choice(base)
+    forget_choice(base)?;
+    controls
 }
 
 pub fn undo_leave(base: &Path) {
@@ -163,18 +238,29 @@ fn forget_reviews(now: &Value, kept: &mut Value) {
 
 /// At the start: the choices an older launcher dropped, because it did not know them, are back.
 pub fn arrive(base: &Path) -> Result<()> {
+    arrive_on(base, vendor)
+}
+
+fn arrive_on(base: &Path, vendor: Vendor) -> Result<()> {
     let (Ok(entries), Some(own)) = (fs::read_dir(base.join(FOLDER)), parse_semver(CURRENT_VERSION)) else {
         return Ok(());
     };
     let mut kept: Vec<(SemVer, PathBuf)> = entries
         .flatten()
-        .filter_map(|entry| Some((parse_semver(entry.file_name().to_str()?)?, entry.path().join(CONFIG))))
-        .filter(|(version, file)| *version <= own && file.is_file())
+        .filter_map(|entry| Some((parse_semver(entry.file_name().to_str()?)?, entry.path())))
+        .filter(|(version, _)| *version <= own)
         .collect();
+    kept.sort_by(|(a, _), (b, _)| b.cmp(a));
+    for (_, folder) in &kept {
+        if let Err(error) = bring_bindings_back(&folder.join(BINDINGS)) {
+            eprintln!("launcher: the controls from before the switch could not be put back: {error:#}");
+        }
+    }
+    kept.iter_mut().for_each(|(_, path)| path.push(CONFIG));
+    kept.retain(|(_, file)| file.is_file());
     if kept.is_empty() {
         return Ok(());
     }
-    kept.sort_by(|(a, _), (b, _)| b.cmp(a));
     let saved = base.join(CONFIG);
     if let Some(mut now) = read_json(&saved) {
         let mut changed = false;
@@ -182,8 +268,8 @@ pub fn arrive(base: &Path) -> Result<()> {
             let Some(mut old) = read_json(file) else { continue };
             forget_reviews(&now, &mut old);
             // As this program wrote them for the older version, and nobody changed them since.
-            let theirs = parse_semver(OLDEST).map(|version| in_words_of(&version, &old));
-            for setting in ["/launch/dsSpeaker", "/launch/frameCap"] {
+            let theirs = parse_semver(OLDEST).map(|version| in_words_of(&version, &old, vendor));
+            for setting in ["/launch/dsSpeaker", "/launch/frameCap", "/launch/optiscalerXefg"] {
                 if let (Some(own), Some(theirs), Some(value)) =
                     (old.pointer(setting), theirs.as_ref().and_then(|t| t.pointer(setting)), now.pointer_mut(setting))
                     && value == theirs
@@ -329,7 +415,7 @@ fn look_after(root: &Path, launcher: &Path, base: &Path, version: &OsStr) -> Res
     let _ = ended.recv_timeout(Duration::from_secs(30));
     // (Its window may have saved once more on the way out.)
     if let Some(to) = version.to_str().and_then(parse_semver)
-        && let Err(error) = put_in_words_of(&to, &base.join(CONFIG))
+        && let Err(error) = put_in_words_of(&to, &base.join(CONFIG), vendor)
     {
         eprintln!("launcher: {error:#}");
     }
@@ -408,14 +494,14 @@ mod tests {
     fn the_speaker_is_a_switch_up_to_0_7_2() {
         let config = |speaker: Value| json!({"paths": {"gameDir": "D:\\Game"}, "launch": {"dsSpeaker": speaker}});
         for (saved, on) in [("off", false), ("police", true), ("all", true)] {
-            let theirs = in_words_of(&at("0.7.2"), &config(json!(saved)));
+            let theirs = in_words_of(&at("0.7.2"), &config(json!(saved)), || None);
             assert_eq!(theirs["launch"], json!({"dsSpeaker": on, "dsPoliceRadio": true}));
             assert_eq!(theirs["paths"]["gameDir"], "D:\\Game");
             for version in ["0.8.0", "0.8.0-rc1", "0.8.2"] {
-                assert_eq!(in_words_of(&at(version), &config(json!(saved))), config(json!(saved)));
+                assert_eq!(in_words_of(&at(version), &config(json!(saved)), || None), config(json!(saved)));
             }
         }
-        assert_eq!(in_words_of(&at("0.7.0"), &json!({})), json!({}));
+        assert_eq!(in_words_of(&at("0.7.0"), &json!({}), || None), json!({}));
     }
 
     #[test]
@@ -456,8 +542,8 @@ mod tests {
     fn a_frame_cap_of_ones_own_is_the_next_lower_one_before_1_1_0_and_comes_back() {
         for (own, theirs) in [("115", "90"), ("1000", "240"), ("10", "30"), ("off", "off"), ("auto", "auto"), ("144", "144")] {
             let config = json!({"launch": {"frameCap": own}});
-            assert_eq!(in_words_of(&at("1.0.0"), &config)["launch"]["frameCap"], theirs);
-            assert_eq!(in_words_of(&at("1.1.0-rc1"), &config), config);
+            assert_eq!(in_words_of(&at("1.0.0"), &config, || None)["launch"]["frameCap"], theirs);
+            assert_eq!(in_words_of(&at("1.1.0-rc1"), &config, || None), config);
 
             for (chosen, back) in [(theirs, own), ("60", "60")] {
                 let dir = tempfile::tempdir().unwrap();
@@ -552,6 +638,102 @@ mod tests {
         leave(base, "0.7.1").unwrap();
         arrive(base).unwrap();
         assert!(!base.join(CONFIG).exists());
+    }
+
+    #[test]
+    fn controls_an_older_page_refuses_are_taken_out_and_come_back() {
+        let own = "MoveUp = W\nToggleOnFoot = F7\n[TrueKeys]\nEnabled = 1\n";
+        let dir = tempfile::tempdir().unwrap();
+        let (base, file) = (dir.path(), dir.path().join("bindings.ini"));
+        Config::default().save(base).unwrap();
+        let text = || fs::read_to_string(&file).unwrap();
+        fs::write(&file, own).unwrap();
+        for version in ["0.7.2", "0.8.2", "1.0.0", "999.0.0"] {
+            leave_on(base, version, || None).unwrap();
+            assert_eq!(text(), own, "{version}");
+        }
+        for version in ["0.7.0", "0.7.1"] {
+            leave_on(base, version, || None).unwrap();
+            assert_eq!(text(), "MoveUp = W\n");
+            put_back(base).unwrap();
+            assert_eq!(text(), own);
+            leave_on(base, version, || None).unwrap();
+            fs::write(&file, "MoveUp = Up\n").unwrap();
+            arrive_on(base, || None).unwrap();
+            assert_eq!(text(), "MoveUp = Up\nToggleOnFoot = F7\n[TrueKeys]\nEnabled = 1\n");
+            // Once only.
+            fs::write(&file, own).unwrap();
+            fs::write(&file, "MoveUp = W\n").unwrap();
+            arrive_on(base, || None).unwrap();
+            assert_eq!(text(), "MoveUp = W\n");
+            fs::write(&file, own).unwrap();
+        }
+        // Gone in the meantime: it is not made again.
+        leave_on(base, "0.7.1", || None).unwrap();
+        fs::remove_file(&file).unwrap();
+        arrive_on(base, || None).unwrap();
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn optiscaler_is_not_left_to_versions_that_cannot_take_it_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("base");
+        let root = dir.path().join("game");
+        let mut config = Config::default();
+        config.paths.larp_exe = root.join("tequila.exe");
+        config.save(&base).unwrap();
+        for version in ["0.8.2", "1.0.0"] {
+            for place in [root.clone(), root.join("native")] {
+                fs::create_dir_all(place.join("OptiScaler/streamline")).unwrap();
+                fs::write(root.join("tequila.exe"), b"exe").unwrap();
+                let files = ["dxgi.dll", "OptiScaler/streamline/sl.common.dll"];
+                for file in files {
+                    fs::write(place.join(file), b"dll").unwrap();
+                }
+                fs::write(place.join("OptiScaler.ini"), b"[Menu]\r\nScale=2\r\n").unwrap();
+                fs::write(place.join("OptiScaler/players.txt"), b"mine").unwrap();
+                let marker = format!("{}\r\nOptiScaler.ini\r\n{}\r\n", optiscaler_xefg::MARKER_HEADER, files.join("\r\n"));
+                fs::write(place.join("OptiScaler").join(optiscaler_xefg::MARKER_NAME), marker).unwrap();
+
+                leave_on(&base, "1.1.0", || None).unwrap();
+                leave_on(&base, "999.0.0", || None).unwrap();
+                assert!(place.join("dxgi.dll").is_file());
+
+                // (A folder in its place: a file that does not go. Then the switch does not happen.)
+                fs::remove_file(place.join("dxgi.dll")).unwrap();
+                fs::create_dir(place.join("dxgi.dll")).unwrap();
+                assert!(leave_on(&base, version, || None).is_err());
+                fs::remove_dir(place.join("dxgi.dll")).unwrap();
+
+                leave_on(&base, version, || None).unwrap();
+                assert!(!place.join("OptiScaler/streamline").exists() && !place.join("OptiScaler.ini").exists());
+                assert_eq!(fs::read(place.join("OptiScaler.saved.ini")).unwrap(), b"[Menu]\r\nScale=2\r\n");
+                assert_eq!(fs::read(place.join("OptiScaler/players.txt")).unwrap(), b"mine");
+                // Without the marker the files are the player's.
+                fs::write(place.join("dxgi.dll"), b"reshade").unwrap();
+                leave_on(&base, version, || None).unwrap();
+                assert_eq!(fs::read(place.join("dxgi.dll")).unwrap(), b"reshade");
+                fs::remove_dir_all(&place).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn optiscaler_is_off_in_1_0_0_without_an_nvidia_card_and_on_again_after() {
+        let cards: [(Vendor, bool); 4] = [(|| Some(0x10de), true), (|| Some(0x1002), false), (|| Some(0x8086), false), (|| None, false)];
+        for (vendor, there) in cards {
+            for own in [true, false] {
+                let dir = tempfile::tempdir().unwrap();
+                let mut config = Config::default();
+                config.launch.optiscaler_xefg = own;
+                config.save(dir.path()).unwrap();
+                leave_on(dir.path(), "1.0.0", vendor).unwrap();
+                assert_eq!(Config::load(dir.path()).unwrap().launch.optiscaler_xefg, own && there);
+                arrive_on(dir.path(), vendor).unwrap();
+                assert_eq!(Config::load(dir.path()).unwrap().launch.optiscaler_xefg, own);
+            }
+        }
     }
 
     #[test]

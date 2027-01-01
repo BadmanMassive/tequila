@@ -574,8 +574,9 @@ fn merge_ini(current: &str, ours: &str) -> String {
     lines.concat()
 }
 
-/// Whether `text` is as Tequila writes it, with nothing of the player's.
+/// Whether `text` is as Tequila writes it, with nothing of the player's. (1.0.0 named two series in the first line.)
 fn untouched(text: &str) -> bool {
+    let text = text.replacen(" (RTX 20/30).", ".", 1);
     (MIN_MULTIPLIER..=MAX_MULTIPLIER).any(|n| {
         [".\\dlss", "..\\dlss"].iter().any(|dlss| {
             let nvidia = Pair::all().map(|pair| (Route::NvidiaNative, pair));
@@ -1042,6 +1043,28 @@ mod tests {
         // Out-of-range inputs clamp cleanly.
         assert!(render_ini(1, ".\\dlss", Route::NvidiaNative, Output::Xess).contains("InterpolationCount=1\r\n"));
         assert!(render_ini(9, ".\\dlss", Route::NvidiaNative, Output::Xess).contains("InterpolationCount=5\r\n"));
+    }
+
+    #[test]
+    fn the_players_ini_is_back_after_a_visit_to_1_0_0() {
+        let fx = Fixture::new();
+        let ini = fx.target.join(CONFIG_FILE);
+        install(&fx.target, &fx.sources, 3).unwrap();
+        let own = fs::read_to_string(&ini).unwrap() + "[Menu]\r\nScale=2\r\n";
+        fs::write(&ini, &own).unwrap();
+        cleanup(&fx.target).unwrap();
+        // 1.0.0 with its shorter list and its own text.
+        let theirs = render_ini(3, dlss_rel_path(&fx.target), Route::NvidiaNative, Output::Xess).replacen("Generation.", "Generation (RTX 20/30).", 1);
+        fs::write(&ini, theirs).unwrap();
+        write_marker(&fx.target, &MANAGED_FILES[..5]).unwrap();
+        install(&fx.target, &fx.sources, 3).unwrap();
+        assert_eq!(fs::read_to_string(&ini).unwrap(), own);
+        assert!(!fx.target.join(SAVED_CONFIG).exists());
+        // One that was put aside as it is no text is not taken again.
+        fs::write(fx.target.join(SAVED_CONFIG), b"\0\0").unwrap();
+        fs::write(&ini, render_ini(3, dlss_rel_path(&fx.target), Route::NvidiaNative, Output::Xess)).unwrap();
+        install(&fx.target, &fx.sources, 3).unwrap();
+        assert!(fx.target.join(SAVED_CONFIG).exists());
     }
 
     #[test]
