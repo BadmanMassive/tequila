@@ -45,23 +45,26 @@ pub(super) const EFFECT_ROWS: usize = 2;
 
 pub(super) const DISPLAY_PAGE: usize = 0;
 pub(super) const UPSCALING_PAGE: usize = 1;
-pub(super) const RAY_TRACING_PAGE: usize = 2;
-pub(super) const HDR_FX_PAGE: usize = 3;
-pub(super) const CAMERA_WORLD_PAGE: usize = 4;
-pub(super) const QUALITY_PAGE: usize = 5;
-pub(super) const TEXTURES_LOD_PAGE: usize = 6;
-pub(super) const AUDIO_PAGE: usize = 7;
-pub(super) const INTERFACE_PAGE: usize = 8;
-pub(super) const CONTROLS_PAGE: usize = 9;
+/// Who makes the extra pictures, how many, and what keeps the delay low with them.
+pub(super) const FRAME_GEN_PAGE: usize = 2;
+pub(super) const RAY_TRACING_PAGE: usize = 3;
+pub(super) const HDR_FX_PAGE: usize = 4;
+pub(super) const CAMERA_WORLD_PAGE: usize = 5;
+pub(super) const QUALITY_PAGE: usize = 6;
+pub(super) const TEXTURES_LOD_PAGE: usize = 7;
+pub(super) const AUDIO_PAGE: usize = 8;
+pub(super) const INTERFACE_PAGE: usize = 9;
+pub(super) const CONTROLS_PAGE: usize = 10;
 /// The installed mods, to be looked at (`mods_page`).
-pub(super) const MODS_PAGE: usize = 10;
-pub(super) const PAGE_COUNT: usize = 11;
+pub(super) const MODS_PAGE: usize = 11;
+pub(super) const PAGE_COUNT: usize = 12;
 
 pub(super) fn page_names() -> [&'static str; PAGE_COUNT] {
     let t = larp_core::i18n::text;
     [
         t("menu.f10.tab.display"),
         t("menu.f10.tab.upscaling"),
+        t("menu.f10.tab.frame_generation"),
         t("menu.f10.tab.ray_tracing"),
         t("menu.f10.tab.hdr_fx"),
         t("menu.f10.tab.camera_world"),
@@ -123,11 +126,13 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
 
         // 2. Upscaling
         "upscaler" | "upscaler_mode" | "fsr_version" | "upscaler_sharpener" | "upscaler_sharpening" | "dlss_preset"
-        | "fsr4_int8" | "frame_generation" | "frame_generator" | "cutscene_gate" | "amd_anti_lag2" | "reflex" | "frame_warp"
-        | "frame_warp_reach" | "neural_rendering" | "neural_rendering_scale" | "nr_passes"
+        | "fsr4_int8" | "neural_rendering" | "neural_rendering_scale" | "nr_passes"
         | "nr_preset" | "nr_style" | "nr_intensity" | "nr_structure" | "nr_tone" | "nr_skin" | "nr_color_tone" => UPSCALING_PAGE,
 
-        // 3. Ray Tracing
+        // 3. Frame generation & latency
+        "frame_generator" | "frame_generation" | "cutscene_gate" | "reflex" | "amd_anti_lag2" | "frame_warp" | "frame_warp_reach" => FRAME_GEN_PAGE,
+
+        // 4. Ray Tracing
         "ray_tracing" | "ray_reconstruction" | "rr_preset" | "beer_rr" | "path_tracing"
         | "standalone_rtao" | "distant_rt_shadows" | "hw_rt_host" | "hw_rt_positions"
         | "hw_rt_compact" | "full_reflections" | "reflection_estimate" | "light_estimate"
@@ -135,7 +140,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         | "rt_directional_shadows" | "rt_local_shadows" | "rt_lod_light_shadows"
         | "rt_dynamic_shadows" | "steady_indirect_light" => RAY_TRACING_PAGE,
 
-        // 4. HDR & FX
+        // 5. HDR & FX
         "hdr" | "dolby_vision" | "hdr_peak_brightness" | "hdr_peak_nits" | "hdr_black_level" | "hdr_brightness"
         | "hdr_paper_white" | "hdr_ui_nits" | "hdr_brightness_multiplier" | "exposure" | "gamma"
         | "hdr_tonemap" | "reno4_peak_nits" | "hdr_game_nits" | "hdr_gamut_target"
@@ -147,12 +152,12 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         | "darkening_strength" | "heat_haze" | "yellow_filter" | "lens_flare" | "motion_blur"
         | "motion_blur_limit" | "motion_blur_scale" | "taa" | "rain_fix" | "weather" => HDR_FX_PAGE,
 
-        // 5. Camera & World
+        // 6. Camera & World
         "first_person" | "first_person_fov" | "third_person_fov" | "pad_first_person" | "first_person_key" | "first_person_prompt"
         | "camera_notice" | "draw_scale" | "crowd_density" | "traffic_density" | "texture_detail"
         | "sharper_textures" | "mip_bias" | "leave_out" | "nvapi_cvv" => CAMERA_WORLD_PAGE,
 
-        // 6. Quality (untested engine lighting / shadows / reflections / water / volumetrics / etc.)
+        // 7. Quality (untested engine lighting / shadows / reflections / water / volumetrics / etc.)
         "desired_fps" | "graphics_quality_preset" | "directional_shadow_quality"
         | "global_illumination_quality" | "lighting_quality" | "local_shadow_quality"
         | "mirror_quality" | "particle_quality" | "reflection_quality"
@@ -169,7 +174,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         | "world_height_shadow_quality" | "map_msaa" | "vrs_enabled" | "timecycle_quality"
         | "lens_flares_screen_res_div_exponent" => QUALITY_PAGE,
 
-        // 7. Textures & LOD (untested streaming, LODs, per-asset limits)
+        // 8. Textures & LOD (untested streaming, LODs, per-asset limits)
         "texture_quality" | "texture_streaming_quality" | "tex_lod_scale_global"
         | "tex_lod_scale_mat_high" | "tex_lod_scale_mat_med" | "tex_lod_scale_mat_low"
         | "tex_lod_scale_buildings" | "tex_lod_scale_objects" | "tex_lod_scale_hd"
@@ -182,11 +187,11 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         | "tree_tessellation_enabled" | "imposter_quality" | "grass_lod" | "lod_scale"
         | "small_cull_threshold" | "damage_models_enabled" | "decoration_resolution_shift" => TEXTURES_LOD_PAGE,
 
-        // 8. Audio
+        // 9. Audio
         "audio_device" | "audio_volume" | "audio_mute_background" | "audio_speakers"
         | "audio_latency" | "audio_cores" | "audio_realtime" | "dsp_gain" => AUDIO_PAGE,
 
-        // 9. Interface
+        // 10. Interface
         "menu_key" => INTERFACE_PAGE,
         "f10_style" | "overlay_mode" | "overlay_key" | "panel_scale" | "panel_opacity"
         | "panel_corner" | "perf_alerts" | "hud_placement" | "hud_scale" | "screen_overlay" => INTERFACE_PAGE,
@@ -209,10 +214,11 @@ const DISPLAY_ORDER: &[&str] = &[
 ];
 const UPSCALING_ORDER: &[&str] = &[
     "upscaler", "upscaler_mode", "fsr_version", "upscaler_sharpener", "upscaler_sharpening", "dlss_preset",
-    "fsr4_int8", "frame_generation", "frame_generator", "cutscene_gate", "amd_anti_lag2", "reflex", "frame_warp",
-    "frame_warp_reach", "neural_rendering", "neural_rendering_scale", "nr_passes",
+    "fsr4_int8", "neural_rendering", "neural_rendering_scale", "nr_passes",
     "nr_preset", "nr_style", "nr_intensity", "nr_structure", "nr_tone", "nr_skin", "nr_color_tone",
 ];
+/// Who makes them, how many, when they rest, then the delay.
+const FRAME_GEN_ORDER: &[&str] = &["frame_generator", "frame_generation", "cutscene_gate", "reflex", "amd_anti_lag2", "frame_warp", "frame_warp_reach"];
 const RAY_TRACING_ORDER: &[&str] = &[
     "ray_tracing", "ray_reconstruction", "rr_preset", "beer_rr", "path_tracing",
     "standalone_rtao", "distant_rt_shadows", "hw_rt_host", "hw_rt_positions",
@@ -271,7 +277,7 @@ impl PageRows {
 
 fn on_page(page: usize) -> PageRows {
     let mut all: Vec<_> = settings::shown().into_iter().filter(|o| !o.def.at_launch() && page_of(o.def) == page).collect();
-    if page == UPSCALING_PAGE && render::antilag::requested().is_none() {
+    if page == FRAME_GEN_PAGE && render::antilag::requested().is_none() {
         all.retain(|o| o.def.target != Target::Ours(Ours::AntiLag2));
     }
     if page == HDR_FX_PAGE && render::hdr::is_renodx() {
@@ -280,6 +286,7 @@ fn on_page(page: usize) -> PageRows {
     let order: &[&str] = match page {
         DISPLAY_PAGE => DISPLAY_ORDER,
         UPSCALING_PAGE => UPSCALING_ORDER,
+        FRAME_GEN_PAGE => FRAME_GEN_ORDER,
         RAY_TRACING_PAGE => RAY_TRACING_ORDER,
         HDR_FX_PAGE => HDR_FX_ORDER,
         CAMERA_WORLD_PAGE => CAMERA_WORLD_ORDER,
@@ -1032,6 +1039,7 @@ impl Menu {
         let about = match self.page {
             DISPLAY_PAGE => larp_core::i18n::text("menu.f10.about.display"),
             UPSCALING_PAGE => larp_core::i18n::text("menu.f10.about.upscaling"),
+            FRAME_GEN_PAGE => larp_core::i18n::text("menu.f10.about.frame_generation"),
             RAY_TRACING_PAGE => larp_core::i18n::text("menu.f10.about.ray_tracing"),
             HDR_FX_PAGE => larp_core::i18n::text("menu.f10.about.hdr_fx"),
             CAMERA_WORLD_PAGE => larp_core::i18n::text("menu.f10.about.camera_world"),

@@ -237,10 +237,22 @@ pub(crate) fn rests_in_cutscenes() -> bool {
     NOT_IN_CUTSCENES.load(Relaxed)
 }
 
+/// Who makes DLSS's pictures in its place, and what a player is told of it. OptiScaler makes as many as we ask of DLSS: its own count is only for
+/// Streamline, which is off then. The unlocker has a number of its own, so ours is not the one that is seen.
+fn in_place_of_dlss(asked: u32, optiscaler: bool, xemfg: bool) -> Option<String> {
+    match optiscaler {
+        true => Some(format!("Frame generation: {asked}x by OptiScaler with Intel XeSS")),
+        false if xemfg => Some(format!("Frame generation: {asked}x asked for; MFG Unlocker makes them with Intel XeSS")),
+        false => None,
+    }
+}
+
 /// What it does now, for the menu.
 pub(crate) fn status() -> String {
     let ((asked, who), wanted) = (self::asked(), wanted());
-    let name = who.name();
+    let optiscaler = who == Generator::Dlss && super::unlock::optiscaler_xefg_active();
+    let xemfg = by_xemfg();
+    let name = if optiscaler { "OptiScaler" } else if xemfg { "XeMFG" } else { who.name() };
     // (What is needed of a frame is only there where one of ours makes it as large as the screen.)
     let own = super::upscaler::who() == super::upscaler::Who::Own;
     let instead = || match super::xefg::why_not() {
@@ -255,6 +267,7 @@ pub(crate) fn status() -> String {
         _ if asked == 0 => "Frame generation is off".into(),
         Ok(0) => "Frame generation rests while a cutscene plays".into(),
         Ok(_) if own => "No frame generation: it needs DLSS, FSR or XeSS as the upscaler".into(),
+        Ok(made) if optiscaler || xemfg => in_place_of_dlss(made + 1, optiscaler, xemfg).unwrap_or_default(),
         Ok(made) if made < asked => format!("Frame generation: {}x by {name}, the most it does on this card{}", made + 1, instead()),
         Ok(made) => format!("Frame generation: {}x by {name}{}", made + 1, instead()),
         Err(why) => format!("No frame generation: {name}: {why}"),

@@ -715,12 +715,12 @@ fn anti_lag_persists_in_upscaling() {
         m.poll(0, &[]);
     };
     press(&mut m, f1::TOGGLE);
-    let page = menu::UPSCALING_PAGE;
+    let page = menu::FRAME_GEN_PAGE;
     m.page = page;
     assert!(!m.rows().contains(&"amd_anti_lag2"));
     let driver = render::antilag::menu_test_driver();
     let i = m.rows().iter().position(|&k| k == "amd_anti_lag2").unwrap();
-    assert_eq!(m.rows()[i - 1], "frame_generator");
+    assert_eq!(m.rows()[i - 1], "reflex");
     m.cursor[page] = i;
     m.scroll();
     m.show();
@@ -942,7 +942,12 @@ fn every_shown_setting_lands_in_a_category() {
     assert_eq!(menu::page_of_key("supersampling"), Some(menu::DISPLAY_PAGE));
     assert_eq!(menu::page_of_key("f10_style"), Some(menu::INTERFACE_PAGE));
     assert_eq!(menu::page_of_key("audio_volume"), Some(menu::AUDIO_PAGE));
-    assert_eq!(menu::page_names().len(), 11);
+    assert_eq!(menu::page_names().len(), 12);
+    // Frame generation and what keeps its delay low are together, apart from the upscalers.
+    for key in ["frame_generator", "frame_generation", "reflex", "amd_anti_lag2", "frame_warp", "frame_warp_reach"] {
+        assert_eq!(menu::page_of_key(key), Some(menu::FRAME_GEN_PAGE), "{key}");
+    }
+    assert_eq!(menu::page_of_key("dlss_preset"), Some(menu::UPSCALING_PAGE));
     std::fs::remove_dir_all(folder).ok();
 }
 

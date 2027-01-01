@@ -356,3 +356,15 @@ fn a_point_is_where_the_other_camera_sees_it() {
     assert!(View::of(&camera_at([0.0; 3], 0.0), [900.0, 0.2], fov * 1.1, true).is_none());
     assert!(View::of(&camera_at([f32::NAN; 3], 0.0), [900.0, 0.2], fov, true).is_none());
 }
+
+/// The game asks DLSS for 2x and something else makes the pictures: the menu says so, and not "2x by DLSS".
+#[test]
+fn the_menu_says_who_makes_them_in_the_place_of_dlss() {
+    let said = |optiscaler, xemfg| super::in_place_of_dlss(3, optiscaler, xemfg);
+    assert_eq!(said(false, false), None);
+    for xemfg in [false, true] {
+        assert_eq!(said(true, xemfg).unwrap(), "Frame generation: 3x by OptiScaler with Intel XeSS");
+    }
+    assert_eq!(said(false, true).unwrap(), "Frame generation: 3x asked for; MFG Unlocker makes them with Intel XeSS");
+    assert!([said(true, false), said(false, true)].iter().flatten().all(|line| line.len() <= 74), "one row of the menu");
+}
