@@ -33,6 +33,8 @@ const MEDIA: &[&str] = &[
     "ttpf",
     "costume",
     "character",
+    "shape",
+    "dtx",
 ];
 
 pub(super) fn recognized(rel: &str) -> bool {
@@ -51,14 +53,14 @@ pub(super) fn recognized(rel: &str) -> bool {
                 is(STREAM) || is(DATA) || is(MEDIA)
             }
             _ if install::is_reserved(dir) => false,
-            _ => is(&["ttpf", "costume", "character"]),
+            _ => is(&["ttpf", "costume", "character", "shape"]),
         }
 }
 
 /// A file name that only a mod's content has, wherever an archive puts it.
 pub(super) fn content(file: &str) -> bool {
     const CONTENT: &[&str] = &[
-        "asi", "dll", "lua", "luau", "dxbc", "dgtex", "panim", "rpf", "ttpf", "costume",
+        "asi", "dll", "lua", "luau", "dxbc", "dgtex", "panim", "rpf", "ttpf", "costume", "shape",
     ];
     install::has_extension(file, CONTENT) || install::has_extension(file, STREAM)
 }
@@ -359,6 +361,7 @@ mod tests {
         assert!(recognized("mods/Stream/A/B.ZMAP"));
         assert!(recognized("mods/Textures/Name.DGTEX"));
         assert!(content("doom_body.TTPF") && content("doom.costume"));
+        assert!(content("skin0.shape"));
         for rel in [
             "mods/audio/a.wav",
             "mods/fonts/a.ttf",
@@ -370,6 +373,7 @@ mod tests {
             "mods/doom/doom.costume",
             "mods/doom/doom_body.ttpf",
             "mods/doom/hero.character",
+            "mods/doom/skin0.shape",
             "mods/stream/a.panim",
             "mods/textures/a.json",
         ] {

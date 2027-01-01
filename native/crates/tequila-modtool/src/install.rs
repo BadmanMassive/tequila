@@ -56,7 +56,7 @@ const PROTECTED: [&str; 7] = [
 ];
 const ANCHORS: [&str; 4] = ["mods", "plugins", "scripts", "profiles"];
 /// Data that mods keep beside themselves. At the top of a package only the first `SETTINGS` of these are taken.
-const SUPPORT: [&str; 62] = [
+const SUPPORT: [&str; 64] = [
     "ini",
     "json",
     "tsv",
@@ -119,6 +119,8 @@ const SUPPORT: [&str; 62] = [
     "opus",
     "rel",
     "webp",
+    "shape",
+    "dtx",
 ];
 const SETTINGS: usize = 6;
 /// What `remove` takes out of a mod folder.
@@ -1896,6 +1898,8 @@ mod tests {
             "mods/doom/doom.costume",
             "mods/doom/doom_body.ttpf",
             "mods/doom/doom_open.costume",
+            "mods/doom/skin0.shape",
+            "mods/doom/tex.dtx",
         ];
         let zip = temp.zip("doom.zip", &files.map(|name| (name, b"x".as_slice())));
         let report = install(&temp.root(), &[zip], true);
