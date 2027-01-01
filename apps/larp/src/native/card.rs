@@ -350,7 +350,8 @@ fn without_rebar(build: Option<u32>, windows: WindowsUpload, why: &Refusal) -> b
     matches!(windows, WindowsUpload::Missing) && (matches!(why, Refusal::Small(_)) || build.is_some_and(|build| build >= ITSELF))
 }
 
-/// What to do about it, for the player: it goes behind the card's name.
+/// What to do about it, for the player: it goes behind the card's name. (All of these name the last version with Classic, by which the launcher knows
+/// to offer it: `rebar-notice.js`.)
 fn turn_rebar_on(vendor: u32) -> String {
     let (see, card) = match vendor {
         NVIDIA => (
@@ -362,7 +363,7 @@ fn turn_rebar_on(vendor: u32) -> String {
     };
     format!(
         "runs without Resizable BAR, and the Native version needs it. Turn it on in the BIOS: Resizable BAR and Above 4G Decoding on, CSM off. \
-         Then look whether it works: {see}. If it is on in the BIOS and does not work, update the BIOS.{card} Until then the game runs in Classic."
+         Then look whether it works: {see}. If it is on in the BIOS and does not work, update the BIOS.{card} Until then Tequila 2.0.0-legacy still plays on this PC."
     )
 }
 
@@ -380,7 +381,7 @@ fn window_too_small(vram: u64) -> String {
     format!(
         "has {} GiB of memory, and cards with more than {} GiB may show the processor only a part of it even with Resizable BAR on. Windows and the \
          driver then refuse what the Native version needs. If NVIDIA Control Panel, Help, System Information says \"Resizable BAR: Yes\", no BIOS \
-         setting changes this. The game runs in Classic.",
+         setting changes this. Tequila 2.0.0-legacy still plays on this PC.",
         vram >> 30,
         LARGEST_WINDOW >> 30
     )
@@ -410,7 +411,7 @@ fn diagnostic(build: Option<u32>, refused: bool, windows: WindowsUpload, why: Re
         Refusal::Status(code) => text.push_str(&format!("NVIDIA's driver does not offer it either: NvAPI_D3D12_QueryCpuVisibleVidmem returned {code}.")),
         Refusal::Small(bytes) => text.push_str(&format!("NVIDIA's driver shows only {} MiB of the card's memory (more than 256 MiB required): Resizable BAR is not active. It has to be on in the BIOS, and the card's own firmware has to support it.", bytes >> 20)),
     }
-    text.push_str(" You can continue in Classic.");
+    text.push_str(" Tequila 2.0.0-legacy still plays on this PC.");
     text
 }
 
@@ -767,7 +768,7 @@ pub(crate) mod tests {
         let of = |build, windows, why| diagnostic(build, false, windows, why);
         let why = of(Some(19045), WindowsUpload::Missing, Refusal::Status(-104));
         assert!(why.contains("Windows build 19045 is below build 26080"));
-        assert!(why.contains("NVAPI_NOT_SUPPORTED (-104)") && why.contains("Classic"));
+        assert!(why.contains("NVAPI_NOT_SUPPORTED (-104)") && why.contains("2.0.0-legacy"));
         assert!(!why.contains("Resizable BAR") && !why.contains("Developer Mode"));
         let mode = diagnostic(Some(19045), true, WindowsUpload::Missing, Refusal::Status(-104));
         assert!(mode.contains("Windows build 19045") && mode.contains("Developer Mode") && mode.contains("Resizable BAR"));
@@ -800,7 +801,7 @@ pub(crate) mod tests {
         assert!(!without_rebar(Some(19045), Missing, &Refusal::Status(-104)) && !without_rebar(None, Missing, &Refusal::Status(-104)));
         assert!(!without_rebar(Some(26300), Masked, &Refusal::Status(-104)) && !without_rebar(Some(26300), QueryFailed(-1), &Refusal::Status(-104)));
         let text = turn_rebar_on(NVIDIA);
-        assert!(["BIOS", "Above 4G Decoding", "Resizable BAR: Yes", "RTX 20", "Classic"].iter().all(|part| text.contains(part)));
+        assert!(["BIOS", "Above 4G Decoding", "Resizable BAR: Yes", "RTX 20", "2.0.0-legacy"].iter().all(|part| text.contains(part)));
         // One line: the launcher takes the reason from a line of the log.
         assert!([NVIDIA, 0x1002, 0x8086].iter().all(|&vendor| !turn_rebar_on(vendor).contains(['\n', '\r'])));
         assert!(!turn_rebar_on(0x1002).contains("NVIDIA"));
@@ -817,7 +818,7 @@ pub(crate) mod tests {
         assert!(!larger_than_window(NVIDIA, large, &Refusal::Small(LITTLE)) && !larger_than_window(NVIDIA, large, &Refusal::NotRequested));
         assert!(!larger_than_window(0x1002, large, &no));
         let text = window_too_small(large);
-        assert!(text.contains("70 GiB") && text.contains("64 GiB") && text.contains("Resizable BAR: Yes") && text.contains("Classic"), "{text}");
+        assert!(text.contains("70 GiB") && text.contains("64 GiB") && text.contains("Resizable BAR: Yes") && text.contains("2.0.0-legacy"), "{text}");
         assert!(!text.contains("Turn it on") && !text.contains(['\n', '\r']), "{text}");
     }
 
