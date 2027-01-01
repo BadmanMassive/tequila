@@ -343,3 +343,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Script timing
+
+**EngineHook** (GPL-3.0-or-later) provided the frame clock, interpreter loads, timing tables and tests adapted in
+`native/crates/tequila-pc/src/engine/script_time/`. The sources are `crates/enginehook-adapter/src/script_fixes/` and
+`sites/script-time*.toml` in [SavageCore/EngineHook](https://github.com/SavageCore/EngineHook) (`d20f72b`), also present in
+[Volteone/EngineHook-Revamped](https://github.com/Volteone/EngineHook-Revamped) (`8246067`). EngineHook credits Leila
+in **Darner**, descended from larp and VIctory.
