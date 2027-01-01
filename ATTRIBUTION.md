@@ -343,3 +343,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Native streaming and long sessions
+
+- **EngineHook** (`SavageCore/EngineHook`, `d20f72b`) and **EngineHook-Revamped** (`Volteone/EngineHook-Revamped`, `8246067`), GPL-3.0-or-later. Native's `engine/long_session_pools.rs` uses the 16 batch contexts and retail lookup identified in `crates/enginehook-adapter/sites/title-capacity.toml`. EngineHook's GDeflate cache informed the cache identity design in `render/gdeflate_mod_guard.rs`. The mod checks use Tequila's own profile and LCP1 overlay resolution.
+- **Darner** (TrustNo1 and contributors, GPL-3.0-or-later), credited by EngineHook-Revamped for the object and job pool limits in `title_capacity/pools.rs`. Native already implements these limits in `engine/object_room.rs` and `engine/job_room.rs`. The memory review also used Revamped's `memory_watch.rs` and its credit to **Engine-Hook-Enhanced** (codyrainy1 and contributors, GPL-3.0-or-later) for returning empty blocks under memory pressure.

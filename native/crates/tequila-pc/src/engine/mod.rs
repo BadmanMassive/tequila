@@ -40,6 +40,8 @@ pub(crate) use exit_game::{answers as game_exit_answers, show_game_row as show_g
 /// # Safety
 /// The title image is mapped and nothing of it has run yet.
 pub(crate) unsafe fn install_exit_game(base: usize) {
+    // Profiles, accepted archive overlays and late storage plugins are now known.
+    gdeflate_mod_guard::start();
     // SAFETY: by contract.
     unsafe { exit_game::install(base) };
 }
@@ -49,6 +51,8 @@ pub(crate) mod fast_startup;
 pub(crate) mod finer;
 pub mod first_person;
 mod futex;
+#[path = "../render/gdeflate_mod_guard.rs"]
+pub mod gdeflate_mod_guard;
 mod gradient;
 mod guards;
 mod hair;
@@ -66,6 +70,7 @@ mod kind_lookup;
 mod model_check;
 mod model_detail;
 mod lock_retry;
+mod long_session_pools;
 mod map_instances_eh;
 mod masked_stores;
 mod node_lock;
@@ -328,7 +333,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         vehicleguard::install(crate::title::BUILD, base);
         junctionguard::install(crate::title::BUILD, base);
     }
-    jobpool::install(crate::title::BUILD, base);
+    // SAFETY: the verified title is still stopped.
+    unsafe { long_session_pools::install(crate::title::BUILD, base) };
     poolfull::install(crate::title::BUILD, base);
     vehfree::install(crate::title::BUILD, base, image::BYTES);
     vehlock::install();
