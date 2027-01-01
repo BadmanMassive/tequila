@@ -208,6 +208,7 @@ mod unlock;
 pub(crate) mod views;
 pub(crate) mod vipt;
 mod vblanks;
+pub(crate) mod vrs;
 mod vram_tune_eh;
 mod waits;
 pub(crate) mod warp;
