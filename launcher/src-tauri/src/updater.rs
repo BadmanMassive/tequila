@@ -1854,6 +1854,8 @@ fn install_verified_info(
         None,
     );
     let archive_file = temp.reopen().context("Reopening downloaded update archive")?;
+    // (Mostly over by now: the download took its time.)
+    version_switch::wait_for_watch(&install_dir, version_switch::LONGEST)?;
     let relaunch_target = install_archive(archive_file, &install_dir, &current_exe, base, &info.latest_version)?;
     drop(temp);
 
@@ -1867,7 +1869,7 @@ fn install_verified_info(
 
     let replaced = append_suffix(&current_exe, ".old");
     if let Err(error) =
-        version_switch::start_watched(&replaced, &install_dir, &relaunch_target, base, &info.latest_version)
+        version_switch::start_watched(&replaced, &current_exe, &install_dir, &relaunch_target, base, &info.latest_version)
     {
         eprintln!("updater: {error:#}");
         process::command(&relaunch_target)
@@ -1884,10 +1886,6 @@ const INSTALL_ROOM: u64 = 768 * 1024 * 1024;
 /// What would end an installation is found out before the download.
 fn ensure_ready(install_dir: &Path) -> Result<()> {
     ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart to finish the previous update");
-    ensure!(
-        !version_switch::is_watched(install_dir),
-        "TEQUILA has just changed its version. Try again in half a minute"
-    );
     NamedTempFile::new_in(install_dir)
         .with_context(|| format!("TEQUILA cannot write to its folder {}", install_dir.display()))?;
     ensure_room(install_dir, native::free(install_dir))

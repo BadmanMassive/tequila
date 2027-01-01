@@ -2,8 +2,8 @@
 //!
 //! `updater.rs` writes the files and has the journal that undoes a switch which was cut short. This is what lies
 //! around that: which releases can be switched to, the settings that an older launcher would drop or not read, and
-//! the watch over the first seconds of the other launcher. That watch is the launcher that was replaced, still there
-//! as `tequila-launcher.exe.old`: if the other one breaks off, it puts itself and its files back.
+//! the watch over the first seconds of the other launcher. That watch is a copy of the launcher that was replaced: if
+//! the other one breaks off, it puts itself and its files back.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -41,6 +41,8 @@ const CONFIG: &str = "launcher-config.json";
 const BINDINGS: &str = "bindings.json";
 /// The version the player went back to, for which newer ones are not announced at each start.
 const CHOSEN: &str = "chosen.txt";
+/// The program of the watch. It stays there until this version is back: it cannot delete itself.
+const WATCHER: &str = "tequila-launcher-watch.exe";
 
 fn read_json(path: &Path) -> Option<Value> {
     let bytes = fs::read(path).ok()?;
@@ -242,6 +244,7 @@ pub fn arrive(base: &Path) -> Result<()> {
 }
 
 fn arrive_on(base: &Path, vendor: Vendor) -> Result<()> {
+    let _ = fs::remove_file(base.join(FOLDER).join(WATCHER));
     let (Ok(entries), Some(own)) = (fs::read_dir(base.join(FOLDER)), parse_semver(CURRENT_VERSION)) else {
         return Ok(());
     };
@@ -278,6 +281,12 @@ fn arrive_on(base: &Path, vendor: Vendor) -> Result<()> {
                     *value = own.clone();
                     changed = true;
                 }
+            }
+            // ([`in_words_of`] adds it for 0.7.x. Nothing reads it here.)
+            if old.pointer("/launch/dsPoliceRadio").is_none()
+                && let Some(launch) = now.get_mut("launch").and_then(Value::as_object_mut)
+            {
+                changed |= launch.remove("dsPoliceRadio").is_some();
             }
             if let (Some(now), Some(old)) = (now.as_object_mut(), old.as_object()) {
                 changed |= fill(now, old);
@@ -328,6 +337,24 @@ pub fn is_watched(root: &Path) -> bool {
     root.join(PREVIOUS).is_dir() && hold_watch(root).is_none()
 }
 
+/// Another installation waits for the watch to end, so that they do not get in each other's way.
+pub fn wait_for_watch(root: &Path, longest: Duration) -> Result<()> {
+    let since = Instant::now();
+    while is_watched(root) {
+        ensure!(since.elapsed() < longest, "TEQUILA has just changed its version. Try again in half a minute");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+/// The other version has started: the watch is over, and its files are not needed.
+fn end_watch(root: &Path, held: Option<File>) -> Result<()> {
+    // Nobody's from now on: a launcher that starts at this moment (the same version, back already) leaves them alone.
+    let _ = fs::remove_file(root.join(PREVIOUS).join(OWNER));
+    drop(held);
+    drop_previous(root)
+}
+
 fn drop_previous(root: &Path) -> Result<()> {
     match fs::remove_dir_all(root.join(PREVIOUS)) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -367,20 +394,53 @@ const FAILED_ARG: &str = "--switch-failed=";
 /// Who breaks off later than this had started.
 const STARTED: Duration = Duration::from_secs(20);
 /// A slow disk may keep the other launcher at the journal for longer, up to this.
-const LONGEST: Duration = Duration::from_secs(120);
+pub const LONGEST: Duration = Duration::from_secs(120);
+
+/// The program for the watch: a copy of `replaced`. Released launchers move themselves to `tequila-launcher.exe.old`
+/// when they update, which fails as long as a program runs under that name ("access denied").
+fn copy_for_watch(replaced: &Path, base: &Path) -> Result<PathBuf> {
+    let copy = base.join(FOLDER).join(WATCHER);
+    fs::create_dir_all(base.join(FOLDER))?;
+    // (The watch over the switch before may be ending just now.)
+    for _ in 0..20 {
+        if fs::copy(replaced, &copy).is_ok() {
+            return Ok(copy);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fs::copy(replaced, &copy).with_context(|| format!("Writing {}", copy.display()))?;
+    Ok(copy)
+}
 
 /// Starts the watch, which starts the launcher at `launcher` when this process has ended (two of them cannot share
-/// the folder of the web view). `replaced` is this launcher's program where it is now.
-pub fn start_watched(replaced: &Path, root: &Path, launcher: &Path, base: &Path, version: &str) -> Result<()> {
-    let mut watch = process::command(replaced)
-        .arg(WATCH_ARG)
-        .args([root, launcher, base])
-        .arg(version)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("Starting the watch over the other version")?;
+/// the folder of the web view). `replaced` is this launcher's program where it is now, and `home` where it was.
+pub fn start_watched(
+    replaced: &Path,
+    home: &Path,
+    root: &Path,
+    launcher: &Path,
+    base: &Path,
+    version: &str,
+) -> Result<()> {
+    let start = |program: &Path| {
+        process::command(program)
+            .arg(WATCH_ARG)
+            .args([root, launcher, base, home])
+            .arg(version)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("Starting the watch over the other version")
+    };
+    let mut watch = match copy_for_watch(replaced, base).and_then(|copy| start(&copy)) {
+        Ok(watch) => watch,
+        // Better that one than none: then an update within its time fails, and can be tried again.
+        Err(error) => {
+            eprintln!("launcher: {error:#}");
+            start(replaced)?
+        }
+    };
     // The pipe closes when this process ends: that is what the watch waits for.
     std::mem::forget(watch.stdin.take());
     Ok(())
@@ -395,17 +455,17 @@ pub fn failed_version(args: impl IntoIterator<Item = OsString>) -> Option<String
 /// Whether this process is the watch. Then it has done its work.
 pub fn watch(args: impl IntoIterator<Item = OsString>) -> bool {
     let args: Vec<OsString> = args.into_iter().skip(1).collect();
-    let [arg, root, launcher, base, version] = &args[..] else { return false };
+    let [arg, root, launcher, base, home, version] = &args[..] else { return false };
     if arg != WATCH_ARG {
         return false;
     }
-    if let Err(error) = look_after(Path::new(root), Path::new(launcher), Path::new(base), version) {
+    if let Err(error) = look_after(Path::new(root), Path::new(launcher), Path::new(base), Path::new(home), version) {
         eprintln!("launcher: {error:#}");
     }
     true
 }
 
-fn look_after(root: &Path, launcher: &Path, base: &Path, version: &OsStr) -> Result<()> {
+fn look_after(root: &Path, launcher: &Path, base: &Path, home: &Path, version: &OsStr) -> Result<()> {
     let held = hold_watch(root);
     let (done, ended) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -421,19 +481,19 @@ fn look_after(root: &Path, launcher: &Path, base: &Path, version: &OsStr) -> Res
     }
 
     if starts(root, launcher, STARTED, LONGEST) {
-        drop(held);
-        return drop_previous(root);
+        return end_watch(root, held);
     }
     let own = std::env::current_exe()?;
     drop(held);
-    go_back(root, launcher, base, &own)?;
+    go_back(root, launcher, base, home, &own)?;
     let mut failed = OsString::from(FAILED_ARG);
     failed.push(version);
     process::command(launcher).arg(failed).spawn().context("Starting the launcher again")?;
     Ok(())
 }
 
-/// Starts the other launcher, and whether it has started: it is still there after a while, or ended in order.
+/// Starts the other launcher, and whether it has started: it is still there after a while, ended in order, or is
+/// already installing another version. What becomes of that is its own matter: undoing it would mix three versions.
 fn starts(root: &Path, launcher: &Path, started: Duration, longest: Duration) -> bool {
     let mut other = match process::command(launcher).spawn() {
         Ok(other) => other,
@@ -443,13 +503,19 @@ fn starts(root: &Path, launcher: &Path, started: Duration, longest: Duration) ->
         }
     };
     let since = Instant::now();
+    let mut had_settled = false;
     loop {
+        // (Looked at first: it may have ended since.)
+        let settled = !root.join(JOURNAL).exists();
+        if had_settled && !settled {
+            return true;
+        }
+        had_settled |= settled;
         match other.try_wait() {
             Ok(Some(status)) => return status.success(),
             Err(_) => return true,
             Ok(None) => {}
         }
-        let settled = !root.join(JOURNAL).exists();
         if since.elapsed() >= longest || settled && since.elapsed() >= started {
             return true;
         }
@@ -457,14 +523,13 @@ fn starts(root: &Path, launcher: &Path, started: Duration, longest: Duration) ->
     }
 }
 
-/// Puts the replaced launcher `own` back, and then its files and settings.
-fn go_back(root: &Path, launcher: &Path, base: &Path, own: &Path) -> Result<()> {
+/// Puts the replaced launcher back, of which `own` is a copy, and then its files and settings.
+fn go_back(root: &Path, launcher: &Path, base: &Path, home: &Path, own: &Path) -> Result<()> {
     let _lock = updater::install_lock(root)?;
     ensure!(root.join(PREVIOUS).is_dir() || root.join(JOURNAL).is_dir(), "The files of the version before are gone");
     let bytes = fs::read(own)?;
     // (The launcher may have run from another folder than the one the release is in.)
-    let home = own.with_extension("");
-    for place in [launcher, home.as_path()] {
+    for place in [launcher, home] {
         if place == launcher || place.is_file() {
             write_atomic_file(place, &bytes)?;
         }
@@ -605,6 +670,26 @@ mod tests {
         write_json(&saved, &theirs).unwrap();
         arrive(dir.path()).unwrap();
         assert_eq!(Config::load(dir.path()).unwrap().launch.ds_speaker, "off");
+    }
+
+    #[test]
+    fn what_was_added_for_the_older_version_goes_and_the_players_own_stays() {
+        for own in [None, Some(false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let saved = dir.path().join(CONFIG);
+            Config::default().save(dir.path()).unwrap();
+            let mut config = read_json(&saved).unwrap();
+            if let Some(own) = own {
+                config["launch"]["dsPoliceRadio"] = json!(own);
+                write_json(&saved, &config).unwrap();
+            }
+            leave(dir.path(), "0.7.2").unwrap();
+            assert_eq!(read_json(&saved).unwrap()["launch"]["dsPoliceRadio"], true);
+            arrive(dir.path()).unwrap();
+            let after = read_json(&saved).unwrap();
+            assert_eq!(after["launch"].get("dsPoliceRadio").is_some(), own.is_some());
+            assert_eq!(after["launch"]["dsSpeaker"], config["launch"]["dsSpeaker"]);
+        }
     }
 
     #[test]
@@ -753,7 +838,7 @@ mod tests {
         assert_eq!(failed_version(args(&["l.exe", "--switch-failed=<b>"])), None);
         assert_eq!(failed_version(args(&["l.exe", "--play"])), None);
         assert!(!watch(args(&["l.exe"])));
-        assert!(!watch(args(&["l.exe", "--play", "a", "b", "c", "d"])));
+        assert!(!watch(args(&["l.exe", "--play", "a", "b", "c", "d", "e"])));
     }
 
     /// 1.0.0 is installed and 0.8.2 written over it, up to the start of its launcher.
@@ -790,7 +875,7 @@ mod tests {
                 updater::recover(&root, Some(&launcher)).unwrap();
                 assert!(!root.join(JOURNAL).exists());
             }
-            go_back(&root, &launcher, &root, &root.join("tequila-launcher.exe.old")).unwrap();
+            go_back(&root, &launcher, &root, &launcher, &root.join("tequila-launcher.exe.old")).unwrap();
             is_whole(&root, "1.0.0");
         }
     }
@@ -826,6 +911,84 @@ mod tests {
         assert!(!is_watched(&root));
         settle(&root, &launcher).unwrap();
         is_whole(&root, "0.8.2");
+    }
+
+    #[test]
+    fn the_same_version_back_during_the_watch_is_left_as_it_is() {
+        let (_dir, root, launcher) = switched();
+        updater::recover(&root, Some(&launcher)).unwrap();
+        let held = hold_watch(&root);
+        assert!(held.is_some());
+        assert!(wait_for_watch(&root, Duration::from_millis(250)).unwrap_err().to_string().contains("half a minute"));
+        // 0.8.2 has installed 1.0.0 again, and that starts while the watch ends.
+        for (name, text) in [("tequila.exe", "core 1.0.0"), ("tequila-launcher.exe", "launcher 1.0.0")] {
+            fs::write(root.join(name), text).unwrap();
+        }
+        fs::remove_file(root.join("README.md")).unwrap();
+        fs::remove_file(root.join(PREVIOUS).join(OWNER)).unwrap();
+        drop(held);
+        settle(&root, &launcher).unwrap();
+        is_whole(&root, "1.0.0");
+        end_watch(&root, None).unwrap();
+        wait_for_watch(&root, Duration::ZERO).unwrap();
+        is_whole(&root, "1.0.0");
+    }
+
+    #[test]
+    fn an_update_by_the_other_version_ends_the_watch() {
+        let (_dir, root, launcher) = switched();
+        let journal = root.join(JOURNAL);
+        let long = Duration::from_secs(20);
+        let script = root.join("other.cmd");
+        // It breaks off in the middle of its update.
+        fs::write(&script, "@ping -n 4 127.0.0.1 >nul\r\n@exit 101\r\n").unwrap();
+        std::thread::scope(|scope| {
+            let watch = scope.spawn(|| cfg!(not(windows)) || starts(&root, &script, long, long));
+            std::thread::sleep(Duration::from_millis(500));
+            updater::recover(&root, Some(&launcher)).unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            updater::plan_rollback(&root, &sha_hex(b"launcher 1.0.0"), &["tequila.exe".into()]).unwrap();
+            assert!(watch.join().unwrap());
+        });
+        assert!(journal.is_dir(), "the other version's own journal is left to it");
+    }
+
+    /// What every launcher from 0.7.0 to 1.1.0 does with itself when it updates.
+    #[cfg(windows)]
+    fn replaces_itself(launcher: &Path) -> std::io::Result<()> {
+        let old = PathBuf::from(format!("{}.old", launcher.display()));
+        let _ = fs::remove_file(&old);
+        fs::rename(launcher, old)
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_released_launcher_can_update_while_it_is_watched() {
+        let program = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32/ping.exe");
+        for copied in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (launcher, old) = (dir.path().join("l.exe"), dir.path().join("l.exe.old"));
+            fs::copy(&program, &launcher).unwrap();
+            fs::copy(&program, &old).unwrap();
+            let watch = if copied { copy_for_watch(&old, dir.path()).unwrap() } else { old.clone() };
+            let run = |path: &Path| {
+                process::command(path).args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap()
+            };
+            let mut running = [run(&watch), run(&launcher)];
+            let replaced = replaces_itself(&launcher);
+            // Needed to put the launcher back.
+            assert_eq!(fs::read(&watch).unwrap(), fs::read(&program).unwrap());
+            for child in &mut running {
+                child.kill().unwrap();
+                child.wait().unwrap();
+            }
+            assert_eq!(replaced.is_ok(), copied, "{replaced:?}");
+            if copied {
+                // It goes with the next start of this version.
+                arrive_on(dir.path(), || None).unwrap();
+                assert!(!watch.exists());
+            }
+        }
     }
 
     #[test]
