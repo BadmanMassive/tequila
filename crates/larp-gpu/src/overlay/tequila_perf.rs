@@ -14,7 +14,7 @@
 //!   thread (`overlay::perf`), never on the swap-chain Present thread.
 //! - Static glass shell + drop shadow + ambient radial glows + Horizon Beam +
 //!   bilinearly downscaled Chrome Tequila logo are cached in a 2-slot
-//!   [`PERF_BACKDROP_CACHE`] keyed by `(w, h, scale, mode, theme)` so each 2 Hz
+//!   [`PERF_BACKDROP_CACHE`] keyed by `(w, h, scale, mode, theme)` so each 4 Hz
 //!   refresh only clones the compact corner canvas (~0.4–2.1 MB) and paints
 //!   fresh text, sparkline, and meters in ~0.4–1.2 ms off-thread.
 //! - Outputs premultiplied RGBA pixels uploaded once per dirty tick into a

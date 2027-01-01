@@ -44,7 +44,7 @@
 - **Memory, pacing and stutter (Native, part of `Ememas07#124`).** By **albiiced**.
 - **Classic:** room for 8 audio commands in place of 2 (`LARP_AUDIO_RING_8=0` goes back, `recompdev#633`) and a faster 16-bit version of one shader on cards that can run it (`LARP_MAX_HALF_PRODUCT=0`, `recompdev#638`, with **NeonHeron**). Classic may prepare its shaders again once. By **BUZZARDGTA**.
 - **F9 shows AL2 (Native, part of `Ememas07#83`)** while AMD Anti-Lag 2 works, and the launcher's memory estimate knows FSR Native AA on Series S. By **zadyma**.
-- **F9 (Classic and Native):** the small card shows the version at the top left. **Max RT** shows while Max Ray Tracing makes the picture, and in Native **PT** while path tracing does, side by side when both do.
+- **F9 (Classic and Native):** the small card shows the version at the top left. **Max RT** shows while Max Ray Tracing makes the picture, and in Native **PT** while path tracing does, side by side when both do. Both cards now update four times a second in place of two.
 - **Small Intel processors with two kinds of cores (Native, off by default, part of `Ememas07#169`):** with `LARP_PC_PLACEMENT_OPT=1` the game's main threads prefer the fast cores there too, for example 6P+4E. Ray tracing memory that is no longer needed also goes on a thread of its own. Not measured in the game yet. By **albiiced**.
 - **Variable Rate Shading (Native, off by default, `Ememas07#170`):** `LARP_VRS_ALLOW=1` follows the game's own coarser shading on cards that can. It can soften shadows and reflections. Not tried in the game yet. By **albiiced**.
 - **FPS cap (Launcher, `recompdev#662`):** the text now says that Auto keeps the console's 30 FPS. By **napfkuchen1**.

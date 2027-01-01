@@ -1,7 +1,7 @@
 //! The F9 mini bar: one thin strip flush in a corner of the picture, as Steam's performance overlay has it, that leaves the game's own HUD (health,
 //! map, ammunition, subtitles) free. F9 goes Off -> mini bar -> full panel -> Off.
 //!
-//! Drawn on the same worker as the full panel, twice a second at most, and only when what it says has changed ([`Key`]): a strip that says the same
+//! Drawn on the same worker as the full panel, four times a second at most, and only when what it says has changed ([`Key`]): a strip that says the same
 //! keeps its upload.
 //!
 //! `LARP_PERF_MINI=0`: the small card of before in its place. `LARP_PANEL_CORNER` (`top-left`, `top-right`, `bottom-left`, `bottom-right`): the corner
