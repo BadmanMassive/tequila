@@ -15,6 +15,7 @@ mod late;
 pub(crate) mod pad_menu;
 mod shape;
 pub(crate) mod sound;
+pub(crate) mod trials;
 
 pub use controller::{bind_pad, keep_macro};
 #[allow(unused_imports)]
@@ -112,6 +113,101 @@ struct State {
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
+static TRIALS: Mutex<Option<trials::Trials>> = Mutex::new(None);
+
+fn trials_lock() -> MutexGuard<'static, Option<trials::Trials>> {
+    TRIALS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Applies startup trial recoveries before `without_what_lost_the_card` runs.
+fn apply_trial_recoveries(path: &Path, opts: &mut [Opt], recoveries: Vec<trials::Recovery>) {
+    for recovery in recoveries {
+        let pairs: Vec<(&str, String)> = match &recovery.fallback {
+            trials::Fallback::Proven(sig) => sig.pairs().map(|(k, v)| (k, v.to_owned())).collect(),
+            trials::Fallback::Default => recovery.group.keys().iter().map(|&k| (k, "default".to_owned())).collect(),
+            trials::Fallback::BuiltIn => {
+                let key = match recovery.group {
+                    trials::Group::Upscaler => "upscaler",
+                    trials::Group::FrameGen => "frame_generation",
+                };
+                vec![(key, "off".to_owned())]
+            }
+        };
+        let mut reverted = Vec::new();
+        for (key, word) in pairs {
+            let Some(o) = opts.iter_mut().find(|o| o.def.key == key) else { continue };
+            if o.env.is_some() {
+                continue;
+            }
+            if let Some(pick) = choice(o.def, &word) {
+                o.pick = pick;
+                o.running = pick;
+                o.between = if pick.is_none() { meant(o.def, &word) } else { None };
+                let _ = keep(path, o.def, &word);
+                reverted.push(format!("{key}={word}"));
+            }
+        }
+        if !reverted.is_empty() {
+            let label = match recovery.group {
+                trials::Group::Upscaler => "upscaler",
+                trials::Group::FrameGen => "frame generation",
+            };
+            tracing::warn!("settings: previous {label} trial ended before 30 presents; reverted to {}", reverted.join(", "));
+            crate::panels::notice(
+                format!("Previous {label} setting reverted"),
+                format!("The previous run ended before it was proven. Restored: {}.", reverted.join(", ")),
+            );
+        }
+    }
+}
+
+/// Marks the active settings for `group` as on trial right before creating or recreating its feature.
+pub(crate) fn trial_begin(group: trials::Group) {
+    let origin = if group.overridden(|name| std::env::var(name).ok()) {
+        trials::Origin::Override
+    } else {
+        trials::Origin::Player
+    };
+    let sig = {
+        let guard = state();
+        let Some(s) = guard.as_ref() else { return };
+        trials::Signature::new(group, |key| {
+            let o = s.opts.iter().find(|o| o.def.key == key)?;
+            Some(o.text(o.value()?).to_owned())
+        })
+    };
+    if let Ok(mut guard) = TRIALS.try_lock()
+        && let Some(t) = guard.as_mut()
+    {
+        let _ = t.begin_attempt(group, sig, origin);
+    }
+}
+
+/// Records one real present for `group`, promoting after 30 active presents or lifting after 30 idle presents.
+pub(crate) fn trial_tick_present(group: trials::Group, active: bool) {
+    if let Ok(mut guard) = TRIALS.try_lock()
+        && let Some(t) = guard.as_mut()
+    {
+        t.tick_present(group, active);
+    }
+}
+
+/// Clears active trial marks on clean exit, relaunch, or OS shutdown.
+pub(crate) fn trial_clean_exit() {
+    if let Ok(mut guard) = TRIALS.try_lock()
+        && let Some(t) = guard.as_mut()
+    {
+        t.clean_exit();
+    }
+}
+
+/// Allows a previously failed setting to be retried after the player explicitly selects it in the menu.
+pub(crate) fn trial_forget(group: trials::Group) {
+    let mut guard = trials_lock();
+    if let Some(t) = guard.as_mut() {
+        t.forget_failure(group);
+    }
+}
 
 fn state() -> MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -549,6 +645,9 @@ pub fn load(path: PathBuf) {
     tequila_input::pad_bindings::load(file.entries().map(|e| (e.key, e.value)));
     pad_menu::load(file.entries().map(|e| (e.key, e.value)));
     let mut opts = options(&path, &file);
+    let (loaded_trials, recoveries) = trials::Trials::load(&path);
+    apply_trial_recoveries(&path, &mut opts, recoveries);
+    *trials_lock() = Some(loaded_trials);
     let turned_off = without_what_lost_the_card(&path, &mut opts);
     path_tracing_brings_its_denoiser(&mut opts);
     let set = opts.iter().filter(|o| o.value().is_some());
@@ -986,6 +1085,11 @@ pub(crate) fn reset_reno4() -> Result<(), String> {
 /// does not, or that it only counts until the game ends.
 pub(crate) fn choose(key: &str, pick: Option<usize>) -> Result<(), String> {
     let (path, def) = take(key, pick)?;
+    for group in trials::Group::ALL {
+        if group.keys().contains(&key) {
+            trial_forget(group);
+        }
+    }
     let kept = keep_chosen(&path, def);
     if kept.is_ok() && def.target == Target::PathTracing {
         path_tracing_chosen(&path);

@@ -599,6 +599,7 @@ extern "system" fn create(context: *mut usize, desc: *const u8, _memory: usize) 
         sweep_on_reset();
         let mut asked = Asked { flags: field(desc, 0x10), most: [field(desc, 0x14), field(desc, 0x18)], ..Asked::default() };
         // (The engine begins anew with every reset, which is when another upscaler counts.)
+        crate::settings::trial_begin(crate::settings::trials::Group::Upscaler);
         let who = upscaler::who();
         let output = [field(desc, 0x1C), field(desc, 0x20)];
         anr::describes(asked.flags, asked.most, output);
@@ -1422,12 +1423,22 @@ extern "system" fn dispatch(context: *mut usize, desc: *const u8) -> u32 {
         done = Some(unsafe { evaluate(r, name, desc) });
     });
     match done.unwrap_or_else(|| Err("no list of the engine's was found for it".to_owned())) {
-        Ok(()) => DONE,
+        Ok(()) => {
+            EVALUATED.fetch_add(1, Relaxed);
+            DONE
+        }
         Err(why) => {
             once(&why);
             FAILED
         }
     }
+}
+
+/// Counts successful upscaler evaluations so presents can tell whether upscaling ran.
+static EVALUATED: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn evaluated() -> u64 {
+    EVALUATED.load(Relaxed)
 }
 
 /// The recorder has not called back.

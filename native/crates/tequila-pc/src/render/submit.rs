@@ -906,6 +906,7 @@ impl Submission {
             g.ahead.ran.push((open.number, open.marks));
         }
         let held = self.watch.on().then(slow::Held::now);
+        clock::record_submit(&card.queue, g.ahead.ran.iter().map(|r| r.0));
         // SAFETY: closed graphics lists kept until this signal lands.
         let took = self.watch.call(0, g.group.len(), || drop(self.mapper.before(&card.queue)), || unsafe { card.queue.ExecuteCommandLists(&g.group) });
         if held.is_some() {
@@ -1174,6 +1175,7 @@ impl Submission {
         }
         let queue = &self.cards[if which == 0 && g.end { LAST } else { which }].queue;
         let _held = slow::Held::now();
+        clock::record_submit(queue, g.batch.ran.iter().map(|r| r.0));
         // (If the wait for the mapper fails the device is gone, and the next call says it.)
         // SAFETY: closed lists of the queue's kind, which nobody records into before the card is through with them.
         let took = self.watch.call(which, g.group.len(), || drop(self.mapper.before(queue)), || unsafe { queue.ExecuteCommandLists(&g.group) });

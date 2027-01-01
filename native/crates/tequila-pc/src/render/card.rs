@@ -599,6 +599,9 @@ pub(super) fn make() -> Result<(), String> {
                 continue;
             }
         };
+        if nvidia {
+            driver_profile::clear_driver_fg_multiplier(said.VendorId, &device);
+        }
         let polling = match proton_eh::probe(&device) {
             Ok(polling) => polling,
             Err(why) => {

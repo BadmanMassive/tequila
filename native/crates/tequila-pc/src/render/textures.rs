@@ -927,9 +927,23 @@ fn description(title: &Shape, format: u32, flags: u32) -> D3D12_RESOURCE_DESC1 {
     }
 }
 
-/// A fresh committed resource, with exactly the same initial state and casts on either thread.
+/// A fresh committed resource, with exactly the same initial state and casts on either thread. Windows zeroes it: a title's texture may be
+/// drawn or copied into only in part, and an optimized clear value clears nothing.
 fn committed(
     device: &ID3D12Device10,
+    desc: &D3D12_RESOURCE_DESC1,
+    layout: D3D12_BARRIER_LAYOUT,
+    list: &[DXGI_FORMAT],
+    clear: Option<&D3D12_CLEAR_VALUE>,
+    ahead: bool,
+) -> windows::core::Result<Option<ID3D12Resource>> {
+    committed_in(device, D3D12_HEAP_FLAG_NONE, desc, layout, list, clear, ahead)
+}
+
+/// [`committed`] with a say in the heap: `CREATE_NOT_ZEROED` only for what is written all over before it is first read.
+fn committed_in(
+    device: &ID3D12Device10,
+    heap: D3D12_HEAP_FLAGS,
     desc: &D3D12_RESOURCE_DESC1,
     layout: D3D12_BARRIER_LAYOUT,
     list: &[DXGI_FORMAT],
@@ -943,7 +957,7 @@ fn committed(
         unsafe {
             device.CreateCommittedResource3(
                 &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
-                D3D12_HEAP_FLAG_NONE,
+                heap,
                 desc,
                 layout,
                 value.map(std::ptr::from_ref),
@@ -1898,7 +1912,9 @@ impl Textures {
         for (plane, twin) in twins.planes.iter_mut().enumerate().take(planes as usize) {
             let format = family(twin_format(format, plane as u32));
             let desc = description(title, format, UNORDERED);
-            let made = card::again(|| committed(&self.cards.device, &desc, D3D12_BARRIER_LAYOUT_COMMON, &[], None, false), || self.give_back());
+            // (Not zeroed: each part is copied from the depth texture, or written all over, before it is read: `layouts.rs`.)
+            let create = || committed_in(&self.cards.device, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED, &desc, D3D12_BARRIER_LAYOUT_COMMON, &[], None, false);
+            let made = card::again(create, || self.give_back());
             *twin = Some(made.map_err(|e| e.to_string()).and_then(|r| r.ok_or("nothing came back".into())).map_err(|e| format!("{title:?}, the one shaders write: {e}"))?);
             twins.bytes += self.size(title, format, UNORDERED);
         }

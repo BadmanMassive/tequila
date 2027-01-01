@@ -414,6 +414,9 @@ impl Ready {
         tickhold::blocked(self.marked, took);
         reflex::present_end(self.marked, took);
         done?;
+        if self.one == One::Real {
+            super::presented(!self.alone);
+        }
         frames::given(self.one != One::Real);
         Ok(())
     }
@@ -630,7 +633,13 @@ impl State {
         let field = self.warp.before_generated(&self.device, &list, turned, &inputs, &view, reset, of.apart, &mut keeps);
         let maker = match self.generated.maker.clone().filter(|m| m.of() == made_for) {
             Some(maker) => Ok(maker),
-            None => Maker::new(&self.device, &list, made_for),
+            None => {
+                crate::settings::trial_begin(crate::settings::trials::Group::FrameGen);
+                if let Some(card) = crate::render::card::get() {
+                    crate::render::driver_profile::recheck_driver_fg_multiplier_now(card.vendor, &card.device, false);
+                }
+                Maker::new(&self.device, &list, made_for)
+            }
         };
         let done = maker.as_ref().map_err(String::clone).and_then(|maker| {
             let field = field.as_ref().map(|f| &f.texture);
