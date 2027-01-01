@@ -343,3 +343,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## EngineHook HDR10 interface blending
+
+Native adapts **Gamerviciado**'s linear BT.2020 blend for translucent HUD elements and text edges from **SavageCore/EngineHook**
+(`857db753703375378bd61e6da70cdd581afc48c7`, `crates/enginehook-d3d12/shaders/compose.hlsl` and `hdr10.hlsli`, GPL-3.0-or-later)
+in `native/crates/tequila-pc/shaders/screen.hlsl`. The HDR display handling in `native/crates/tequila-pc/src/render/hdr.rs` derives from **Darner**.
