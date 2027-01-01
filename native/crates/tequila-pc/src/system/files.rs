@@ -514,6 +514,11 @@ pub(crate) fn has_modded_ttpf() -> bool {
     MODDED_TTPF.load(Relaxed)
 }
 
+/// Whether loose DGTX files go into `.ttpf` pools, as far as is known before one is opened.
+pub(crate) fn has_loose_textures() -> bool {
+    dgtex::present()
+}
+
 /// A file of the game's, as the engine knows it.
 #[repr(C)]
 pub(super) struct GameFile {
