@@ -260,8 +260,6 @@ struct Copies {
     of: HashMap<u32, (usize, u64)>,
     /// Copies no slot shows any more, and since when.
     old: VecDeque<(u64, usize, u64)>,
-    /// Some of the frame's: where they are from and a sum of what was there, to see whether the engine still writes there.
-    look: Vec<(u64, u32, u64)>,
 }
 
 /// Bytes for all of them.
@@ -275,12 +273,10 @@ fn lazy_copies() -> bool {
 fn is_off(switch: &str) -> bool {
     std::env::var_os(switch).is_some_and(|v| !v.is_empty()) && !larp_core::switch::on(switch)
 }
-/// Copies of a frame that are looked at again.
-const LOOKS: usize = 64;
 
 impl Copies {
     fn new(memory: Mapped) -> Self {
-        Self { memory, free: Default::default(), next: 0, of: HashMap::new(), old: VecDeque::new(), look: Vec::new() }
+        Self { memory, free: Default::default(), next: 0, of: HashMap::new(), old: VecDeque::new() }
     }
 
     /// A place for `size` bytes that `slot` shows from now on.
@@ -305,20 +301,6 @@ impl Copies {
             self.free[class].push(at);
         }
     }
-}
-
-/// A sum over the title's bytes.
-///
-/// # Safety
-/// They are readable.
-unsafe fn sum(address: u64, size: u32) -> u64 {
-    // SAFETY: the caller's.
-    let bytes = unsafe { std::slice::from_raw_parts(address as *const u8, size as usize) };
-    bytes.chunks(8).fold(0xcbf2_9ce4_8422_2325, |sum, c| {
-        let mut w = [0; 8];
-        w[..c.len()].copy_from_slice(c);
-        (sum ^ u64::from_le_bytes(w)).wrapping_mul(0x100_0000_01b3).rotate_left(23)
-    })
 }
 
 /// What a slot's view shows, alive as long as the slot says so.
@@ -545,10 +527,9 @@ pub(crate) struct Counts {
     ended_bytes: AtomicU64,
     /// Records the emulation wrote because ours have no room for what the title said.
     no_room: AtomicU64,
-    /// Constants copied to where programs can name them, their bytes, and of those looked at again the ones that had changed.
+    /// Constants copied to where programs can name them, and their bytes.
     copied: AtomicU64,
     copied_bytes: AtomicU64,
-    changed: AtomicU64,
 }
 
 impl Counts {
@@ -1781,9 +1762,6 @@ impl Views {
             if !self.space.read(address, (c.memory.cpu + at as usize) as *mut u8, u64::from(size)) {
                 return None;
             }
-            if c.look.len() < LOOKS && self.space.pointer(address) == Some(address as *mut u8) {
-                c.look.push((address, size, sum(address, size)));
-            }
         }
         self.counts.copied.fetch_add(1, Relaxed);
         self.counts.copied_bytes.fetch_add(u64::from(size), Relaxed);
@@ -2874,6 +2852,21 @@ impl Views {
         true
     }
 
+    /// The view at `record` as a program that takes it for raw bytes is shown it: an unordered view of `R32_UINT` texels as one of raw
+    /// dwords, in `slot` of the ring. It begins on 16 bytes; the program gets the rest from [`Self::shift`]. `false`: it is no such view
+    /// or the card has no raw one of it, and its own slot serves.
+    ///
+    /// # Safety
+    /// As [`Self::record`].
+    pub(super) unsafe fn raw_twin(&self, slot: u32, record: u64) -> bool {
+        // SAFETY: the caller's.
+        let Some(says) = (unsafe { self.read(record) }) else { return false };
+        let Some(raw) = self.draw_buffer(&says).as_ref().and_then(raw_twin_view) else { return false };
+        self.turn(slot, None);
+        self.stands(slot, raw.address, raw.own_bytes(), &says, false);
+        self.buffer(slot, &raw)
+    }
+
     /// Whether the slot is one of the ring's.
     #[inline]
     fn of_ring(slot: u32) -> bool {
@@ -3257,9 +3250,6 @@ impl Views {
         self.blocks.frame();
         if let Some(c) = self.copies.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             c.frame(now);
-            // SAFETY: bytes that were there when they were copied in this frame; the title keeps its frames' heaps for good.
-            let changed = c.look.drain(..).filter(|&(address, size, was)| unsafe { sum(address, size) } != was).count();
-            self.counts.changed.fetch_add(changed as u64, Relaxed);
         }
         let mut done = Vec::new();
         {
@@ -3330,7 +3320,7 @@ impl Views {
         let (entries, same) = c.entries();
         let [named, tops] = self.scenes.counts();
         format!(
-            "views: {} own slots of borrowers emptied, {} slots found with a texture they did not keep; {} textures ({} MiB) ended with a place that was given back; {unborn} textures nothing was done with yet have {its} ({written} have some for shaders to write); {} records written (highest number {}, {} past the title's slots; {} by the emulation, for want of room; {} kinds of placed textures), {} places of ready tables ({} of them another record's, {} given views of their own when that one changed): {} of buffers, {} of constants ({} off 256 bytes; {} copied, {} KiB, {} of some looked at again had changed), {} of our textures, {} of file textures without memory, {} of others ({} shown; {} waited for by the work that reads them, {} of them in vain, {:.1} ms in all, the longest {:.1}), {} samplers, {} for one draw, {} of memory without a buffer, {} constants without a short address; ring: at most {} of {} blocks in a frame, {} too many, {} buffer SRVs reused; structures of instances: {} built, named by {} slots, shown {} times; showing nothing: {n:?}",
+            "views: {} own slots of borrowers emptied, {} slots found with a texture they did not keep; {} textures ({} MiB) ended with a place that was given back; {unborn} textures nothing was done with yet have {its} ({written} have some for shaders to write); {} records written (highest number {}, {} past the title's slots; {} by the emulation, for want of room; {} kinds of placed textures), {} places of ready tables ({} of them another record's, {} given views of their own when that one changed): {} of buffers, {} of constants ({} off 256 bytes; {} copied, {} KiB), {} of our textures, {} of file textures without memory, {} of others ({} shown; {} waited for by the work that reads them, {} of them in vain, {:.1} ms in all, the longest {:.1}), {} samplers, {} for one draw, {} of memory without a buffer, {} constants without a short address; ring: at most {} of {} blocks in a frame, {} too many, {} buffer SRVs reused; structures of instances: {} built, named by {} slots, shown {} times; showing nothing: {n:?}",
             c.vacated.load(Relaxed),
             c.stale.load(Relaxed),
             c.ended.load(Relaxed),
@@ -3348,7 +3338,6 @@ impl Views {
             c.off.load(Relaxed),
             c.copied.load(Relaxed),
             c.copied_bytes.load(Relaxed) >> 10,
-            c.changed.load(Relaxed),
             c.ours.load(Relaxed),
             c.empty.load(Relaxed),
             c.files.load(Relaxed),
@@ -3595,6 +3584,16 @@ fn placed_srv(w: &Words) -> bool {
     w[0] == records::TAG && w[1] & 255 == (PLACED_SHADER | DESCRIBED | decode::BUFFER << 4) && w[3] < 0x8000
 }
 
+/// The raw view of the same bytes as an unordered view of `R32_UINT` texels on four bytes: from the multiple of 16 at or before it,
+/// as `decode::buffer` lays out the title's own raw views.
+fn raw_twin_view(v: &BufferView) -> Option<BufferView> {
+    if !v.unordered || v.form != (Form::Typed { format: DXGI_FORMAT_R32_UINT.0 as u32, texel: 4 }) || v.address % 4 != 0 {
+        return None;
+    }
+    let shift = (v.address % 16) as u32;
+    Some(BufferView { unordered: true, form: Form::Raw, address: v.address - u64::from(shift), count: v.count + shift / 4, shift, stride: 1 })
+}
+
 #[inline]
 fn raw_range(v: BufferView) -> Option<(u64, u64)> {
     (v.form == Form::Raw).then(|| (v.address + u64::from(v.shift), v.bytes() - u64::from(v.shift)))
@@ -3628,6 +3627,36 @@ mod tests {
     use crate::render::testgpu::Gpu;
 
     const NOTHING: Says = Says::Constant { address: 0, size: 0 };
+
+    fn typed_uint(address: u64) -> BufferView {
+        BufferView { unordered: true, form: Form::Typed { format: 42, texel: 4 }, address, count: 8, shift: 0, stride: 4 | 1 << 31 }
+    }
+
+    #[test]
+    fn a_typed_uint_view_has_a_raw_twin_from_16_bytes() {
+        for shift in [0, 4, 8, 12] {
+            let v = typed_uint(0x1000 + u64::from(shift));
+            let raw = raw_twin_view(&v).expect("a raw twin");
+            assert_eq!(raw, BufferView { unordered: true, form: Form::Raw, address: 0x1000, count: 8 + shift / 4, shift, stride: 1 });
+            // The same last byte as the title's view.
+            assert_eq!(raw.address + raw.own_bytes(), v.address + v.own_bytes());
+        }
+    }
+
+    #[test]
+    fn other_views_have_no_raw_twin() {
+        let v = typed_uint(0x1000);
+        for other in [
+            BufferView { form: Form::Typed { format: 41, texel: 4 }, ..v },
+            BufferView { form: Form::Typed { format: 43, texel: 4 }, ..v },
+            BufferView { form: Form::Raw, ..v },
+            BufferView { unordered: false, ..v },
+            typed_uint(0x1001),
+            typed_uint(0x1002),
+        ] {
+            assert_eq!(raw_twin_view(&other), None, "{other:?}");
+        }
+    }
 
     fn lighting_views(gpu: &Gpu) -> Views {
         let d = &gpu.device;
