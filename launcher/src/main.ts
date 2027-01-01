@@ -636,6 +636,11 @@ function isFieldModified(key: string): boolean {
   return isLaunchModified(key as keyof LaunchOptions)
 }
 
+/** OptiScaler-F5 takes OptiScaler's place in its mode, and does Neural Rendering instead of Tequila. */
+function f5Counts(): boolean {
+  return config.launch.optiscalerXefg && config.launch.optiscalerF5
+}
+
 function optiscalerXefgStackState(): {
   checked: boolean
   optiscalerReady: boolean
@@ -651,12 +656,13 @@ function optiscalerXefgStackState(): {
     const p = packages.find(pkg => pkg.id === id)
     return !!p && p.status !== 'Missing'
   }
-  const optiscalerReady = ok('optiscaler')
+  const optiscalerIds = f5Counts() ? ['optiscaler-f5', isRtx50Gpu() ? 'dlss-nr' : 'dlss-nr-compat'] : ['optiscaler']
+  const optiscalerReady = optiscalerIds.every(ok)
   const pluginReady = ok('dlssg-to-xefg')
   const xessReady = ok('xess')
   const streamlineReady = optiscalerXefgVendor() === 'nvidia' || ok('streamline')
   const missingIds: string[] = []
-  if (!optiscalerReady) missingIds.push('optiscaler')
+  missingIds.push(...optiscalerIds.filter(id => !ok(id)))
   if (!pluginReady) missingIds.push('dlssg-to-xefg')
   if (!xessReady) missingIds.push('xess')
   if (!streamlineReady) missingIds.push('streamline')
@@ -711,6 +717,13 @@ function getFieldDimState(key: string): DimState {
 
   if (key === 'upscaler_mode' || key === 'upscaler_sharpening') {
     if (up === 'off') return { disabled: true, offHint: 'Only when Upscaler is enabled.' }
+  }
+  if (key === 'optiscalerF5') {
+    if (!isNvidiaGpu() || (hardware?.gpu && !/RTX/i.test(hardware.gpu))) return { disabled: true, offHint: 'Needs a GeForce RTX card.' }
+    if (!config.launch.optiscalerXefg) return { disabled: true, offHint: 'Choose OptiScaler under Frame generation first.' }
+  }
+  if ((key.startsWith('neural_rendering') || key.startsWith('nr_')) && f5Counts()) {
+    return { disabled: true, offHint: 'OptiScaler-F5 does Neural Rendering now: press Insert while you play.' }
   }
   if (key === 'neural_rendering_scale' && !isNeuralRenderingOn(settingValue('neural_rendering'))) {
     return { disabled: true, offHint: 'Turn on Neural Rendering to change its resolution.' }
@@ -3296,13 +3309,15 @@ function renderDlssRuntimeCallouts(): string {
   const optiActive = config.launch.optiscalerXefg && !getFieldDimState('optiscalerXefg').disabled
   const xemfg = !optiActive && config.launch.xemfgStandalone && !getFieldDimState('xemfgStandalone').disabled
   const xessEngine = config.launch.dlssInt8FgEngine === 'xess' && !getFieldDimState('dlssInt8FgEngine').disabled
-  const nr = isNeuralRenderingOn(settingValue('neural_rendering'))
+  const f5 = optiActive && f5Counts()
+  const nr = f5 || isNeuralRenderingOn(settingValue('neural_rendering'))
   const gpu = hardware?.gpu ?? ''
   const features = [
     { enabled: settingValue('frame_warp') === 'on', id: 'dlss-latewarp', label: 'Reflex 2 Frame Warp' },
     { enabled: nr && isRtx50Gpu(), id: 'dlss-nr', label: 'signed DLSS 5 Neural Rendering' },
     { enabled: nr && /RTX\s*[234]0\d\d/i.test(gpu), id: 'dlss-nr-compat', label: 'unsigned openNR for DLSS 5' },
-    { enabled: optiActive, id: 'optiscaler', label: 'OptiScaler v10' },
+    { enabled: optiActive && !f5, id: 'optiscaler', label: 'OptiScaler v10' },
+    { enabled: f5, id: 'optiscaler-f5', label: 'OptiScaler-F5' },
     { enabled: optiActive, id: 'dlssg-to-xefg', label: 'dlssg-to-xefg' },
     { enabled: wantsXess || xemfg || optiActive, id: 'xess', label: 'Intel XeSS 3.0.2' },
     { enabled: xemfg, id: 'mfg', label: 'MFG-Unlocker 1.8.2' },
@@ -4717,7 +4732,7 @@ function renderFgStatus(): string {
       action: '<button type="button" class="btn sm" data-jump-settings="upscaling">Upscaling</button>',
     })
   }
-  const needs = maker === 'optiscaler' ? ['optiscaler', 'dlssg-to-xefg', 'xess', 'streamline']
+  const needs = maker === 'optiscaler' ? [f5Counts() ? 'optiscaler-f5' : 'optiscaler', 'dlssg-to-xefg', 'xess', 'streamline']
     : maker === 'xemfg' ? ['mfg', 'xess']
     : maker === 'fsr' ? ['fsr']
     : maker === 'xess' ? ['xess']

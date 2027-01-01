@@ -318,6 +318,12 @@ export const launchFields: LaunchFieldMeta[] = [
     choices: [['2', '2×'], ['3', '3×'], ['4', '4×'], ['5', '5×'], ['6', '6×']],
   },
   {
+    key: 'optiscalerF5',
+    label: 'Neural Rendering by OptiScaler-F5',
+    description: 'Experimental, off by default. DLSS 5 from the OptiScaler-F5 fork instead of Tequila’s own, which stays off meanwhile. F5’s menu (Insert) has its size, passes, looks and colours while you play. Works in the OptiScaler mode under Frame generation, on GeForce RTX cards. From the next start.',
+    control: 'toggle',
+  },
+  {
     key: 'frameCap',
     label: 'Total FPS Cap',
     description: 'Highest number of frames shown per second, generated ones included. With 60 and 2× Frame Generation the game draws 30; where nothing is generated, as on the map, it draws up to 60. Auto stays just below your screen\'s refresh rate, for G-SYNC and FreeSync. The frame rate setting above still limits the game\'s own frames: with RivaTuner or another limiter, pick 240 there and leave this off. The field takes any whole number from 10 to 1000. From the next start.',

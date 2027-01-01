@@ -453,6 +453,16 @@ pub fn renew_xemfg_pair(root: &Path, config: &Config) {
     }
 }
 
+/// The files of the OptiScaler mode: v10's, or OptiScaler-F5's where that is chosen. None: something is missing.
+fn optiscaler_sources(root: &Path, config: &Config, route: optiscaler_xefg::Route) -> Option<optiscaler_xefg::Sources> {
+    let game_dir = &config.paths.game_dir;
+    if !config.launch.optiscaler_f5 {
+        return optiscaler_xefg::find_sources(root, game_dir, route);
+    }
+    let rtx50 = crate::hardware::detect().gpu.is_some_and(|gpu| gpu.contains("RTX 50"));
+    optiscaler_xefg::find_f5_sources(root, game_dir, route, rtx50)
+}
+
 /// Synchronizes OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS files and `OptiScaler.ini` for the current engine.
 /// When enabled, installs/updates the active engine directory (Classic `root` or Native `native/`), cleans the
 /// inactive directory, and cleans any Tequila-marked MFG-Unlocker XeMFG files. When disabled, removes all
@@ -481,9 +491,15 @@ pub fn sync_optiscaler_xefg(root: &Path, config: &Config, vendor_id: Option<u32>
     let Some(route) = optiscaler_xefg::route_for_vendor(vendor_id) else {
         return Some("OptiScaler XeFG was not activated because the GPU vendor is unsupported or unknown; the launcher will start without its override.".to_owned());
     };
-    let Some(sources) = optiscaler_xefg::find_sources(root, &config.paths.game_dir, route) else {
+    let Some(sources) = optiscaler_sources(root, config, route) else {
         if let Err(error) = optiscaler_xefg::refresh_ini(active_dir, config.launch.optiscaler_xefg_multiplier, route) {
             eprintln!("OptiScaler XeFG settings: {error:#}");
+        }
+        if config.launch.optiscaler_f5 {
+            return Some(
+                "OptiScaler-F5 is enabled, but one or more runtimes are missing (install OptiScaler-F5, dlssg-to-xefg, Intel XeSS and the DLSS 5 Neural Rendering runtime for your card), or the card is not a GeForce RTX."
+                    .to_owned(),
+            );
         }
         return Some(
             "OptiScaler + dlssg-to-xefg MFG is enabled, but one or more runtimes are missing (install OptiScaler, dlssg-to-xefg, Intel XeSS, and for AMD/Intel the complete Streamline runtime)."
@@ -1300,7 +1316,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             let route = optiscaler_xefg::route_for_vendor(vendor_id);
             let optiscaler_ready = if dry_run {
                 route
-                    .and_then(|route| optiscaler_xefg::find_sources(root, &paths.game_dir, route))
+                    .and_then(|route| optiscaler_sources(root, config, route))
                     .is_some()
             } else {
                 clean_xemfg();
@@ -1320,6 +1336,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
                         .clamp(optiscaler_xefg::MIN_MULTIPLIER, optiscaler_xefg::MAX_MULTIPLIER)
                         .to_string(),
                 );
+                if launch.optiscaler_f5 {
+                    // (One Neural Rendering at a time: the engine's own stays off for this start, whatever its setting says.)
+                    child.env("LARP_NEURAL_RENDERING", "0");
+                }
                 if native::chosen(config) && route.is_some_and(|route| !route.engine_streamline()) {
                     child.env("LARP_NATIVE_STREAMLINE", "0");
                 }
@@ -2186,7 +2206,7 @@ impl Runner {
         let optiscaler_missing = kind == Kind::Play
             && config.launch.optiscaler_xefg
             && optiscaler_xefg::route_for_vendor(crate::hardware::detect().vendor_id)
-                .is_none_or(|route| optiscaler_xefg::find_sources(&root, &config.paths.game_dir, route).is_none());
+                .is_none_or(|route| optiscaler_sources(&root, &config, route).is_none());
         let own_int8 = (kind == Kind::Play)
             .then(|| {
                 let native = native::folder(&config.paths.larp_exe).filter(|_| native::chosen(&config));

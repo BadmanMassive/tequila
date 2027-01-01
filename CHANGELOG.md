@@ -1,5 +1,10 @@
 # Changelog — Tequila
 
+## v1.2.0-rc3 (not released yet)
+
+### New
+- **Neural Rendering by OptiScaler-F5 (Launcher, experimental, off by default):** DLSS 5 from **janblade**'s fork of OptiScaler instead of Tequila's own, which stays off meanwhile. Works in the OptiScaler mode under Frame generation, on GeForce RTX cards. The Runtimes page downloads it from the project's own release, and Insert opens its menu while you play. `LARP_NEURAL_RENDERING=0` is set for such a start.
+
 ## v1.2.0-rc2 (2027-01-01)
 
 **A closed test:** the launcher asks for the test's password at the first Play. Without it, a released version can be chosen again from the same window.

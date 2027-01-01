@@ -260,6 +260,8 @@ pub struct LaunchOptions {
     pub optiscaler_xefg: bool,
     /// Chosen multiplier for OptiScaler + `dlssg-to-xefg` (2..=6).
     pub optiscaler_xefg_multiplier: u32,
+    /// OptiScaler-F5 in OptiScaler's place, with its DLSS 5 Neural Rendering instead of the engine's own. Off by default.
+    pub optiscaler_f5: bool,
     /// [`FG_CAMERA_REAL`] or [`FG_CAMERA_PROJECTION`]. Missing in files from before 0.7.0: real.
     pub fg_camera: String,
     /// One of [`FRAME_CAPS`], or a whole number from 10 to 1000. Missing in files from before 0.8.2-rc5: off.
@@ -440,6 +442,7 @@ impl Default for LaunchOptions {
             fg_with_optiscaler: String::new(),
             optiscaler_xefg: false,
             optiscaler_xefg_multiplier: crate::optiscaler_xefg::DEFAULT_MULTIPLIER,
+            optiscaler_f5: false,
             fg_camera: FG_CAMERA_REAL.into(),
             frame_cap: FRAME_CAP_OFF.into(),
             debug_vars: String::new(),

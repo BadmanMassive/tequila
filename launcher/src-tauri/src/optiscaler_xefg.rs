@@ -38,6 +38,16 @@ pub const PLUGIN_DLL_NAME: &str = "dlssg_to_xefg_intel_is_better.dll";
 pub const PLUGIN_REL: &str = "OptiScaler/custom/dlssg-to-xefg/dlssg/dlssg_to_xefg_intel_is_better.dll";
 pub const STREAMLINE_FILES: [&str; 6] = ["sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll"];
 
+/// OptiScaler-F5 (janblade/OptiScaler-F5-DLSSNR-Multipass): OptiScaler v10 with DLSS 5 Neural Rendering. Same settings file,
+/// same plugins; it looks for its forwarder and NVIDIA's model beside itself.
+pub const F5_RUNTIME_FOLDER: &str = "optiscaler-f5";
+pub const F5_FORWARDER: &str = "nvngx.dll_dlssnr.dll";
+pub const F5_MODEL: &str = "nvngx_dlssnr.dll";
+const F5_FILES: [&str; 2] = [F5_FORWARDER, F5_MODEL];
+const F5_SECTION: &str = "DlssNr";
+/// What its first start has: on, and before the upscaler, as its guide says to begin. From then on its own menu decides.
+const F5_INI: &str = "[DlssNr]\r\nEnabled=true\r\nRunBeforeSR=true\r\n";
+
 pub const MIN_MULTIPLIER: u32 = 2;
 pub const MAX_MULTIPLIER: u32 = 6;
 pub const DEFAULT_MULTIPLIER: u32 = 2;
@@ -80,6 +90,14 @@ pub struct Sources {
     pub xess_dir: PathBuf,
     pub streamline_dir: Option<PathBuf>,
     pub route: Route,
+    /// With OptiScaler-F5: its forwarder and the model. `optiscaler_dll` is F5's then.
+    pub f5: Option<F5Files>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct F5Files {
+    pub forwarder: PathBuf,
+    pub model: PathBuf,
 }
 
 fn find_file(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -99,13 +117,7 @@ pub fn find_sources(root: &Path, game_dir: &Path, route: Route) -> Option<Source
         root.join(OPTI_RUNTIME_FOLDER).join(OPTI_DLL_NAME),
         game_dir.join("bin").join(OPTI_RUNTIME_FOLDER).join(OPTI_DLL_NAME),
     ])?;
-    let plugin_dll = find_file([
-        root.join("dlssg-to-xefg").join(PLUGIN_DLL_NAME),
-        game_dir.join("bin").join("dlssg-to-xefg").join(PLUGIN_DLL_NAME),
-    ])?;
-    let xess_dir = [root.join("xess"), game_dir.join("bin").join("xess")]
-        .into_iter()
-        .find(|dir| has_xess_pair(dir))?;
+    let (plugin_dll, xess_dir) = find_plugin_and_xess(root, game_dir)?;
     let streamline_dir = if route == Route::CrossVendor {
         [root.join("streamline"), game_dir.join("bin").join("streamline")]
             .into_iter()
@@ -122,7 +134,33 @@ pub fn find_sources(root: &Path, game_dir: &Path, route: Route) -> Option<Source
         xess_dir,
         streamline_dir,
         route,
+        f5: None,
     })
+}
+
+/// The same with OptiScaler-F5 in OptiScaler's place. NVIDIA's signed model runs on RTX 50 alone; the other one on all.
+pub fn find_f5_sources(root: &Path, game_dir: &Path, route: Route, rtx50: bool) -> Option<Sources> {
+    if route != Route::NvidiaNative {
+        return None;
+    }
+    let places = |folder: &str, name: &str| [root.join(folder).join(name), game_dir.join("bin").join(folder).join(name)];
+    let optiscaler_dll = find_file(places(F5_RUNTIME_FOLDER, OPTI_DLL_NAME))?;
+    let forwarder = find_file(places(F5_RUNTIME_FOLDER, F5_FORWARDER))?;
+    let signed = if rtx50 { find_file(places("dlss", F5_MODEL)) } else { None };
+    let model = signed.or_else(|| find_file(places("dlss-nr-compat", F5_MODEL)))?;
+    let (plugin_dll, xess_dir) = find_plugin_and_xess(root, game_dir)?;
+    Some(Sources { optiscaler_dll, plugin_dll, xess_dir, streamline_dir: None, route, f5: Some(F5Files { forwarder, model }) })
+}
+
+fn find_plugin_and_xess(root: &Path, game_dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let plugin_dll = find_file([
+        root.join("dlssg-to-xefg").join(PLUGIN_DLL_NAME),
+        game_dir.join("bin").join("dlssg-to-xefg").join(PLUGIN_DLL_NAME),
+    ])?;
+    let xess_dir = [root.join("xess"), game_dir.join("bin").join("xess")]
+        .into_iter()
+        .find(|dir| has_xess_pair(dir))?;
+    Some((plugin_dll, xess_dir))
 }
 
 /// Resolves the relative path from `target_dir` to Tequila's `dlss` folder (`..\dlss` for `native\`, `.\dlss` for root).
@@ -292,7 +330,10 @@ fn untouched(text: &str) -> bool {
         [".\\dlss", "..\\dlss"].iter().any(|dlss| {
             [Route::NvidiaNative, Route::CrossVendor]
                 .iter()
-                .any(|&route| text == render_ini(n, dlss, route))
+                .any(|&route| {
+                    let ours = render_ini(n, dlss, route);
+                    text == ours || text == merge_ini(&ours, F5_INI)
+                })
         })
     })
 }
@@ -308,7 +349,8 @@ fn read_ini(path: &Path) -> Result<Option<String>> {
 }
 
 /// `OptiScaler.ini` has Tequila's values, and keeps what else the player has in it.
-fn update_ini(target_dir: &Path, multiplier: u32, route: Route) -> Result<()> {
+/// With `f5` a file that says nothing of Neural Rendering yet gets [`F5_INI`]; an answer that is there stays, `auto` too.
+fn update_ini(target_dir: &Path, multiplier: u32, route: Route, f5: bool) -> Result<()> {
     let (path, saved) = (target_dir.join(CONFIG_FILE), target_dir.join(SAVED_CONFIG));
     if !path.exists() && saved.is_file() {
         fs::rename(&saved, &path).with_context(|| format!("Restoring {}", path.display()))?;
@@ -324,6 +366,8 @@ fn update_ini(target_dir: &Path, multiplier: u32, route: Route) -> Result<()> {
         Some(text) if !text.trim().is_empty() && !untouched(text) => merge_ini(text, &ours),
         _ => ours,
     };
+    let asked = entries(&new).iter().any(|(at, key, _)| at.eq_ignore_ascii_case(F5_SECTION) && key.eq_ignore_ascii_case("Enabled"));
+    let new = if f5 && !asked { merge_ini(&new, F5_INI) } else { new };
     if current.as_deref() != Some(new.as_str()) {
         // (Each character is one byte: Tequila's own text is ASCII.)
         atomic_write(&path, &new.chars().map(|c| c as u8).collect::<Vec<_>>())?;
@@ -365,7 +409,7 @@ pub fn set_value(dir: &Path, at: &str, key: &str, value: &str) -> Result<()> {
 /// it again are not all there: the files from last time load with the game all the same.
 pub fn refresh_ini(target_dir: &Path, multiplier: u32, route: Route) -> Result<()> {
     let ours = read_marker(target_dir)?.is_some_and(|files| files.iter().any(|file| file.eq_ignore_ascii_case(CONFIG_FILE)));
-    if ours && target_dir.join(PROXY_DLL).is_file() { update_ini(target_dir, multiplier, route) } else { Ok(()) }
+    if ours && target_dir.join(PROXY_DLL).is_file() { update_ini(target_dir, multiplier, route, false) } else { Ok(()) }
 }
 
 fn marker_path(target_dir: &Path) -> PathBuf {
@@ -425,6 +469,21 @@ fn same_file_bytes(a: &Path, b: &Path) -> bool {
     len(a).is_some()
         && len(a) == len(b)
         && matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// The model beside OptiScaler-F5. It has hundreds of MB: a second name for the same file where the drive can do that,
+/// else a copy. One with the same size and time is taken to be it, without reading both at every start.
+fn place_model(from: &Path, to: &Path) -> Result<()> {
+    let about = |path: &Path| fs::metadata(path).and_then(|m| Ok((m.len(), m.modified()?)));
+    let source = about(from).with_context(|| format!("Reading {}", from.display()))?;
+    if about(to).is_ok_and(|there| there == source) {
+        return Ok(());
+    }
+    remove_if_exists(to)?;
+    if fs::hard_link(from, to).is_err() {
+        fs::copy(from, to).with_context(|| format!("Writing {}", to.display()))?;
+    }
+    Ok(())
 }
 
 fn remove_if_exists(path: &Path) -> Result<()> {
@@ -493,9 +552,12 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
     }
 
     let owned = read_marker(target_dir)?.unwrap_or_default();
-    for rel in MANAGED_FILES {
+    let is_owned = |rel: &str| owned.iter().any(|entry| entry.eq_ignore_ascii_case(rel));
+    let f5_files: &[&str] = if sources.f5.is_some() { &F5_FILES } else { &[] };
+    let managed: Vec<&str> = MANAGED_FILES.iter().chain(f5_files).copied().collect();
+    for &rel in &managed {
         let dest = target_dir.join(rel);
-        if dest.exists() && !owned.iter().any(|entry| entry.eq_ignore_ascii_case(rel)) {
+        if dest.exists() && !is_owned(rel) {
             anyhow::bail!(
                 "Preserving existing player-owned file {} (not managed by Tequila)",
                 dest.display()
@@ -504,7 +566,13 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
     }
 
     // Write the ownership marker first so a partial install can always be cleanly rolled back.
-    write_marker(target_dir, &MANAGED_FILES)?;
+    if sources.f5.is_none() {
+        // (Back from OptiScaler-F5: only what was put there for it.)
+        for rel in F5_FILES.into_iter().filter(|rel| is_owned(rel)) {
+            remove_if_exists(&target_dir.join(rel))?;
+        }
+    }
+    write_marker(target_dir, &managed)?;
 
     let copies = [
         (sources.optiscaler_dll.as_path(), PROXY_DLL),
@@ -530,7 +598,15 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
         }
     }
 
-    update_ini(target_dir, multiplier, sources.route)
+    if let Some(f5) = &sources.f5 {
+        let to = target_dir.join(F5_FORWARDER);
+        if !same_file_bytes(&f5.forwarder, &to) {
+            atomic_write(&to, &fs::read(&f5.forwarder).with_context(|| format!("Reading {}", f5.forwarder.display()))?)?;
+        }
+        place_model(&f5.model, &target_dir.join(F5_MODEL))?;
+    }
+
+    update_ini(target_dir, multiplier, sources.route, sources.f5.is_some())
 }
 
 /// Removes every file listed in Tequila's marker file inside `target_dir`, the marker itself, and any empty
@@ -634,6 +710,7 @@ mod tests {
                     xess_dir,
                     streamline_dir: None,
                     route: Route::NvidiaNative,
+                    f5: None,
                 },
             }
         }
@@ -692,6 +769,69 @@ mod tests {
         cleanup(&fx.target).unwrap();
         assert!(snapshot(&fx.target).is_empty());
         assert!(!fx.target.join(OPTI_FOLDER).exists());
+    }
+
+    #[test]
+    fn f5_takes_optiscalers_place_and_goes_without_a_trace() {
+        let fx = Fixture::new();
+        let find = |rtx50| find_f5_sources(&fx.root, &fx.root, Route::NvidiaNative, rtx50);
+        fs::create_dir_all(fx.root.join(F5_RUNTIME_FOLDER)).unwrap();
+        fs::write(fx.root.join(F5_RUNTIME_FOLDER).join(OPTI_DLL_NAME), b"optiscaler-f5").unwrap();
+        fs::write(fx.root.join(F5_RUNTIME_FOLDER).join(F5_FORWARDER), b"forwarder").unwrap();
+        fs::create_dir_all(fx.root.join("dlss")).unwrap();
+        fs::write(fx.root.join("dlss").join(F5_MODEL), b"signed").unwrap();
+        // The signed model is no use on other cards.
+        assert_eq!(find(false), None);
+        assert_eq!(find(true).unwrap().f5.unwrap().model, fx.root.join("dlss").join(F5_MODEL));
+        fs::create_dir_all(fx.root.join("dlss-nr-compat")).unwrap();
+        let compat = fx.root.join("dlss-nr-compat").join(F5_MODEL);
+        fs::write(&compat, b"compat model").unwrap();
+        assert_eq!(find_f5_sources(&fx.root, &fx.root, Route::CrossVendor, false), None);
+        let f5 = find(false).unwrap();
+        assert_eq!(f5.f5.as_ref().unwrap().model, compat);
+
+        let read = |rel: &str| fs::read(fx.target.join(rel)).unwrap();
+        let ini = || String::from_utf8(read(CONFIG_FILE)).unwrap();
+        install(&fx.target, &f5, 3).unwrap();
+        assert_eq!(read(PROXY_DLL), b"optiscaler-f5");
+        assert_eq!((read(F5_FORWARDER), read(F5_MODEL)), (b"forwarder".to_vec(), b"compat model".to_vec()));
+        assert!(ini().contains("FGNvngxReplacement=dlssg-to-xefg") && ini().ends_with(F5_INI), "{}", ini());
+        let before = snapshot(&fx.target);
+        install(&fx.target, &f5, 3).unwrap();
+        assert_eq!(snapshot(&fx.target), before);
+        // Another model is taken over.
+        fs::remove_file(&compat).unwrap();
+        fs::write(&compat, b"a newer compat model").unwrap();
+        install(&fx.target, &f5, 3).unwrap();
+        assert_eq!(read(F5_MODEL), b"a newer compat model");
+
+        // With nothing of the player's, all of it goes, and the sources stay.
+        cleanup(&fx.target).unwrap();
+        assert!(snapshot(&fx.target).is_empty());
+        assert_eq!(fs::read(&compat).unwrap(), b"a newer compat model");
+
+        // What F5's menu saved stays: switched off there (or left to F5's own default), it is not switched on again.
+        for off in ["Enabled=false", "Enabled=auto"] {
+            install(&fx.target, &f5, 3).unwrap();
+            fs::write(fx.target.join(CONFIG_FILE), ini().replace("[DlssNr]\r\nEnabled=true", &format!("[DlssNr]\r\n{off}"))).unwrap();
+            install(&fx.target, &f5, 4).unwrap();
+            assert!(ini().contains(&format!("[DlssNr]\r\n{off}\r\n")) && ini().contains("InterpolationCount=3\r\n"), "{}", ini());
+            cleanup(&fx.target).unwrap();
+            fs::remove_file(fx.target.join(SAVED_CONFIG)).unwrap();
+        }
+
+        // Back to OptiScaler v10: its file again, and F5's two are gone.
+        install(&fx.target, &f5, 3).unwrap();
+        install(&fx.target, &fx.sources, 3).unwrap();
+        assert_eq!(read(PROXY_DLL), b"optiscaler-v10");
+        assert!(F5_FILES.iter().all(|rel| !fx.target.join(rel).exists()));
+
+        // A model the player put there is not ours: F5 is refused, v10 never looks at it, and it stays.
+        fs::write(fx.target.join(F5_MODEL), b"player's").unwrap();
+        assert!(install(&fx.target, &f5, 3).is_err());
+        install(&fx.target, &fx.sources, 3).unwrap();
+        cleanup(&fx.target).unwrap();
+        assert_eq!(read(F5_MODEL), b"player's");
     }
 
     #[test]

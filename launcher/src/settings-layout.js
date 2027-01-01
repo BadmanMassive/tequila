@@ -22,7 +22,7 @@ export const settingsLayout = {
     },
     {
       title: 'Neural Rendering (DLSS 5)',
-      keys: ['neural_rendering', 'neural_rendering_scale', 'nr_style', 'nr_color_tone', 'nr_intensity'],
+      keys: ['optiscalerF5', 'neural_rendering', 'neural_rendering_scale', 'nr_style', 'nr_color_tone', 'nr_intensity'],
       more: ['nr_preset', 'nr_passes', 'nr_structure', 'nr_tone', 'nr_skin'],
     },
   ],

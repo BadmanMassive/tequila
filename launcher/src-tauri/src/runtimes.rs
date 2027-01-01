@@ -82,7 +82,7 @@ impl Package {
     }
 
     fn is_optional(&self) -> bool {
-        self.is_nr() || matches!(self.id, "virage" | "optiscaler" | "dlssg-to-xefg")
+        self.is_nr() || matches!(self.id, "virage" | "optiscaler" | "optiscaler-f5" | "dlssg-to-xefg")
     }
 
     fn download_limit(&self) -> u64 {
@@ -405,6 +405,33 @@ const PACKAGES: &[Package] = &[
             "OptiScaler.dll",
             "7cb8b416d6dc4fab92845f2ff236f496e4eaa6852d37d9e305c5958f9f107c69",
         )],
+    },
+    Package {
+        id: "optiscaler-f5",
+        title: "OptiScaler-F5 v0.1.43 (Neural Rendering)",
+        detail: "Experimental. OptiScaler with DLSS 5 Neural Rendering and its own menu (janblade/OptiScaler-F5-DLSSNR-Multipass), in place of OptiScaler v10. GeForce RTX only; also needs the DLSS 5 Neural Rendering runtime for your card.",
+        folder: crate::optiscaler_xefg::F5_RUNTIME_FOLDER,
+        source: Source::Archive {
+            url: "https://github.com/janblade/OptiScaler-F5-DLSSNR-Multipass/releases/download/v0.1.43/v0.1.43-Optiscaler-F5.zip",
+            pin: Some("405646d9a7d931cc841d3906ae92b15e2496edd0e3fdfaaf880fbe21b0edcbb5"),
+        },
+        members: &[
+            Member::new(
+                "OptiScaler.dll",
+                "OptiScaler.dll",
+                "eba329aadc20b72131cf80e414d832694aa279afceea41ac242217675bf23b26",
+            ),
+            Member::new(
+                "nvngx.dll_dlssnr.dll",
+                "nvngx.dll_dlssnr.dll",
+                "49ed73826b844b900d7f5cf93098ce0801bbabb5dc417e4db4745ce7fe69d8a0",
+            ),
+            Member::new(
+                "LICENSE",
+                "LICENSE",
+                "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809",
+            ),
+        ],
     },
     Package {
         id: "dlssg-to-xefg",
@@ -1281,6 +1308,13 @@ mod tests {
         assert!(check_mfg_allowed("mfg", true).is_err());
         assert!(check_mfg_allowed("mfg", false).is_ok());
         assert!(check_mfg_allowed("optiscaler", true).is_ok());
+        // OptiScaler-F5 is a download of its own, and is taken only when chosen.
+        let f5 = lookup("optiscaler-f5").unwrap();
+        assert!(f5.is_optional() && !is_7z_archive(f5) && f5.folder != opti.folder);
+        assert!(!bulk_packages_for(true).any(|p| p.id == "optiscaler-f5"));
+        for name in [crate::optiscaler_xefg::OPTI_DLL_NAME, crate::optiscaler_xefg::F5_FORWARDER] {
+            assert!(f5.members.iter().any(|m| m.name == name), "{name}");
+        }
         assert!(check_mfg_allowed("dlssg-to-xefg", true).is_ok());
         assert!(check_mfg_allowed("xess", true).is_ok());
         // The build in the title, the address and the hashes move together.
