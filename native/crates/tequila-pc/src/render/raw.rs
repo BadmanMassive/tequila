@@ -387,6 +387,11 @@ fn back(warned: &AtomicBool) -> bool {
     warned.load(Relaxed) && warned.swap(false, Relaxed)
 }
 
+/// The last picture was made of raw rays, for the panels.
+pub(super) fn runs() -> bool {
+    armed() && PICTURE.load(Relaxed) == 2
+}
+
 /// It made a picture, or did not.
 pub(super) fn made(it: bool) {
     PICTURE.store(if it { 1 + u8::from(goes()) } else { 0 }, Relaxed);

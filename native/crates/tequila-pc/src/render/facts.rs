@@ -1,7 +1,7 @@
 //! What the panels say of the renderer ([`crate::panels`]), in the words `tequila-overlay` has for it.
 use tequila_overlay::Now;
 
-use super::{card, cvv, dlss, frames, generate, hdr, hooks, limit, neural, reflex, upscaler, warp};
+use super::{card, cvv, dlss, frames, generate, hdr, hooks, limit, neural, pt, raw, reflex, upscaler, vipt, warp};
 
 /// How things stand, for a picture of this size in a window with so many dots an inch, so high inside.
 pub(crate) fn now(output: [u32; 2], window: Option<(u32, u32)>) -> Now {
@@ -16,6 +16,11 @@ pub(crate) fn now(output: [u32; 2], window: Option<(u32, u32)>) -> Now {
     let drawn = upscaler::draws_for(output);
     let (memory, kept) = (card::groups(), super::figures::kept());
     let (count, by) = (generate::wanted().unwrap_or(0), generate::asked().1);
+    let rays = match who {
+        upscaler::Who::Dlss => dlss::last_was_rays(),
+        upscaler::Who::Anr => super::anr::last_was_rays(),
+        _ => false,
+    };
     let size = (output[0] > 0).then_some((output[0], output[1]));
     Now {
         drawn_for: drawn.map(|(_, [w, h])| [w, h, output[0], output[1]]),
@@ -28,11 +33,10 @@ pub(crate) fn now(output: [u32; 2], window: Option<(u32, u32)>) -> Now {
             upscaler::Who::Anr => super::anr::version(),
             _ => None,
         },
-        ray_reconstruction: match who {
-            upscaler::Who::Dlss => dlss::last_was_rays(),
-            upscaler::Who::Anr => super::anr::last_was_rays(),
-            _ => false,
-        },
+        ray_reconstruction: rays,
+        // (VIPT, or the older one with LARP_LEGACY_PT=1. Max Ray Tracing by itself: both can be at work in one picture.)
+        path_tracing: vipt::runs() || pt::is_active() && pt::owns_indirect(),
+        max_ray_tracing: rays && raw::runs(),
         neural_asked: neural::asked(),
         neural: neural::works(),
         generated_each: count,

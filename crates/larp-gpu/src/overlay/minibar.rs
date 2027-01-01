@@ -408,6 +408,8 @@ mod tests {
             PerfSnapshot { upscaler_preset: Some("K".to_owned()), ..featured() },
             PerfSnapshot { rt_active: false, ..featured() },
             PerfSnapshot { ray_reconstruction: false, ..featured() },
+            PerfSnapshot { path_tracing: true, ..featured() },
+            PerfSnapshot { max_ray_tracing: true, ..featured() },
             PerfSnapshot { neural_rendering: false, ..featured() },
             PerfSnapshot { hdr_active: false, ..featured() },
             PerfSnapshot { fg_multiplier: Some(3.0), ..featured() },

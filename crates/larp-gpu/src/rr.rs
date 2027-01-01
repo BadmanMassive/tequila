@@ -96,6 +96,15 @@ pub fn asked() -> bool {
     }
 }
 
+/// For F9: whether Max Ray Tracing made the last pictures, and whether paths did (there are none here).
+pub(crate) fn max_rays() -> bool {
+    crate::rrraw::state::boot_running()
+}
+
+pub(crate) fn paths() -> bool {
+    false
+}
+
 pub(crate) fn ready() -> bool {
     asked() && crate::dlss::rr_available() && !GIVEN_UP.load(Relaxed) && !vram_deferred()
 }

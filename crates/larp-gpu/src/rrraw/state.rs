@@ -1049,7 +1049,22 @@ pub(crate) fn boot_refused(frame: BootFrame, why: &'static str) {
     }
 }
 
+/// The picture after the last one that Ray Reconstruction made of raw rays; nought: none yet.
+static BOOT_RAN: AtomicU64 = AtomicU64::new(0);
+/// So many pictures may come without one (a cut, a map) before it counts as not running.
+const BOOT_RAN_FOR: u64 = 60;
+
+fn ran_lately(ran: u64, presented: u64) -> bool {
+    ran != 0 && presented.saturating_sub(ran) <= BOOT_RAN_FOR
+}
+
+/// Whether Max Ray Tracing makes the pictures now, for the panels.
+pub(crate) fn boot_running() -> bool {
+    boot_mode() && ran_lately(BOOT_RAN.load(Relaxed), crate::queue::presented())
+}
+
 pub(crate) fn boot_evaluated(frame: BootFrame, hit: bool, reconstructed: bool, submitted: bool) {
+    BOOT_RAN.store(if hit && reconstructed { crate::queue::presented() + 1 } else { 0 }, Relaxed);
     let mut beer = beer();
     let frame = if submitted { submitted_boot_frame(&mut beer, frame) } else { frame };
     if let Some(work) = beer.work(frame) {
@@ -2813,6 +2828,13 @@ mod tests {
         ready_ledger(&mut chain);
         assert!(chain.issue(1, STEADY).raw);
         chain
+    }
+
+    #[test]
+    fn max_ray_tracing_runs_only_as_long_as_it_makes_pictures() {
+        assert!(!ran_lately(0, 0) && !ran_lately(0, 500));
+        assert!(ran_lately(501, 500) && ran_lately(501, 501 + BOOT_RAN_FOR));
+        assert!(!ran_lately(501, 502 + BOOT_RAN_FOR));
     }
 
     #[test]

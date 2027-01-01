@@ -1385,6 +1385,8 @@ mod sampler {
                 ray_reconstruction,
                 neural_rendering,
                 rt_active,
+                path_tracing: crate::rr::paths(),
+                max_ray_tracing: crate::rr::max_rays(),
                 hdr_active,
                 reflex_label,
                 console_profile,

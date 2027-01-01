@@ -23,6 +23,9 @@ pub struct Now {
     pub model: Option<String>,
     pub upscaler_version: Option<String>,
     pub ray_reconstruction: bool,
+    /// Paths made the light of the last pictures, and Max Ray Tracing their reflections.
+    pub path_tracing: bool,
+    pub max_ray_tracing: bool,
     /// Neural rendering: asked for, and at work.
     pub neural_asked: bool,
     pub neural: bool,
@@ -147,6 +150,14 @@ mod xess {
 mod rr {
     pub(crate) fn ready() -> bool {
         crate::of(|n| n.ray_reconstruction)
+    }
+
+    pub(crate) fn max_rays() -> bool {
+        crate::of(|n| n.max_ray_tracing)
+    }
+
+    pub(crate) fn paths() -> bool {
+        crate::of(|n| n.path_tracing)
     }
 
     /// (Whether another denoiser than the last would be a change: at work, it was the last.)
