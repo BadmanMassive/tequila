@@ -105,6 +105,10 @@ export const nativeOnlyFields: string[] = [
   'rdna2ShadowFix',
   'fsrFgMotion',
   'waterSparkles',
+  'gdeflateCacheMode',
+  'scriptFixes',
+  'preinputPacing',
+  'amdAgs',
   'fastStartup',
   'memoryGovernor',
   'sharper_textures',
@@ -672,6 +676,31 @@ export const launchFields: LaunchFieldMeta[] = [
     unit: 'GB',
   },
   {
+    key: 'gdeflateCacheMode',
+    label: 'DirectStorage Fast-Stream Cache',
+    description: 'Off by default. Keeps textures on disk in a form the graphics card unpacks by itself, so they can load with less work for the processor. 8, 16 or 32 GB is the most it may use: what was not used for longest goes first. Full has no limit and can take about 190 GB.',
+    control: 'segmented',
+    choices: [['off', 'Off'], ['8gb', '8 GB'], ['16gb', '16 GB'], ['32gb', '32 GB'], ['full', 'Full']],
+  },
+  {
+    key: 'scriptFixes',
+    label: 'In-Memory Script Repairs',
+    description: 'Off by default. Corrects known mistakes in the scripts of missions and minigames, and timers that run wrong at high frame rates, each time the game loads them. No game file is changed.',
+    control: 'toggle',
+  },
+  {
+    key: 'preinputPacing',
+    label: 'Pre-Input Frame Pacing',
+    description: 'Off by default. When a frame rate limit makes the game wait, it waits before your input is read and not after, which can lower the input delay. No effect without a limit.',
+    control: 'toggle',
+  },
+  {
+    key: 'amdAgs',
+    label: 'AMD AGS Runtime',
+    description: '(AMD Radeon) Off by default. Uses AMD\'s own library amd_ags_x64.dll if you put it beside the native program. Tequila does not include it. The first start after a change compiles shaders again.',
+    control: 'toggle',
+  },
+  {
     key: 'mfgUnlocker',
     label: 'Custom MFG-Unlocker DLL',
     description: 'Optional override DLL path. Leave blank to use the built-in verified mfg/MFGUnlocker.dll.',
@@ -1133,7 +1162,11 @@ export const advancedEngineFields: string[] = [
   'rdna2ShadowFix',
   'fsrFgMotion',
   'waterSparkles',
+  'amdAgs',
+  'scriptFixes',
+  'preinputPacing',
   'dstorageCacheGb',
+  'gdeflateCacheMode',
 ]
 
 export const advancedOverrideFields: string[] = ['mfgUnlocker', 'ultimateEdition', 'viceCityPack']
