@@ -433,3 +433,12 @@ The optional encoder in `native/crates/tequila-pc/src/render/gdeflate_encode.rs`
 ## Native streaming and long sessions
 - **EngineHook** (`SavageCore/EngineHook`, `d20f72b`) and **EngineHook-Revamped** (`Volteone/EngineHook-Revamped`, `8246067`), GPL-3.0-or-later. Native's `engine/long_session_pools.rs` uses the 16 batch contexts and retail lookup identified in `crates/enginehook-adapter/sites/title-capacity.toml`. EngineHook's GDeflate cache informed the cache identity design in `render/gdeflate_mod_guard.rs`. The mod checks use Tequila's own profile and LCP1 overlay resolution.
 - **Darner** (TrustNo1 and contributors, GPL-3.0-or-later), credited by EngineHook-Revamped for the object and job pool limits in `title_capacity/pools.rs`. Native already implements these limits in `engine/object_room.rs` and `engine/job_room.rs`. The memory review also used Revamped's `memory_watch.rs` and its credit to **Engine-Hook-Enhanced** (codyrainy1 and contributors, GPL-3.0-or-later) for returning empty blocks under memory pressure.
+
+## Native engine stability and sun shadows
+
+Four standalone fixes in `native/crates/tequila-pc/src/engine/`, all GPL-3.0-or-later. Each was checked against the code of retail 1.0.2.1 and has tests of Tequila's own.
+
+- **Xiaohu** (v4.0.3, v4.1.0; `native/crates/xiaohu-native-pc/src/engine/stale_job.rs`): the title's job worker leaves out a job whose object is gone (`stale_job.rs`).
+- **Mandy** (`55f211f5d`, `world_clear.rs`): the world is cleared only after the people of a frame are placed in it (`clear_order.rs`).
+- **Xiaohu** (v4.1.0 `3e0a7d7a`, `engine/mends/script_rate.rs`, by way of **Suspect** 3.1.0), after a finding of **Coroq**'s: scripts that ask for the frame rate are told 60 where there is no limit (`script_rate.rs`).
+- **Cobalt** 1.0.5 (`crates/hustler-pc/src/engine/sun.rs`), which names **Peacerabbit** (`Peacerabbit/lmb-sun-shadow-fix`) as the one who found the place: the sun's shadows are worked out for every pixel on beaches, coast roads and motorways as well (`sun_every_pixel.rs`).

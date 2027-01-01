@@ -16,6 +16,7 @@ pub mod budget;
 mod buffer_deadline;
 mod buffer_eh;
 mod bvh_pool;
+mod clear_order;
 pub mod color_filter;
 mod command_pages;
 mod crashguard;
@@ -106,6 +107,7 @@ mod repairguard;
 mod requests;
 mod rt_gather;
 mod script_fixes;
+mod script_rate;
 mod script_time;
 pub mod shapes;
 mod shared_pages;
@@ -114,9 +116,11 @@ mod small;
 mod sound_flags;
 mod spins;
 mod split;
+mod stale_job;
 mod steady_areas;
 mod steady_reflections;
 mod streamed_geom_eh;
+mod sun_every_pixel;
 mod tables;
 pub(crate) mod texture_distance;
 mod temporal_mask;
@@ -166,7 +170,19 @@ pub use small::leave_out_levels;
 /// Optional retail fixes apply by default. Explicit switch values use the same
 /// vocabulary and diagnostics as the rest of Native.
 fn enabled(name: &str) -> bool {
-    std::env::var_os(name).is_none() || larp_core::switch::on(name)
+    enabled_with(name, std::env::var_os(name).as_deref())
+}
+
+/// The same for a value already read.
+fn enabled_with(name: &str, value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_none() || larp_core::switch::value_on(name, value)
+}
+
+/// A fix that does not find the code it was written for is left out, and the log says so.
+fn or_without(placed: Result<(), String>) {
+    if let Err(why) = placed {
+        tracing::warn!("{why}; left out");
+    }
 }
 
 /// Where the engine has its functions and data.
@@ -393,6 +409,15 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     unsafe {
         gradient::install(crate::title::BUILD, base)?;
         fade_in::install(crate::title::BUILD, base)?;
+    }
+    // (A job whose object is gone, the world cleared while people are placed in it, the frame rate scripts are told, and the sun's shadows for every
+    // second pixel only. `stale_job` looks at the lock that `spins` replaces in `finish`, and leaves it as it is for it.)
+    // SAFETY: by contract.
+    unsafe {
+        or_without(stale_job::install(base));
+        or_without(clear_order::install(base));
+        or_without(script_rate::install(base));
+        or_without(sun_every_pixel::install(base));
     }
     // (From EngineHook: Focus mode where the game's own upscaler draws less than it shows.)
     temporal_mask::install(base);
