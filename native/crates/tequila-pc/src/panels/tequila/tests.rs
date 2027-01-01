@@ -160,6 +160,48 @@ fn reno4_reset_single_press_preserves_hdr_and_overlay() {
     std::fs::remove_dir(folder).unwrap();
 }
 
+/// After two starts that ended early nothing but the player brings Streamline back, and this menu is where.
+#[test]
+fn streamline_is_turned_on_again_where_it_was_left_out() {
+    let _one = settings::alone();
+    let folder = folder("streamline-again");
+    let file = folder.join("settings.ini");
+    std::fs::write(&file, "[picture]\nframe_generation = 2x\n").unwrap();
+    settings::load(file.clone());
+    let mut menu = menu::Menu::default();
+    menu.page = menu::page_of_key("frame_generation").unwrap();
+    assert!(!menu.rows().contains(&"streamline"), "there is nothing to turn on again");
+    render::streamline::keep_out(Some(&folder));
+    let keys = menu.rows();
+    let at = keys.iter().position(|&k| k == "streamline").unwrap();
+    assert_eq!(keys[at - 1], "frame_generation");
+    assert_eq!(keys.iter().filter(|&&k| k == "streamline").count(), 1);
+    (menu.open, menu.cursor[menu.page]) = (true, at);
+    menu.scroll();
+    let shown = |menu: &mut menu::Menu| {
+        let panel = menu.panel("");
+        let row = panel.rows.iter().find(|r| r.band == overlay::Band::Selected).unwrap();
+        let row = [0, 1, 2].map(|i| row.spans[i].text.clone());
+        overlay::show(panel);
+        seen(&format!("f10-streamline-{}", row[1]), [1600, 900]);
+        row
+    };
+    assert_eq!(shown(&mut menu), ["NVIDIA Streamline", "off", "next start"]);
+    // Twice, and the second time changes nothing.
+    for _ in 0..2 {
+        menu.poll(menu::CONFIRM, &[]);
+        menu.poll(0, &[]);
+        assert!(menu.open && menu.edit.is_none());
+        assert_eq!(shown(&mut menu), ["NVIDIA Streamline", "on", "next start"]);
+        assert_eq!(std::fs::read_to_string(folder.join("streamline-tries.txt")).unwrap(), "0 0\n");
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "[picture]\nframe_generation = 2x\n");
+    menu.close(menu::BACK);
+    overlay::hide();
+    render::streamline::keep_out(None);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn exit_game_needs_a_second_press_and_never_writes_a_setting() {
     let _one = settings::alone();

@@ -404,6 +404,26 @@ pub(crate) fn picked() {
     tries(|t| *t = Tries::default());
 }
 
+/// It is not in this start because of how the ones before it ended ([`Tries`]), and for no other reason.
+static KEPT_OUT: AtomicBool = AtomicBool::new(false);
+
+/// For the menu, where [`KEPT_OUT`]: whether the next start has it again. (No start without it counts its ended pictures down: only [`picked`] does.)
+pub(crate) fn kept_out() -> Option<bool> {
+    let again = || TRIES.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|(_, t)| !t.too_many());
+    KEPT_OUT.load(Relaxed).then(again)
+}
+
+/// As after two ends at its first pictures, counted in `folder`; `None`: as before that.
+#[cfg(test)]
+pub(crate) fn keep_out(folder: Option<&Path>) {
+    *TRIES.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    if let Some(folder) = folder {
+        remembers_in(folder);
+        tries(|t| *t = Tries { starts: 0, pictures: EARLY_PICTURES });
+    }
+    KEPT_OUT.store(folder.is_some(), Relaxed);
+}
+
 fn tries(change: impl FnOnce(&mut Tries)) {
     if let Some((file, tries)) = TRIES.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
         let before = *tries;
@@ -412,6 +432,8 @@ fn tries(change: impl FnOnce(&mut Tries)) {
             && let Err(e) = std::fs::write(&*file, format!("{} {}\n", tries.starts, tries.pictures))
         {
             tracing::warn!("Streamline: {}: {e}", file.display());
+            // (The next start reads what is there, and the menu must not say otherwise.)
+            *tries = before;
         }
     }
 }
@@ -562,7 +584,7 @@ fn by_name(backend: Option<&str>) -> bool {
 fn stays_out(backend: Option<&str>, unfinished: bool) -> Option<&'static str> {
     match backend.unwrap_or_default().trim().to_ascii_lowercase().as_str() {
         "ngx" | "tequila" => Some("Tequila's own frame generation was selected"),
-        _ if unfinished => Some("the last start with Streamline ended early. Pick Streamline again in the menu to retry"),
+        _ if unfinished => Some("the last start with Streamline ended early. Turn NVIDIA Streamline on again in the F10 menu to retry"),
         _ => None,
     }
 }
@@ -597,6 +619,7 @@ pub(super) fn init(device: &ID3D12Device) {
         let backend = std::env::var("LARP_FG_BACKEND").ok();
         NAMED.store(by_name(backend.as_deref()), Relaxed);
         if let Some(why) = stays_out(backend.as_deref(), unfinished) {
+            KEPT_OUT.store(stays_out(backend.as_deref(), false).is_none(), Relaxed);
             return Err(why.into());
         }
         load(device).inspect_err(|_| tries(|t| t.starts = 0))
@@ -1654,6 +1677,8 @@ mod tests {
 
     #[test]
     fn two_ends_at_its_first_pictures_or_before_them_are_enough() {
+        // (They are counted once in a program, and the menu's tests have them too.)
+        let _one = crate::settings::alone();
         assert_eq!(Tries::read("1 2\n"), Tries { starts: 1, pictures: 2 });
         assert_eq!([Tries::read(""), Tries::read("x")], [Tries::default(); 2]);
         assert!(!Tries { starts: 1, pictures: 1 }.too_many());
@@ -1688,14 +1713,24 @@ mod tests {
         assert!(kept().too_many());
         presented(true);
         assert_eq!(kept(), Tries::default());
-        *TRIES.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        // What could not be written does not count: the next start reads the file.
+        keep_out(Some(&folder));
+        assert_eq!((kept(), kept_out()), (Tries { starts: 0, pictures: 2 }, Some(false)));
+        std::fs::remove_dir_all(&folder).unwrap();
+        picked();
+        assert_eq!(kept_out(), Some(false));
+        std::fs::create_dir_all(&folder).unwrap();
+        picked();
+        assert_eq!((kept(), kept_out()), (Tries::default(), Some(true)));
+        keep_out(None);
+        assert_eq!(kept_out(), None);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
     fn a_saved_backend_does_not_retry_an_unfinished_start() {
         for backend in [None, Some("auto"), Some("streamline"), Some("sl")] {
-            assert!(stays_out(backend, true).unwrap().contains("Pick Streamline again"));
+            assert!(stays_out(backend, true).unwrap().contains("in the F10 menu"));
             assert!(stays_out(backend, false).is_none());
         }
         assert!(stays_out(Some("tequila"), false).is_some() && stays_out(Some("ngx"), false).is_some());
