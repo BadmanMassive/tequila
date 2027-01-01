@@ -49,7 +49,7 @@ pub(super) fn xemfg_makes() -> bool {
 
 /// Whether OptiScaler v10 + `dlssg-to-xefg` Multi-Frame Generation is active for this launch.
 /// While true, MFG-Unlocker is strictly suppressed so the two frame-gen layers never conflict.
-pub(super) fn optiscaler_xefg_active() -> bool {
+pub(crate) fn optiscaler_xefg_active() -> bool {
     var("LARP_OPTISCALER_XEFG").as_deref() == Some("1")
 }
 

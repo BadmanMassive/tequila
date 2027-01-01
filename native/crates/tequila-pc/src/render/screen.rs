@@ -447,8 +447,8 @@ impl State {
             Ok((tex, format))
         };
         let (picture, format) = texture(&planes[under])?;
-        // (More than one over the picture never comes.)
-        let over = planes.iter().enumerate().find(|&(i, _)| i != under && !crate::trainer::interface_hidden()).map(|(_, p)| texture(p).map(|(t, f)| (t, f, p.colours == BRIGHT))).transpose()?;
+        // (More than one over the picture never comes. None is laid there for the trainer, and while the free camera is out: `scene/hud.rs`.)
+        let over = planes.iter().enumerate().find(|&(i, _)| i != under && !crate::trainer::interface_hidden() && !crate::scene::hud::hidden()).map(|(_, p)| texture(p).map(|(t, f)| (t, f, p.colours == BRIGHT))).transpose()?;
         // (Also when nobody is to see it.)
         let apart = planes.len() > 1;
         let size = [picture.title.width as u32, picture.title.height];

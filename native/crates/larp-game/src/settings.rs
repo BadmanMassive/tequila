@@ -198,6 +198,8 @@ pub enum Ours {
     SkipStart,
     /// Where pictures of the screen go: 0 the player's data, 1 Windows' Pictures, 2 Videos/Captures.
     ScreenshotFolder,
+    /// The End key stops the world and frees the camera (`scene/photo.rs`).
+    PhotoMode,
     /// How loud what the reverbs give is.
     SpeakerVolume,
     /// The output the sound goes to, by its place in the list of them the program has in this run (the file names it by Windows' name for it).
@@ -416,7 +418,7 @@ impl Ours {
             Ours::AudioSpeakers | Ours::AudioLatency => "auto",
             Ours::AudioCores => "fast",
             Ours::AudioMuteBackground | Ours::AudioRealtime => "off",
-            Ours::Pace | Ours::PauseIdle | Ours::SkipIntro | Ours::SkipStart | Ours::Supersampling | Ours::Stretch | Ours::CutsceneGate => "off",
+            Ours::PhotoMode | Ours::Pace | Ours::PauseIdle | Ours::SkipIntro | Ours::SkipStart | Ours::Supersampling | Ours::Stretch | Ours::CutsceneGate => "off",
         }
     }
 }
@@ -2335,6 +2337,16 @@ pub const SETTINGS: &[Setting] = &[
         &[c("tequila", 0.0), c("pictures", 1.0), c("captures", 2.0)],
         When::Now,
         None,
+    ),
+    // (From Xiaohu 4.3.0, GPL-3.0-or-later.)
+    ours(
+        "photo_mode",
+        "Free-camera photo mode",
+        "End stops the world and frees the camera: fly, zoom, change hour and weather, save a clean picture. Next start. With OptiScaler: Home.",
+        Ours::PhotoMode,
+        SWITCH,
+        When::Start("its places in the title are taken before that runs"),
+        Some("LARP_PC_PHOTO_MODE"),
     ),
     ours(
         "dsp_gain",

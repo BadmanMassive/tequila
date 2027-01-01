@@ -123,7 +123,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         "resolution" | "display_mode" | "frame_rate" | "sync_interval" | "scaling_mode" | "supersampling"
         | "aspect_ratio" | "stretch" | "pace" | "pause_bars" | "cutscene_bars" | "pause_idle"
         | "skip_intro" | "skip_start" | "dark_title" | "keep_awake" | "record_side"
-        | "screenshot_folder" | "preload_workers" | "adapter" => DISPLAY_PAGE,
+        | "screenshot_folder" | "photo_mode" | "preload_workers" | "adapter" => DISPLAY_PAGE,
 
         // 2. Upscaling
         "upscaler" | "upscaler_mode" | "fsr_version" | "upscaler_sharpener" | "upscaler_sharpening" | "dlss_preset"
@@ -211,7 +211,7 @@ const DISPLAY_ORDER: &[&str] = &[
     "display_mode", "frame_rate", "sync_interval", "scaling_mode", "supersampling",
     "aspect_ratio", "stretch", "pace", "pause_bars", "cutscene_bars", "pause_idle",
     "skip_intro", "skip_start", "dark_title", "keep_awake", "record_side",
-    "screenshot_folder", "preload_workers", "adapter",
+    "screenshot_folder", "photo_mode", "preload_workers", "adapter",
 ];
 const UPSCALING_ORDER: &[&str] = &[
     "upscaler", "upscaler_mode", "fsr_version", "upscaler_sharpener", "upscaler_sharpening", "dlss_preset",
