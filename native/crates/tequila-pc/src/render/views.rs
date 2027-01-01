@@ -6187,6 +6187,42 @@ mod tests {
     }
 
     #[test]
+    fn targets_the_map_asks_for_again_are_given_back_every_time() {
+        use super::super::textures::{COLD_LEAVING, COLD_REST_TIGHT, ColdMode, cold_mode};
+        let Some(gpu) = Gpu::get() else { return };
+        if cold_mode() == ColdMode::Off {
+            return;
+        }
+        let (textures, _v) = running(&gpu, false);
+        let (shape, object) = (target(1024, 1024), 0xd000usize);
+        textures.mark_alias_object_for_test(object);
+        for opened in 0..4 {
+            // Every other time it is asked for while the last frame of the world is still drawn.
+            textures.set_in_play(opened % 2 == 1);
+            assert!(textures.of(object, &shape).is_some());
+            textures.set_in_play(false);
+            textures.set_in_play(true);
+            assert_eq!(textures.counts.cold_returned.load(Relaxed), opened);
+            assert_eq!(textures.counts.cold_pinned.load(Relaxed), 0);
+            textures.advance_play_frame(COLD_REST_TIGHT - 1);
+            assert_eq!(textures.reclaim_cold_for_test(true), 0);
+            textures.advance_play_frame(1);
+            assert!(textures.reclaim_cold_for_test(true) >= 4 << 20, "opened {opened} times before");
+            assert_eq!(there(&textures, object), None);
+        }
+        // The same target in play is one that comes back soon: it stays, also when the map opens later.
+        assert!(textures.of(object, &shape).is_some());
+        assert_eq!(textures.counts.cold_pinned.load(Relaxed), 1);
+        textures.advance_frame_for_test(COLD_LEAVING + 1);
+        textures.set_in_play(false);
+        textures.set_in_play(true);
+        assert_eq!(textures.counts.cold_pinned.load(Relaxed), 1);
+        textures.advance_play_frame(COLD_REST_TIGHT * 16);
+        assert_eq!(textures.reclaim_cold_for_test(true), 0);
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    #[test]
     fn batched_look_through_matches_per_slot_stale_eviction_across_shards() {
         assert!(sweep_opt_word(None));
         for on in ["1", "on", "TRUE", "yes", "auto"] {
