@@ -3036,8 +3036,8 @@ mod tests {
         assert!(!dir.join(format!("nvidia-od/{stem}.dxil")).exists());
     }
 
-    /// A package as scripts/build-release.ps1 made it, over an older install: everything in it arrives, what it no longer
-    /// has goes, and what is the player's stays. TEQUILA_TEST_ZIP names the package.
+    /// Install a Native-only package over an older install, then roll back. The player's files and
+    /// the old shader pack stay intact. TEQUILA_TEST_ZIP names the package.
     #[test]
     #[ignore = "needs a built package"]
     fn a_built_package_updates_an_older_install() {
@@ -3065,8 +3065,13 @@ mod tests {
             if fs::read(root.join(&name)).is_ok_and(|there| there == bytes) { arrived += 1 } else { left_out.push(name) }
         }
         assert_eq!(left_out, ["tequila-launcher.exe"], "(that one is replaced on its own)");
-        assert!(arrived > 400, "{arrived}");
-        assert!(retired.iter().all(|name| !root.join(name).exists()));
+        assert_eq!(arrived + 1, archive.len());
+        // Check the actual payload instead of counting the hundreds of Classic shader files it replaced.
+        assert!(!archive.file_names().any(|name| name.starts_with("shader-replace/")));
+        for name in shipped.into_iter().chain(["tequila.exe", "native/tequila-modhost.dll", "tools/tequila-modtool.exe", "ATTRIBUTION.md"]) {
+            assert!(archive.by_name(name).is_ok_and(|entry| entry.size() > 0), "missing or empty {name}");
+        }
+        assert!(retired.iter().all(|name| fs::read(root.join(name)).unwrap() == b"old"));
         assert!(mine.iter().all(|name| fs::read(root.join(name)).unwrap() == b"old"));
         recover(root, None).unwrap();
         assert!(retired.iter().all(|name| fs::read(root.join(name)).unwrap() == b"old"));
