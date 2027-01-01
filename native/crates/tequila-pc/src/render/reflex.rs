@@ -803,6 +803,7 @@ fn ends_built() -> bool {
 
 /// The frame heaps turn: the tick has built its frame. (Outside of a tick, and at its second turn, nothing.)
 pub(super) fn frame_built() {
+    super::input_wait::frame_built();
     let frame = TICK.load(Relaxed);
     if frame != 0 && TURNED.swap(frame, Relaxed) != frame {
         BUILT.store(frame, Relaxed);
@@ -818,6 +819,7 @@ pub(super) fn frame_built() {
 
 /// The thread that feeds the card begins a frame.
 pub(super) fn submit_begin() {
+    super::input_wait::submit_begin();
     let Some(to) = api() else { return };
     let frame = submitting().begin();
     FRAME.store(frame, Relaxed);
@@ -922,7 +924,9 @@ extern "system" fn ticking(state: usize) -> usize {
     let original: extern "system" fn(usize) -> usize = unsafe { std::mem::transmute(TICKING.load(Acquire)) };
     tick_begins();
     super::antilag::input();
+    super::input_wait::input();
     let done = original(state);
+    super::input_wait::tick_over();
     tick_ends();
     done
 }
@@ -934,6 +938,9 @@ extern "system" fn posting(token: u64) -> u64 {
     let original: extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(POSTING.load(Acquire)) };
     super::upscaler::frame_begins();
     let built = BUILT.swap(0, Relaxed);
+    if token == 0 {
+        super::input_wait::drawn();
+    }
     if token == 0 && ACTIVE.load(Relaxed) {
         submitting().post(built);
         if built != 0 {

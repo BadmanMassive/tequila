@@ -720,6 +720,7 @@ impl State {
             through.asks(told.as_mut());
         }
         super::antilag::rendered();
+        super::input_wait::shown();
         let marked = match &told {
             // (Streamline was told of the frame by this number.)
             Some(told) => {
