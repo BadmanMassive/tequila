@@ -40,6 +40,10 @@ use crate::{Launcher, Reply, config::Config, mods, process, reply};
 /// aside would be taken for removed ones and dropped from `marketplace-installed.json`.
 fn ensure_no_bisect(root: &Path) -> Result<()> {
     ensure!(
+        !mods::library::bisect_damaged(root),
+        "ModLibrary/bisect.json is damaged or unreadable. Repair or delete it before changing Marketplace mods."
+    );
+    ensure!(
         !mods::library::bisect_active(root),
         "A bisect is running in Tequila Mod Tool. Finish or stop it before changing Marketplace mods."
     );

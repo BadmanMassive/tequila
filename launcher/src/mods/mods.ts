@@ -441,7 +441,8 @@ export function createModsPage(host: ModsHost): ModsPage {
       <div class="v-name"><strong data-no-i18n>${esc(title)}</strong><span data-no-i18n>${esc(meta)}</span></div>
       <span class="v-state ${tag}">${esc(status)}</span><div class="v-controls">${tools}</div>${below}</div>`
     const search=`<label class="v-search"><input type="search" id="v-filter" placeholder="Find a mod or file" aria-label="Search mods" value="${esc(query)}"></label>`
-    let head = lib.error ? note(lib.error,action('recover','','Recover')) : ''
+    let head = lib.error ? note(lib.error,action('recover','','Recover')+(tool?.pending?action('discard_journal','','Discard recovery'):'')) : ''
+    if (!lib.error && tool?.pending) head+=note('An earlier mod change did not finish. Recover it or discard recovery to keep your files.',action('recover','','Recover')+action('discard_journal','','Discard recovery'))
     if (tool?.bisect_active) head+=note('A bisect is running in Tequila Mod Tool. Finish or stop it before changing mods here.')
     if (bisect && tool && !tool.found) head+=note(TOOL_MISSING)
     if (host.active?.()) head+=note('Close the game before changing files.')
