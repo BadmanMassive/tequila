@@ -8,6 +8,7 @@ export type FastStreamKind = 'fastStreamSize' | 'clearFastStream'
 export type SettingsTab =
   | 'graphics'
   | 'upscaling'
+  | 'framegen'
   | 'raytracing'
   | 'hdrfx'
   | 'world'

@@ -19,30 +19,31 @@ import { closeReleaseNotes, openReleaseNotes } from './release-notes-dialog'
 import { askBeforeReset } from './reset-dialog'
 import { allowsNative, parseResolution, recommendedPresetFor, upscalerModeChoices } from './preset'
 import { asyncComputeNote, withoutAsyncOn } from './async-compute'
-import { agreeMultiplier, GAME_MOST, optiscalerFollows } from './optiscaler-multiplier'
+import { agreeMultiplier, optiscalerFollows } from './optiscaler-multiplier'
 import { settleMultiplier, xemfgActive } from './xemfg-multiplier'
+import { FG_MODES, expectedFrames, fgConflict, fgMaker, fgMakers, fgMode, makerChanges, modeChanges, mostFrames, optiscalerMost, timesOf } from './frame-gen'
+import { nameOf, scrollFor } from './hold-place.js'
+import { UI_SCALE_CHOICES, UI_SCALE_DEFAULT, UI_SCALE_KEY, uiScaleOf } from './ui-scale'
+import type { FgMaker, FgMode } from './frame-gen'
+import { externalFields, externalUsed, xemfgOwnChain } from './external-settings'
+import type { ExternalField, ExternalSettings, ExternalTool } from './external-settings'
+import { MODEL_PAIRS, modelChange, modelNow } from './model-choice'
+import { foldSection, settingsLayout, tabKeys } from './settings-layout'
 import { MAX_PERCENT, MIN_PERCENT, RENDER_SCALE_PRESETS, customScale, drawnSize, modeOfPercent, percentOfMode, scaleOfMode } from './render-scale'
 import { playSignatureSplash } from './splash'
 import { settingsExportName } from './settings-export'
 import { measureFigures, runTime, runTotals, shownRun, statusPill, type FlickerRun, type FlickerStop } from './flicker-summary'
 import { LENGTH_SCALES, minutes, presetOf, runnableScenes, scaledSeconds, SCENE_PRESETS, storedScale, storedScenes, toggledScenes, type FlickerScene } from './flicker-scenes'
 import {
-  advancedEngineFields,
   advancedGroup,
   advancedGroups,
-  advancedOverrideFields,
   autoCenterOptions,
-  cameraFields,
   friendlyDescriptions,
   aspectRatios,
-  frameGenFields,
   gameTabLaunchFields,
   dualsenseFields,
   gameTabPathKeys,
-  graphicsTabFields,
-  hdrColorFields,
   icons,
-  interfaceOverlayFields,
   isBinarySwitchDef,
   choiceLabels,
   choiceOrder,
@@ -51,14 +52,7 @@ import {
   nativeBadgeKeys,
   nativeNotes,
   nativeOnlyFields,
-  neuralRenderingFields,
   pathFields,
-  postfxFields,
-  rayTracingCoreFields,
-  rayTracingFallbackFields,
-  rayTracingHwFields,
-  rayTracingTabFields,
-  worldFields,
   promptStyleOptions,
   autoResolution,
   resolutionAspect,
@@ -68,8 +62,6 @@ import {
   settingsTabs,
   sprintModeOptions,
   soundTabFields,
-  upscalingCoreFields,
-  upscalingTabFields,
   type LaunchFieldMeta,
   type LaunchOptions,
   type SegmentedOption,
@@ -275,6 +267,7 @@ let settingsRequest = 0
 let hasSettingsBackup = false
 /** The launch options as they were before "Reset all", while what it saved is still the last backup. */
 let launchBeforeReset: LaunchOptions | null = null
+let uiScaleBeforeReset = UI_SCALE_DEFAULT
 let presetBusy = false
 let ps5PresetValues: Values | null = null
 let ps5RtPresetValues: Values | null = null
@@ -302,6 +295,8 @@ let autoScroll = true
 let search = ''
 let settingsTab: SettingsTab = 'graphics'
 let untestedOpen = false
+/** The folds of the settings tabs that are open. */
+const openFolds = new Set<string>()
 let paletteOpen = false
 let tokensOpen = false
 let colorSaveTimer: number | undefined
@@ -486,6 +481,82 @@ function settleXemfgMultiplier(): void {
   setNotice(next.change === 'held' ? xemfgCountText() : 'XeMFG is off: your Frame Generation choice from before is back.')
 }
 
+/** How many frames for a drawn one DLSS makes on this card in the mode chosen, 0 for none. */
+function dlssMost(): number {
+  if (!isNvidiaGpu()) return 0
+  if (isRtx50Gpu()) return 4
+  // (The INT8 package makes its own with Intel's model, unlocker or not.)
+  if (config.launch.dlssInt8 !== 'off' && config.launch.dlssInt8FgEngine === 'xess') return 4
+  // (Before the answer is there, nothing is held against the player.)
+  const unlocked = config.launch.useMfgUnlocker && !config.launch.optiscalerXefg &&
+    (!mfgStatus || (mfgStatus.found && mfgStatus.streamline !== false))
+  if (unlocked) return 4
+  if (/RTX\s*[23]0\d\d/i.test(hardware?.gpu ?? '')) return 0
+  return config.launch.engine === 'native' ? 2 : 4
+}
+
+/** What the two tools have in their own files, once it is known. */
+let external: ExternalSettings | undefined
+let externalRequest = 0
+
+function externalNumber(id: string): number | null {
+  const value = external?.values[id]
+  return value === undefined ? null : Number(value)
+}
+
+/** Their own menus write the files too: read again whenever the page may show something old. */
+async function refreshExternal(): Promise<void> {
+  const request = ++externalRequest
+  const next = await invoke<ExternalSettings>('external_settings', { config }).catch(() => undefined)
+  if (!next || request !== externalRequest || JSON.stringify(next) === JSON.stringify(external)) return
+  external = next
+  if (tab === 'Play' || settingsTab === 'framegen' || settingsTab === 'upscaling') refreshSettingsViewPreservingFocus()
+}
+
+async function saveExternal(id: string, value: string): Promise<void> {
+  const field = externalFields.find(f => f.id === id)
+  const number = Number(value)
+  if (field?.kind === 'number' && value !== 'default' && !(number >= field.min! && number <= field.max!)) {
+    setNotice(t('{0}: enter a number from {1} to {2}.', t(field.label), field.min!, field.max!), true)
+    refreshSettingsViewPreservingFocus()
+    return
+  }
+  const request = ++externalRequest
+  try {
+    const next = await invoke<ExternalSettings>('save_external_setting', { config, id, value })
+    if (request === externalRequest) external = next
+    flashSaved(`Saved · ${field?.label ?? 'Multiplier'}`)
+  } catch (error) {
+    setNotice(error, true)
+  }
+  refreshSettingsViewPreservingFocus()
+}
+
+function fgState() {
+  return {
+    launch: config.launch,
+    frameGeneration: settingValue('frame_generation'),
+    generator: settingValue('frame_generator'),
+    nvidia: isNvidiaGpu(),
+    intel: isIntelGpu(),
+    streamline: mfgStatus?.streamline,
+    dlss: dlssMost(),
+    unlocker: external && {
+      times: externalNumber('mfg.xemfgFrames'),
+      // (Where the game's Streamline shows XeMFG's frames their number is fixed.)
+      dynamic: external.values['mfg.xemfgDynamic'] === 'on' && xemfgOwnChain({ nvidia: isNvidiaGpu(), values: external.values }),
+      target: externalNumber('mfg.xemfgTargetFps'),
+      dlssDynamic: external.values['mfg.mode'] === 'on',
+      dlssTarget: externalNumber('mfg.dynamicTargetFrameRate'),
+      dlssFixed: externalNumber('mfg.fixed'),
+    },
+    optiscaler: external && {
+      dynamic: external.values[isNvidiaGpu() ? 'opti.DLSSG.OverrideForceDMFG' : 'opti.DLSSG.ForceDMFG'] === 'on' && (!isNvidiaGpu() || (isRtx50Gpu() && mfgStatus?.streamline !== false)),
+      target: externalNumber('opti.DLSSG.FramerateTargetDMFG'),
+    },
+  }
+}
+
 /** Keeps Frame Generation and OptiScaler's multiplier alike, whichever of them was changed. */
 function settleOptiscalerMultiplier(): void {
   if (!config.paths.dataDir || process?.active) return
@@ -512,27 +583,27 @@ function settleFrameCounts(): void {
   settleOptiscalerMultiplier()
 }
 
-/** OptiScaler's multipliers. Native asks DLSS for no more than the game's own setting has. */
+/** OptiScaler's multipliers. Past the game's own 4× they need Streamline, where OptiScaler puts its count in. */
 function optiscalerMultipliers(choices: readonly (readonly [string, string])[]): SegmentedOption[] {
-  const held = config.launch.engine === 'native' && isNvidiaGpu()
+  const most = optiscalerMost({ nvidia: isNvidiaGpu(), streamline: mfgStatus?.streamline })
   return choices.map(([value, label]) => ({
-    value, label, ...(held && Number(value) > GAME_MOST && { disabled: true, title: 'With Native on a GeForce card, 4× is the most.' }),
+    value, label, ...(Number(value) > most && { disabled: true, title: 'Without NVIDIA Streamline, 4× is the most.' }),
   }))
 }
 
+/** Off and the multipliers, those not to be had here greyed out with the reason. */
 function frameGenerationOptions(): SegmentedOption[] {
-  const gen = settingValue('frame_generator')
-  const above2x = (change: Partial<SegmentedOption>): SegmentedOption[] =>
-    segmentedTitleControls.frame_generation.map(opt =>
-      opt.value === '3x' || opt.value === '4x' ? { ...opt, ...change } : opt,
-    )
-  if (gen === 'fsr') return above2x({ disabled: true, title: 'FSR Frame Generation supports 2× only.' })
-  if (gen === 'xess' && !isIntelGpu()) {
-    return above2x({ disabled: true, title: 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).' })
-  }
-  if (xemfgCounts()) return above2x({ disabled: true, title: xemfgCountText() })
-  const mfg = nativeMfg()
-  return mfg ? above2x({ title: nativeMfgTexts[mfg] }) : segmentedTitleControls.frame_generation
+  const state = fgState()
+  const maker = fgMaker({ ...state, frameGeneration: '2x' })
+  const most = maker === 'optiscaler' || maker === 'xemfg' ? 2 : mostFrames(maker, state)
+  const title = maker === 'optiscaler' ? 'OptiScaler sets the multiplier: Settings, Frame generation.'
+    : maker === 'xemfg' ? xemfgCountText()
+    : maker === 'fsr' ? 'FSR Frame Generation supports 2× only.'
+    : maker === 'xess' ? 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'
+    : 'Not in this mode on your card. Choose another mode under Settings, Frame generation.'
+  return segmentedTitleControls.frame_generation.map(opt =>
+    timesOf(opt.value) > Math.max(most, 2) ? { ...opt, disabled: true, title } : opt,
+  )
 }
 
 function larpRootDir(): string {
@@ -625,7 +696,7 @@ type DimState = { disabled: boolean; offHint?: string }
 function getFieldDimState(key: string): DimState {
   // (First: with the native engine nothing else brings such a row to life.)
   if (config.launch.engine === 'native' && nativeNotes[key]) return { disabled: true, offHint: nativeNotes[key] }
-  if (config.launch.engine !== 'native' && nativeOnlyFields.includes(key)) return { disabled: true, offHint: 'Only with the native engine.' }
+  if (config.launch.engine !== 'native' && nativeOnlyFields.includes(key) && !(key in MODEL_PAIRS)) return { disabled: true, offHint: 'Only with the native engine.' }
   if (key === 'dsPhoneCalls' && config.launch.dsSpeaker !== 'all') {
     return { disabled: true, offHint: 'Set DualSense Speaker to All on first.' }
   }
@@ -641,12 +712,16 @@ function getFieldDimState(key: string): DimState {
   if (key === 'neural_rendering_scale' && !isNeuralRenderingOn(settingValue('neural_rendering'))) {
     return { disabled: true, offHint: 'Turn on Neural Rendering to change its resolution.' }
   }
+  if (['reflex', 'frame_warp', 'frame_warp_reach'].includes(key) && !isNvidiaGpu()) {
+    return { disabled: true, offHint: 'Needs an NVIDIA card.' }
+  }
   if (key === 'frame_warp_reach' && settingValue('frame_warp') !== 'on') {
     return { disabled: true, offHint: 'Turn on Frame Warp to adjust its reach.' }
   }
   if (key === 'fineHair' && (!isNvidiaGpu() || ['off', 'fsr', 'xess'].includes(up))) {
     return { disabled: true, offHint: 'Only with DLSS or DLAA on a GeForce RTX card.' }
   }
+  if (key === 'dlss_preset' || key === 'rr_preset') return getFieldDimState(MODEL_PAIRS[key])
   if (key === 'dlssInt8' && config.launch.optiscalerXefg) {
     return { disabled: true, offHint: 'Disabled while OptiScaler + dlssg-to-xefg MFG is active.' }
   }
@@ -657,6 +732,9 @@ function getFieldDimState(key: string): DimState {
   }
   if (key === 'fgFillGaps' && (!isNvidiaGpu() || fgOff || ['fsr', 'xess'].includes(gen) || config.launch.optiscalerXefg || xemfgCounts())) {
     return { disabled: true, offHint: 'Only with DLSS Frame Generation on a GeForce RTX card.' }
+  }
+  if (key === 'fsrFgMotion' && !(fgMode(config.launch) === 'normal' ? ['fsr', ...(isNvidiaGpu() ? [] : ['auto'])] : ['fsr']).includes(fgMaker(fgState()))) {
+    return { disabled: true, offHint: 'Only used with AMD FSR frame generation.' }
   }
   if (key === 'rrWater' && (!isNvidiaGpu() || ['off', 'fsr', 'xess'].includes(up) || !isRayReconstructionOn(settingValue('ray_reconstruction')))) {
     return { disabled: true, offHint: 'Only with DLSS Ray Reconstruction on a GeForce RTX card.' }
@@ -701,6 +779,12 @@ function getFieldDimState(key: string): DimState {
       return { disabled: true, offHint: 'Turn on Upscaler Sharpening above to choose RCAS or CAS.' }
     }
   }
+  if (key === 'frame_generation' && expectedFrames(fgState()).maker === 'off') {
+    return { disabled: true, offHint: 'Choose what makes the frames first.' }
+  }
+  if (key === 'mfgUnlocker' && fgMode(config.launch) !== 'mfg') {
+    return { disabled: true, offHint: 'Only used in MFG mode.' }
+  }
   if (key === 'frame_generator') {
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to choose DLSS, FSR, or XeSS.' }
   }
@@ -717,7 +801,7 @@ function getFieldDimState(key: string): DimState {
     if (fgOff || gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
   if (key === 'optiscalerXefg') {
-    if (config.launch.dlssInt8 !== 'off' && !['off', 'fsr', 'xess'].includes(up)) return { disabled: true, offHint: 'Disabled while DLSS INT8 Acceleration is active.' }
+    if (config.launch.dlssInt8 !== 'off') return { disabled: true, offHint: 'Disabled while DLSS INT8 Acceleration is active.' }
     if (optiscalerXefgVendor() === 'unknown') return { disabled: true, offHint: 'Requires an NVIDIA, AMD, or Intel GPU with compatible Streamline runtimes.' }
   }
   if (key === 'optiscalerXefgMultiplier') {
@@ -2696,7 +2780,6 @@ function renderTitleSettingRow(def: Definition): string {
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>
-        ${def.key === 'frame_generation' && xemfgCounts() ? `<p class="setting-desc mfg-status" data-state="off">${esc(xemfgCountText())}</p>` : ''}
       </div>
       <div class="${cellClass}">
         <button type="button" class="btn sm icon-only ghost revert-btn"
@@ -2708,15 +2791,61 @@ function renderTitleSettingRow(def: Definition): string {
     </div>${def.key === 'upscaler_mode' ? renderRenderScaleRow(dim) : ''}`
 }
 
+type ModelKey = keyof typeof MODEL_PAIRS
+
+function modelState(key: ModelKey) {
+  return modelNow({ native: config.launch.engine === 'native', option: config.launch[MODEL_PAIRS[key]], setting: settingValue(key) })
+}
+
+function chooseModel(key: ModelKey, value: string): void {
+  const inFile = segmentedTitleControls[key].map(o => o.value)
+  const change = modelChange(value, { native: config.launch.engine === 'native', inFile })
+  const option = MODEL_PAIRS[key]
+  if (config.launch[option] !== change.option) {
+    Object.assign(config.launch, { [option]: change.option })
+    void saveConfig().catch(() => undefined)
+  }
+  if (change.setting !== undefined) saveTitleSetting(key, change.setting)
+  flashSaved(`Saved · ${key === 'dlss_preset' ? 'DLSS model' : 'Ray Reconstruction model'}`)
+  refreshSettingsViewPreservingFocus()
+}
+
+/** One row for the launcher's option and settings.ini's: it shows the one that counts, whichever says it. */
+function renderModelRow(key: ModelKey): string {
+  const option = launchFields.find(f => f.key === MODEL_PAIRS[key])!
+  const now = modelState(key)
+  const dim = getFieldDimState(option.key)
+  const label = key === 'dlss_preset' ? 'DLSS model' : 'Ray Reconstruction model'
+  const id = `model-${key}`
+  const desc = dim.disabled && dim.offHint ? dim.offHint : option.description
+  const fixed = now.from === 'option' && now.value !== 'default' && config.launch.engine === 'native'
+  return `
+    <div class="setting-row${now.value !== 'default' ? ' is-modified' : ''}${dim.disabled ? ' is-dimmed' : ''}" data-row-key="${key}"${dimTitle(dim)}>
+      <div class="setting-info">
+        <div class="setting-label-row">
+          <label class="setting-label" for="${id}">${label}</label>
+          <span class="mod-dot" title="Modified from default"></span>
+        </div>
+        <p class="setting-desc">${esc(desc)}</p>
+        ${fixed ? '<p class="setting-desc mfg-status" data-state="off">Set by the launcher at the start, so the F10 menu cannot change it.</p>' : ''}
+        ${optiModelNote(key)}
+      </div>
+      <div class="setting-control-cell wide">
+        <button type="button" class="btn sm icon-only ghost revert-btn" data-revert-kind="model" data-revert-key="${key}"
+          title="Reset" aria-label="Reset"${dim.disabled ? ' disabled' : ''}>${icons.revert}</button>
+        <div class="select-wrap">
+          <select id="${id}" class="select-native" data-model="${key}"${dim.disabled ? ' disabled' : ''}>
+            ${option.choices!.map(([v, l]) => `<option value="${esc(v.toLowerCase())}"${v.toLowerCase() === now.value ? ' selected' : ''}>${esc(l)}</option>`).join('')}
+          </select>
+          <span class="select-chevron">${icons.chevron}</span>
+        </div>
+      </div>
+    </div>`
+}
+
 function describeCpuValues(workers: number, asyncCompute: boolean): string {
   const w = workers === 0 ? 'engine Auto workers' : `${workers} workers`
   return `${w}, async compute ${asyncCompute ? 'on' : 'off'}`
-}
-
-/** Whether 3x and 4x are to be had, while the native engine is chosen. */
-function nativeMfgNote(): string {
-  const mfg = nativeMfg()
-  return mfg ? `<p class="setting-desc mfg-status" data-state="${mfg}">${esc(nativeMfgTexts[mfg])}</p>` : ''
 }
 
 /** Warning line + plain-English summary of what the CPU Profile will apply. */
@@ -2780,57 +2909,6 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
   }
   if (field.key === 'asyncCompute' && !dim.disabled && !isNative && config.launch.asyncCompute && config.launch.subrenderWorkers > 5) {
     desc = 'Inactive with the selected worker count. Select Auto or 5 in Subrender Workers to enable game async compute.'
-  }
-
-  if (field.key === 'useMfgUnlocker' && !dim.disabled) {
-    const stack = dlssFgStackState()
-    if (stack.checked) {
-      const fg = settingValue('frame_generation')
-      const xemfgOnly = config.launch.xemfgStandalone && !getFieldDimState('xemfgStandalone').disabled && (fg === 'default' || fg === 'off')
-      if (xemfgOnly) {
-        if (stack.mfgReady && !stack.mfgCurrent) {
-          desc = 'Another MFG-Unlocker version is installed. Update installs v1.8.2.'
-          extraAction = renderMfgUpdateButton()
-        } else if (stack.mfgReady && stack.xessPairReady) {
-          desc = 'MFG-Unlocker v1.8.2 verified — ready for XeMFG standalone.'
-        } else if (stack.mfgReady) {
-          desc = 'Intel XeSS Frame Generation runtime missing. Install Intel XeSS, then restart Tequila to prepare the XeMFG pair.'
-          const disabled = !config.paths.larpExe || runtimeBusy || isBusyProcess() || updateInstalling
-          extraAction = `<button type="button" class="btn sm primary" data-runtime="xess"${disabled ? ' disabled' : ''}>${icons.download}<span>Install Intel XeSS</span></button>`
-        } else {
-          const disabled = !config.paths.larpExe || runtimeBusy || isBusyProcess() || updateInstalling
-          desc = 'Requires the MFG-Unlocker runtime for XeMFG standalone.'
-          extraAction = `<button type="button" class="btn sm primary" data-runtime="mfg"${disabled ? ' disabled' : ''}>${icons.download}<span>Install MFG-Unlocker</span></button>`
-        }
-      } else if (stack.streamlineReady && stack.mfgReady && !stack.mfgCurrent) {
-        desc = 'Another MFG-Unlocker version is installed. Update installs v1.8.2.'
-        extraAction = renderMfgUpdateButton()
-      } else if (stack.streamlineReady && stack.mfgReady) {
-        desc = 'MFG-Unlocker v1.8.2 verified — unlocks native DLSS Frame Gen (2×–4×) on RTX 20/30/40.'
-      } else {
-        desc = 'Requires NVIDIA Streamline + MFG-Unlocker runtimes to unlock DLSS Frame Gen on RTX 20/30/40.'
-        extraAction = `<button type="button" class="btn sm primary" data-action="install-dlss-fg">${icons.download}<span>Install</span></button>`
-      }
-    }
-  }
-
-  if (field.key === 'optiscalerXefg' && !dim.disabled) {
-    const opti = optiscalerXefgStackState()
-    if (opti.checked) {
-      if (opti.optiscalerReady && opti.pluginReady && opti.xessReady && opti.streamlineReady) {
-        desc = config.launch.optiscalerXefg
-          ? `OptiScaler, dlssg-to-xefg, XeSS${optiscalerXefgVendor() === 'nvidia' ? '' : ', and Streamline'} verified — ${config.launch.optiscalerXefgMultiplier}× ready (MFG-Unlocker disabled).`
-          : `OptiScaler, dlssg-to-xefg, XeSS${optiscalerXefgVendor() === 'nvidia' ? '' : ', and Streamline'} verified — ready to enable (2×–6×).`
-      } else {
-        const disabled = !config.paths.larpExe || runtimeBusy || isBusyProcess() || updateInstalling
-        desc = 'Requires OptiScaler, dlssg-to-xefg, Intel XeSS, and for AMD/Intel GPUs the complete Streamline runtime.'
-        extraAction = `<button type="button" class="btn sm primary" data-action="install-optiscaler-xefg"${disabled ? ' disabled' : ''}>${icons.download}<span>Install OptiScaler XeFG</span></button>`
-      }
-    }
-  }
-
-  if (field.key === 'xemfgStandalone' && !dim.disabled && config.launch.xemfgStandalone && !config.launch.useMfgUnlocker) {
-    desc = 'Turn on Built-in MFG-Unlocker above to use XeMFG.'
   }
 
   if (field.control === 'dll') {
@@ -2899,7 +2977,6 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
   } else if (field.control === 'toggle') {
     const on = !notForThisGpu(field.key) && (field.words ? val === field.words[1] : !!val)
     controlHtml = `
-      ${extraAction}
       <label class="switch">
         <input id="${id}" type="checkbox" data-option="${esc(field.key)}"${on ? ' checked' : ''}${dim.disabled ? ' disabled' : ''}>
         <span class="switch-track"></span>
@@ -2931,7 +3008,6 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
         <p class="setting-desc">${esc(desc)}</p>
         ${field.notes?.map(note => `<p class="setting-desc engine-note">${esc(note)}</p>`).join('') ?? ''}
         ${field.key === 'cpuProfile' ? cpuProfileNotes() : ''}
-        ${field.key === 'useMfgUnlocker' ? nativeMfgNote() : ''}
       </div>
       <div class="${cellClass}">
         <button type="button" class="btn sm icon-only ghost revert-btn"
@@ -2999,6 +3075,11 @@ function renderPathSettingRow(key: keyof Paths): string {
 
 function renderFieldByKey(key: string): string {
   if (key === 'aspectRatio') return renderAspectRatioRow()
+  if (key === 'fgMaker') return renderFgMakerRow()
+  if (key === 'dlss_preset' || key === 'rr_preset') return renderModelRow(key)
+  if (key === 'frame_generation') return renderFgMultiplierRow()
+  if (key === 'shaderReplace') return renderPathSettingRow(key)
+  if (key === 'fastStreamCache') return renderFastStreamRow()
   const def = definitions.get(key)
   if (def) return renderTitleSettingRow(def)
   const lf = launchFields.find(f => f.key === key)
@@ -4226,6 +4307,48 @@ function renderAbout(): string {
       </div>`
 }
 
+/** The settings tab that is drawn, and where each of them was left. */
+let drawnSettingsTab: SettingsTab | undefined
+const settingsPlaces = new Map<SettingsTab, number>()
+
+/** Notes where the page and the control in use are. What it returns puts both back once the tab is drawn anew. */
+function holdPlace(host: HTMLElement): () => void {
+  const canvas = el('canvas')
+  const same = drawnSettingsTab === settingsTab && host.childElementCount > 0
+  if (drawnSettingsTab && !same && canvas && host.childElementCount) settingsPlaces.set(drawnSettingsTab, canvas.scrollTop)
+  drawnSettingsTab = settingsTab
+  if (!canvas || !same) {
+    return () => {
+      host.style.paddingBottom = ''
+      if (canvas) canvas.scrollTop = foundSetting ? 0 : settingsPlaces.get(settingsTab) ?? 0
+    }
+  }
+  const scroll = canvas.scrollTop
+  const view = canvas.getBoundingClientRect()
+  const active = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) ? document.activeElement : undefined
+  const seen = (e: HTMLElement): boolean => {
+    const box = e.getBoundingClientRect()
+    return box.height > 0 && box.bottom > view.top && box.top < view.bottom
+  }
+  const row = active && seen(active) ? active : [...host.querySelectorAll<HTMLElement>('[data-row-key]')].find(seen)
+  const name = row ? nameOf(row, CSS.escape) : ''
+  const activeName = active ? nameOf(active, CSS.escape) : ''
+  const rowName = active?.closest<HTMLElement>('[data-row-key]')?.dataset.rowKey
+  const before = row?.getBoundingClientRect().top ?? 0
+  return () => {
+    host.style.paddingBottom = ''
+    const next = activeName ? host.querySelector<HTMLElement>(activeName) : null
+    if (next && next !== document.activeElement) next.focus({ preventScroll: true })
+    const mark = (name ? host.querySelector<HTMLElement>(name) : null) ??
+      (rowName ? host.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(rowName)}"]`) : null)
+    if (!mark || foundSetting) return
+    canvas.scrollTop = scroll
+    const to = scrollFor({ before, after: mark.getBoundingClientRect().top, scroll: canvas.scrollTop, most: canvas.scrollHeight - canvas.clientHeight })
+    if (to.room) host.style.paddingBottom = `${to.room}px`
+    canvas.scrollTop = to.scroll
+  }
+}
+
 function drawSettingsTabContent(): void {
   const host = el('settings-content')
   if (!host) return
@@ -4254,8 +4377,10 @@ function drawSettingsTabContent(): void {
     void runAction('load-releases')
   }
   settingsSearch.stale()
+  const back = holdPlace(host)
   host.innerHTML = settingsTabHtml(settingsTab, search)
   lightFoundSetting()
+  back()
   if (settingsTab === 'game' || settingsTab === 'interface') updateChrome()
   if (settingsTab === 'debug') debugTab.drawn()
 }
@@ -4277,86 +4402,312 @@ function renderWaterSparkleCallout(): string {
     </div>`
 }
 
+function renderFold(id: string, title: string, rows: string[]): string {
+  if (!rows.length) return ''
+  return `
+        <details class="adv-fold" data-fold="${esc(id)}"${openFolds.has(id) ? ' open' : ''}>
+          <summary><span class="adv-fold-title">${esc(title)}</span><span class="adv-fold-count">${rows.length}</span><span class="chevron">${icons.chevron}</span></summary>
+          <div class="flat-rows">${rows.join('')}</div>
+        </details>`
+}
+
+/** The sections of a tab, `underFirst` below the first (what changes with its rows then does not push them). Rows that do nothing now are folded away with the reason on each; a filter shows all it finds. */
+function renderLayout(id: SettingsTab, found?: (key: string, title: string) => boolean, underFirst = ''): string {
+  const row = (key: string): string =>
+    key === 'display_mode' ? renderFieldByKey(key) + renderDisplaySelectorRow() : renderFieldByKey(key)
+  return (settingsLayout[id] ?? [])
+    .map((section, n) => {
+      const rows = (keys: string[]): string[] => keys.map(row).filter(Boolean)
+      let body: string
+      if (found) {
+        body = rows([...section.keys, ...(section.more ?? [])].filter(key => found(key, section.title))).join('')
+        if (body) body = `<div class="flat-rows">${body}</div>`
+      } else {
+        const fold = foldSection(section, key => getFieldDimState(key).disabled)
+        const shown = rows(fold.shown)
+        body = (shown.length ? `<div class="flat-rows">${shown.join('')}</div>` : '') +
+          renderFold(`${id}-${n}-more`, 'More options', rows(fold.more)) +
+          renderFold(`${id}-${n}-idle`, 'Not used with your current choices', rows(fold.idle))
+      }
+      return body && `
+      <div class="adv-section">
+        <h3 class="adv-section-title">${esc(section.title)}</h3>
+        ${body}
+      </div>${n ? '' : underFirst}`
+    })
+    .join('')
+}
+
+/** The tool's settings a tab has, while its mode is chosen. */
+function renderExternal(tool: ExternalTool, where: ExternalField['tab']): string {
+  if (!external || fgMode(config.launch) !== tool) return ''
+  const card = { nvidia: isNvidiaGpu(), rtx50: isRtx50Gpu(), streamline: mfgStatus?.streamline, maker: fgMaker(fgState()), values: external.values }
+  const locked = gameRuns() ? ' disabled' : ''
+  const rows = externalFields.filter(f => f.tool === tool && f.tab === where && externalUsed(f, card)).map(f => {
+    const value = external!.values[f.id]
+    const id = `ext-${f.id.replaceAll('.', '-')}`
+    const keep = f.ownNames ? ' data-no-i18n' : ''
+    const control = f.kind === 'choice' && f.choices!.length > 3
+      ? `<select id="${id}" class="select-native" data-ext="${f.id}"${locked}>${[['default', 'Auto'], ...f.choices!].map(([v, name], n) =>
+          `<option value="${v}"${(value ?? 'default') === v ? ' selected' : ''}${n ? keep : ''}>${esc(name)}</option>`).join('')}</select>`
+      : f.kind === 'choice'
+      ? `<div class="segmented" role="group" aria-label="${esc(f.label)}">${[['default', 'Auto'], ...f.choices!].map(([v, name], n) =>
+          `<button type="button" class="seg-btn" data-ext="${f.id}" data-ext-value="${v}" aria-pressed="${(value ?? 'default') === v}"${n ? keep : ''}${locked}>${esc(name)}</button>`).join('')}</div>`
+      : f.kind === 'switch'
+      ? `<div class="segmented" role="group" aria-label="${esc(f.label)}">${(['default', 'off', 'on'] as const).map(v =>
+          `<button type="button" class="seg-btn" data-ext="${f.id}" data-ext-value="${v}" aria-pressed="${(value ?? 'default') === v}"${locked}>${{ default: 'Auto', off: 'Off', on: 'On' }[v]}</button>`).join('')}</div>`
+      : `<div class="num-wrap ${f.unit ? 'has-unit' : ''}">
+          <input id="${id}" class="input" type="number" data-ext="${f.id}" value="${esc(value ?? '')}" min="${f.min}" max="${f.max}" step="${f.step}" placeholder="${esc(f.placeholder ?? '')}"${locked}>
+          ${f.unit ? `<span class="num-unit">${f.unit}</span>` : ''}
+        </div>`
+    return `
+      <div class="setting-row${value === undefined ? '' : ' is-modified'}" data-row-key="${f.id}">
+        <div class="setting-info">
+          <div class="setting-label-row"><label class="setting-label"${control.includes(`id="${id}"`) ? ` for="${id}"` : ''}>${esc(f.label)}</label><span class="mod-dot" title="Modified from default"></span></div>
+          <p class="setting-desc">${esc(f.description)}</p>
+        </div>
+        <div class="setting-control-cell${f.kind === 'number' ? ' num-cell' : ''}">${control}</div>
+      </div>`
+  })
+  const name = tool === 'optiscaler' ? 'OptiScaler' : 'MFG-Unlocker'
+  const file = tool === 'optiscaler' ? external.optiscalerFile : external.unlockerFile
+  // OptiScaler.ini, [Menu]: "without this option OptiScaler will disable all FG features".
+  const menuOff = tool === 'optiscaler' && where === 'framegen' && external.values['opti.Menu.OverlayMenu'] === 'off'
+    ? `<div class="fg-note is-warn"><p>OptiScaler’s menu is switched off in its file. Its frame generation needs it.</p><span class="fg-note-acts"><button type="button" class="btn sm primary" data-ext="opti.Menu.OverlayMenu" data-ext-value="default"${locked}>Turn on</button></span></div>`
+    : ''
+  return `
+      <div class="adv-section">
+        <h3 class="adv-section-title" data-no-i18n>${name}</h3>
+        ${menuOff}<div class="flat-rows">${rows.join('')}</div>
+        <p class="setting-desc ext-file" data-no-i18n>${esc(t('Kept in {0}’s own file. Everything else in it is changed only in its menu ({1}) while you play.',
+          name, tool === 'optiscaler' ? 'Insert' : 'Backspace'))}<br><code>${esc(file)}</code></p>
+      </div>`
+}
+
+/** OptiScaler can put a model of its own before the one chosen here. */
+function optiModelNote(key: string): string {
+  if (key !== 'dlss_preset' || !config.launch.optiscalerXefg || external?.values['opti.DLSS.RenderPresetOverride'] !== 'on') return ''
+  return `<p class="setting-desc mfg-status" data-state="off">OptiScaler has its own DLSS model set, which goes before this one.</p>
+        <button type="button" class="btn sm" data-ext="opti.DLSS.RenderPresetOverride" data-ext-value="default">Use the model chosen here</button>`
+}
+
+const FG_MODE_TEXT: Record<FgMode, { name: string; about: string }> = {
+  normal: { name: 'Normal', about: 'The game’s own frame generation: DLSS, AMD FSR or Intel XeSS. No wrapper or unlocker is loaded.' },
+  optiscaler: { name: 'OptiScaler', about: 'Intel XeSS makes the frames, through OptiScaler and dlssg-to-xefg: 2× to 6×.' },
+  mfg: { name: 'MFG', about: 'MFG-Unlocker: DLSS up to 4×, or Intel XeSS up to 6×.' },
+}
+
+const FG_NAMES: Record<FgMaker, string> = {
+  off: 'Off', auto: 'Auto', dlss: 'DLSS', fsr: 'AMD FSR', xess: 'Intel XeSS', xemfg: 'XeMFG', optiscaler: 'Intel XeSS',
+}
+
+function fgModeBlocked(mode: FgMode): string {
+  return mode === 'optiscaler' ? getFieldDimState('optiscalerXefg').offHint ?? '' : ''
+}
+
+/** Only the mode changes. What was chosen in the others, and the game's own settings, stay for the way back. */
+function chooseFgMode(mode: FgMode): void {
+  if (!FG_MODES.includes(mode) || mode === fgMode(config.launch) || fgModeBlocked(mode)) return
+  Object.assign(config.launch, modeChanges(mode))
+  void saveConfig().catch(() => undefined)
+  settleFrameCounts()
+  flashSaved(`Saved · ${FG_MODE_TEXT[mode].name}`)
+  refreshSettingsViewPreservingFocus()
+}
+
+function chooseFgMaker(maker: FgMaker): void {
+  if (!fgMakers(fgMode(config.launch), isNvidiaGpu()).includes(maker) || fgMakerBlocked(maker)) return
+  const change = makerChanges(maker, fgState())
+  Object.assign(config.launch, change.launch)
+  if (Object.keys(change.launch).length) void saveConfig().catch(() => undefined)
+  for (const [key, value] of Object.entries(change.settings)) saveTitleSetting(key, value)
+  settleFrameCounts()
+  flashSaved(`Saved · ${FG_NAMES[maker]}`)
+  refreshSettingsViewPreservingFocus()
+}
+
+/** The three ways to start the game. Exactly one is on. */
+function renderFgModes(): string {
+  const now = fgMode(config.launch)
+  return `
+    <div class="fg-modes" role="radiogroup" aria-label="Launch mode">${FG_MODES.map(mode => {
+      const why = mode === now ? '' : fgModeBlocked(mode)
+      return `
+      <button type="button" class="fg-mode" role="radio" aria-checked="${mode === now}" data-fg-mode="${mode}"${why ? ' disabled' : ''}>
+        <strong>${FG_MODE_TEXT[mode].name}</strong>
+        <span>${esc(why || FG_MODE_TEXT[mode].about)}</span>
+      </button>`
+    }).join('')}
+    </div>`
+}
+
+function fgMakerBlocked(maker: FgMaker): string {
+  if (maker === 'xemfg' && config.launch.dlssInt8 !== 'off') return 'Not together with DLSS INT8. Choose XeSS as its frame generation engine instead.'
+  if (maker === 'dlss' && !dlssMost()) return 'DLSS makes no frames on this card in this mode.'
+  return ''
+}
+
+/** What makes the frames inside the mode: it stands for Frame Generation's switch, its generator and XeMFG's option. */
+function renderFgMakerRow(): string {
+  const mode = fgMode(config.launch)
+  const makers = fgMakers(mode, isNvidiaGpu())
+  if (makers.length < 2) return ''
+  const now = fgMaker(fgState())
+  const buttons = makers.map(maker => {
+    const why = maker === now ? '' : fgMakerBlocked(maker)
+    return `<button type="button" class="seg-btn" data-fg-maker="${maker}" aria-pressed="${maker === now}"${why ? ` disabled title="${esc(why)}"` : ''}>${FG_NAMES[maker]}</button>`
+  }).join('')
+  const about = mode === 'mfg' ? 'DLSS keeps NVIDIA’s model. XeMFG makes the frames with Intel XeSS instead.'
+    : mode === 'optiscaler' ? 'Takes the place of DLSS Frame Generation, which stays on in the game.'
+    : 'Auto takes DLSS on GeForce RTX cards and FSR on others.'
+  return `
+    <div class="setting-row" data-row-key="fgMaker">
+      <div class="setting-info">
+        <div class="setting-label-row"><span class="setting-label">Frames made by</span></div>
+        <p class="setting-desc">${about}</p>
+      </div>
+      <div class="setting-control-cell"><div class="segmented" role="group" aria-label="Frames made by">${buttons}</div></div>
+    </div>`
+}
+
+/** How many frames for each real one, with only what the chosen way can do. */
+function renderFgMultiplierRow(): string {
+  const now = expectedFrames(fgState())
+  const dim = getFieldDimState('frame_generation')
+  let control: string
+  if (now.maker !== 'xemfg' && now.shows === null) {
+    control = '<span class="fg-fixed">Auto</span>'
+  } else if (now.maker === 'optiscaler') {
+    const field = launchFields.find(f => f.key === 'optiscalerXefgMultiplier')!
+    control = renderSegmentedHtml('option', field.key, String(config.launch.optiscalerXefgMultiplier), optiscalerMultipliers(field.choices!))
+  } else if (now.maker === 'xemfg') {
+    control = now.shows === null
+      ? '<span class="fg-fixed">Auto</span>'
+      : `<div class="segmented" role="group" aria-label="Multiplier">${[2, 3, 4, 5, 6].map(n =>
+          `<button type="button" class="seg-btn" data-ext="mfg.xemfgFrames" data-ext-value="${n}" aria-pressed="${now.shows === n}"${gameRuns() ? ' disabled' : ''}>${n}×</button>`).join('')}</div>`
+  } else {
+    control = renderSegmentedHtml('setting', 'frame_generation', settingValue('frame_generation'), frameGenerationOptions().filter(o => timesOf(o.value)), dim.disabled)
+  }
+  const desc = dim.disabled && dim.offHint ? dim.offHint
+    : now.shows === null ? 'Changes by itself: the dynamic multiplier is on.'
+    : now.maker === 'xemfg' ? 'MFG-Unlocker makes this many frames for each one the game draws. The game itself stays at 2×.'
+    : 'How many frames are shown for each one the game draws. Higher values add generated frames, not real ones.'
+  return `
+    <div class="setting-row${dim.disabled ? ' is-dimmed' : ''}" data-row-key="frame_generation"${dimTitle(dim)}>
+      <div class="setting-info">
+        <div class="setting-label-row"><span class="setting-label">Multiplier</span></div>
+        <p class="setting-desc">${esc(desc)}</p>
+      </div>
+      <div class="setting-control-cell">${control}</div>
+    </div>`
+}
+
+/** What is chosen, what the next start should make of it, who has the say, and what is in the way. */
+function renderFgStatus(): string {
+  const state = fgState()
+  const now = expectedFrames(state)
+  const { maker, asked, shows } = now
+  const mode = fgMode(config.launch)
+  const off = maker === 'off'
+  const nvidia = state.nvidia
+  const notes: { text: string; warn?: boolean; action?: string }[] = []
+  const act = (action: string, label: string): string => `<button type="button" class="btn sm primary" data-action="${action}">${label}</button>`
+  const go = (to: FgMode): string => fgModeBlocked(to) ? '' : `<button type="button" class="btn sm" data-fg-mode="${to}">${FG_MODE_TEXT[to].name}</button>`
+
+  const useFsr = `<button type="button" class="btn sm" data-action="fg-use-fsr">Normal with AMD FSR</button>`
+
+  const conflict = fgConflict(state)
+  if (conflict === 'generator') {
+    notes.push({
+      warn: true,
+      text: t('{0} is chosen as the frame generator, so {1} has nothing to do.', FG_NAMES[maker], FG_MODE_TEXT[mode].name),
+      action: act('fg-use-dlss', 'Use DLSS') + (maker === 'fsr' ? useFsr : ''),
+    })
+  } else if (conflict === 'twice') {
+    notes.push({ warn: true, text: t('The game’s own frame generation is on as well. Only one may make frames.'), action: act('fg-game-off', 'Turn it off') })
+  }
+  if (shows === null) {
+    if (now.target) notes.push({ text: t('{0} changes the multiplier by itself to reach {1} FPS.', now.owner === 'unlocker' ? 'MFG-Unlocker' : 'OptiScaler', now.target) })
+  } else if (maker === 'xemfg' && nvidia && shows && shows !== asked) {
+    notes.push({ text: t('The game asks for {0}×, and {2} turns it into {1}×.', asked, shows, 'MFG-Unlocker') })
+  } else if (maker === 'optiscaler' && nvidia && shows && shows !== asked) {
+    notes.push({ text: t('The game asks for {0}×, and {2} turns it into {1}×.', asked, shows, 'OptiScaler') })
+  }
+  if (mode === 'normal' && !off && now.most < 4) {
+    notes.push({
+      warn: (shows ?? 0) < asked,
+      text: maker === 'fsr' ? t('AMD FSR makes one extra frame for each one the game draws: 2× on every card. For more, choose another mode:') : now.most ? t('Normal makes {0}× at most on your card. For more, choose another mode:', now.most) : t('DLSS makes no frames on this card in this mode.'),
+      action: go('mfg') + go('optiscaler'),
+    })
+  } else if (mode === 'mfg' && !off && !conflict && maker !== 'xemfg' && now.most < 4) {
+    const mfg = nativeMfg()
+    notes.push({ warn: true, text: t(nativeMfgTexts[mfg && mfg !== 'found' ? mfg : 'missing']) })
+  }
+  if (mode !== 'normal' && maker !== 'fsr') notes.push({ text: t('AMD FSR frame generation (2×, every card) runs in Normal mode.'), action: useFsr })
+  if (config.launch.dlssInt8 !== 'off') {
+    if (mode === 'mfg' && !off && nvidia) notes.push({ text: t('DLSS INT8 is on and makes the frames itself, so MFG-Unlocker is not loaded.'), action: act('int8-off', 'Turn off DLSS INT8') })
+    else if (mode === 'normal') notes.push({ text: t('To use OptiScaler, turn off DLSS INT8 first.'), action: act('int8-off', 'Turn off DLSS INT8') })
+  }
+  if (!off && settingValue('upscaler') === 'off') {
+    notes.push({
+      warn: true,
+      text: t('Frame generation needs an upscaler.'),
+      action: '<button type="button" class="btn sm" data-jump-settings="upscaling">Upscaling</button>',
+    })
+  }
+  const needs = maker === 'optiscaler' ? ['optiscaler', 'dlssg-to-xefg', 'xess', 'streamline']
+    : maker === 'xemfg' ? ['mfg', 'xess']
+    : maker === 'fsr' ? ['fsr']
+    : maker === 'xess' ? ['xess']
+    : !off && nvidia ? ['dlss', 'streamline', ...(mode === 'mfg' && !isRtx50Gpu() ? ['mfg'] : [])]
+    : []
+  const missing = runtimesChecked ? packages.filter(pkg => needs.includes(pkg.id) && pkg.status === 'Missing') : []
+  if (missing.length) {
+    notes.push({ warn: true, text: t('Missing runtimes: {0}', missing.map(pkg => pkg.title).join(', ')), action: '<button type="button" class="btn sm primary" data-tab="Runtimes">Runtimes</button>' })
+  }
+  const stack = dlssFgStackState()
+  if (mode === 'mfg' && stack.checked && stack.mfgReady && !stack.mfgCurrent) {
+    notes.push({ text: t('Another MFG-Unlocker version is installed. Update installs v1.8.2.'), action: renderMfgUpdateButton() })
+  }
+  if (gameRuns()) notes.push({ text: t('The game is running. Changes made here count from the next start.') })
+
+  const owner = now.owner === 'unlocker' ? 'MFG-Unlocker' : now.owner === 'optiscaler' ? 'OptiScaler' : 'Tequila'
+  const latency = [
+    ...(nvidia ? [`NVIDIA Reflex: ${t(formatChoiceLabel(settingValue('reflex') === 'default' ? 'Auto' : settingValue('reflex')))}`] : []),
+    // (Behind the game's Streamline the frames keep Reflex, and what OptiScaler takes beside a Radeon or Arc it finds itself.)
+    ...(maker === 'xess' || (maker === 'xemfg' && external && xemfgOwnChain({ nvidia, values: external.values })) ? ['Intel XeLL'] : []),
+  ].join(' · ')
+  const fact = (label: string, value: string): string => value && `<div><dt>${label}</dt><dd data-no-i18n>${esc(value)}</dd></div>`
+  // (On other cards than GeForce the two add-ons do without the game's frame generation, so it asks for none.)
+  const wanted = ['optiscaler', 'xemfg'].includes(maker) ? shows : asked
+  return `
+    <section class="fg-status" aria-label="Frame generation">
+      <dl>
+        ${fact('Selected', off ? t('Off') : `${t(FG_NAMES[maker])}${wanted ? ` · ${wanted}×` : ''}`)}
+        ${fact('Expected at the next start', shows === null ? t('Auto') : shows ? `${shows}×` : t('Off'))}
+        ${off ? '' : fact('Multiplier set by', owner)}
+        ${fact('Latency', latency)}
+      </dl>
+      ${notes.map(n => `<div class="fg-note${n.warn ? ' is-warn' : ''}"><p data-no-i18n>${esc(n.text)}</p>${n.action ? `<span class="fg-note-acts">${n.action}</span>` : ''}</div>`).join('')}
+    </section>`
+}
+
 /** The content of one settings tab; `filter` is what the Advanced tab's own field says. */
 function settingsTabHtml(id: SettingsTab, filter = ''): string {
   if (id === 'graphics') {
     return `
       ${renderWaterSparkleCallout()}
       ${renderShareSettings()}
-      <div class="adv-section">
-        <h3 class="adv-section-title">Display &amp; Window</h3>
-        <div class="flat-rows">${graphicsTabFields
-          .map(key => (key === 'display_mode' ? renderFieldByKey(key) + renderDisplaySelectorRow() : renderFieldByKey(key)))
-          .join('')}</div>
-      </div>`
+      ${renderLayout(id)}`
   }
 
-  if (id === 'hdrfx') {
-    return `
-      <div class="adv-section">
-        <h3 class="adv-section-title">HDR &amp; Color</h3>
-        <div class="flat-rows">${hdrColorFields.map(renderFieldByKey).join('')}</div>
-      </div>
-      <div class="adv-section">
-        <h3 class="adv-section-title">Effects &amp; Weather</h3>
-        <div class="flat-rows">${postfxFields.map(renderFieldByKey).join('')}</div>
-      </div>`
-  }
+  if (id === 'interface') return renderLayout(id) + renderAppearanceSection()
 
-  if (id === 'world') {
-    return `
-      <div class="adv-section">
-        <h3 class="adv-section-title">World Detail &amp; Textures</h3>
-        <div class="flat-rows">${worldFields.map(renderFieldByKey).join('')}</div>
-      </div>
-      <div class="adv-section">
-        <h3 class="adv-section-title">Camera</h3>
-        <div class="flat-rows">${cameraFields.map(renderFieldByKey).join('')}</div>
-      </div>`
-  }
+  if (id === 'framegen') return `${renderFgModes()}${renderLayout(id, undefined, renderFgStatus())}${renderExternal('optiscaler', id)}${renderExternal('mfg', id)}`
 
-  if (id === 'interface') {
-    return `
-      <div class="adv-section">
-        <h3 class="adv-section-title">F10 Menu, F9 Overlay &amp; HUD</h3>
-        <div class="flat-rows">${interfaceOverlayFields.map(renderFieldByKey).join('')}</div>
-      </div>
-      ${renderAppearanceSection()}`
-  }
+  if (id === 'upscaling') return renderUpscalingCallout() + renderDlssRuntimeCallouts() + renderLayout(id) + renderExternal('optiscaler', id)
 
-  if (id === 'upscaling') {
-    return `
-      ${renderUpscalingCallout()}
-      ${renderDlssRuntimeCallouts()}
-      <div class="adv-section">
-        <h3 class="adv-section-title">Upscaler</h3>
-        <div class="flat-rows">${upscalingCoreFields.map(renderFieldByKey).join('')}</div>
-      </div>
-      <div class="adv-section">
-        <h3 class="adv-section-title">Frame Generation &amp; Latency</h3>
-        <div class="flat-rows">${frameGenFields.map(renderFieldByKey).join('')}</div>
-      </div>
-      <div class="adv-section">
-        <h3 class="adv-section-title">Neural Rendering (DLSS 5)</h3>
-        <div class="flat-rows">${neuralRenderingFields.map(renderFieldByKey).join('')}</div>
-      </div>`
-  }
-
-  if (id === 'raytracing') {
-    return `
-      <div class="adv-section">
-        <h3 class="adv-section-title">Ray Tracing &amp; Path Tracing</h3>
-        <div class="flat-rows">${rayTracingCoreFields.map(renderFieldByKey).join('')}</div>
-      </div>
-      <div class="adv-section">
-        <h3 class="adv-section-title">Hardware RT &amp; Diagnostics</h3>
-        <div class="flat-rows">${rayTracingHwFields.map(renderFieldByKey).join('')}</div>
-      </div>
-      <div class="adv-section">
-        <h3 class="adv-section-title">Fallback Lighting (RT Off)</h3>
-        <div class="flat-rows">${rayTracingFallbackFields.map(renderFieldByKey).join('')}</div>
-      </div>`
-  }
+  if (id === 'hdrfx' || id === 'world' || id === 'raytracing') return renderLayout(id)
 
   if (id === 'sound') return `<div class="flat-rows">${soundTabFields.map(renderFieldByKey).join('')}</div>`
 
@@ -4460,26 +4811,14 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
     return words.every(w => hay.includes(w))
   }
 
-  const filterKeys = (keys: string[], groupLabel: string): string =>
-    keys
-      .map(key => {
-        const def = definitions.get(key)
-        if (def && matches(groupLabel, key, def.label, def.description, ...def.choices)) {
-          return renderTitleSettingRow(def)
-        }
-        const lf = launchFields.find(f => f.key === key)
-        if (lf && matches(groupLabel, key, lf.label, lf.description, ...(lf.choices?.map(c => c[1]) ?? []))) {
-          return renderLaunchFieldRow(lf)
-        }
-        return ''
-      })
-      .join('')
-
-  const engineHtml = filterKeys(advancedEngineFields, 'engine performance tuning') +
-    (matches('fast-stream cache on disk', 'clear fast-stream cache directstorage') ? renderFastStreamRow() : '')
-  const overridesHtml =
-    filterKeys(advancedOverrideFields, 'overrides entitlements mfg unlocker') +
-    (matches('shader replacements folder override', 'shaderReplace') ? renderPathSettingRow('shaderReplace') : '')
+  const found = (key: string, title: string): boolean => {
+    if (key === 'shaderReplace') return matches('shader replacements folder override', key)
+    if (key === 'fastStreamCache') return matches('fast-stream cache on disk', 'clear fast-stream cache directstorage')
+    const def = definitions.get(key)
+    if (def) return matches(title, key, def.label, def.description, ...def.choices)
+    const lf = launchFields.find(f => f.key === key)
+    return !!lf && matches(title, key, lf.label, lf.description, ...(lf.choices?.map(c => c[1]) ?? []))
+  }
 
   const advancedDefs = [...definitions.values()].filter(def => def.advanced)
   let untestedCount = 0
@@ -4497,21 +4836,7 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
     })
     .join('')
 
-  let sections = ''
-  if (engineHtml) {
-    sections += `
-      <div class="adv-section">
-        <h3 class="adv-section-title">Engine &amp; Performance Tuning</h3>
-        <div class="flat-rows">${engineHtml}</div>
-      </div>`
-  }
-  if (overridesHtml) {
-    sections += `
-      <div class="adv-section">
-        <h3 class="adv-section-title">Overrides &amp; Entitlements</h3>
-        <div class="flat-rows">${overridesHtml}</div>
-      </div>`
-  }
+  let sections = renderLayout('advanced', words.length ? found : undefined)
   if (untestedGroupsHtml) {
     const isOpen = words.length > 0 || untestedOpen
     sections += `
@@ -4639,7 +4964,8 @@ function syncSliderInPlace(key: string): void {
 }
 
 function refreshSettingsViewPreservingFocus(): void {
-  if (tab !== 'Play' && tab !== 'Settings') return
+  if (tab === 'Settings') drawSettingsTabContent()
+  if (tab !== 'Play') return
   const activeEl = document.activeElement
   const activeCustomRes = activeEl instanceof HTMLElement ? activeEl.dataset.customRes : undefined
   const activeKey =
@@ -4647,8 +4973,7 @@ function refreshSettingsViewPreservingFocus(): void {
       ? activeEl.id || activeEl.dataset.segKey || activeEl.dataset.option || activeEl.dataset.setting
       : undefined
   const activeSegVal = activeEl instanceof HTMLElement ? activeEl.dataset.segValue : undefined
-  if (tab === 'Play') updateQuickGraphics()
-  else drawSettingsTabContent()
+  updateQuickGraphics()
   if (activeCustomRes) {
     document
       .querySelector<HTMLElement>(`input[data-custom-res="${CSS.escape(activeCustomRes)}"]`)
@@ -5445,6 +5770,7 @@ function drawPane(): void {
   const canvas = el('canvas')
   const pane = el('pane')
   if (!canvas || !pane) return
+  if (drawnSettingsTab && el('settings-content')?.childElementCount) settingsPlaces.set(drawnSettingsTab, canvas.scrollTop)
 
   canvas.classList.toggle('is-console', tab === 'Console')
   pane.setAttribute('aria-labelledby', 'tab-' + tab)
@@ -5557,12 +5883,13 @@ async function refreshReady(): Promise<void> {
 
 /** Looks for MFGUnlocker.dll where a start does. The classic engine does not need it. */
 async function refreshMfgStatus(): Promise<void> {
+  void refreshExternal()
   if (config.launch.engine !== 'native') return
   const request = ++mfgRequest
   const next = await invoke<MfgStatus>('mfg_status', { config }).catch(() => undefined)
   if (!next || request !== mfgRequest || JSON.stringify(next) === JSON.stringify(mfgStatus)) return
   mfgStatus = next
-  if (tab === 'Play' || settingsTab === 'upscaling') refreshSettingsViewPreservingFocus()
+  if (tab === 'Play' || settingsTab === 'framegen' || settingsTab === 'upscaling') refreshSettingsViewPreservingFocus()
 }
 
 async function refreshSettings(report = false): Promise<void> {
@@ -5917,7 +6244,7 @@ async function refreshRuntimes(rerender = true): Promise<void> {
       else if (tab === 'Play') {
         updateQuickGraphics()
         updateFactsBar()
-      } else if (tab === 'Settings' && settingsTab === 'upscaling') {
+      } else if (tab === 'Settings' && (settingsTab === 'upscaling' || settingsTab === 'framegen')) {
         drawSettingsTabContent()
         updateChrome()
       } else {
@@ -6051,9 +6378,14 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
   const consoleChange = key === 'console' && typeof value === 'string' && value !== config.launch.console
   Object.assign(config.launch, { [key]: value })
   if (key === 'optiscalerXefg' && value === true) {
+    if (config.launch.dlssInt8 !== 'off') {
+      config.launch.optiscalerXefg = false
+      setNotice('To use OptiScaler, turn off DLSS INT8 first.', true)
+      refreshSettingsViewPreservingFocus()
+      return
+    }
+    // (What makes the frames in MFG mode is kept for the way back.)
     config.launch.useMfgUnlocker = false
-    config.launch.xemfgStandalone = false
-    config.launch.dlssInt8 = 'off'
   }
   if ((key === 'useMfgUnlocker' || key === 'xemfgStandalone') && value === true && config.launch.optiscalerXefg) {
     Object.assign(config.launch, { [key]: false })
@@ -6234,26 +6566,21 @@ async function resetAllSettings(): Promise<void> {
   if (presetDisabled() || !(await askBeforeReset())) return
   const before = structuredClone(config.launch)
   const keys = [
-    ...graphicsTabFields,
+    ...(Object.keys(settingsLayout) as SettingsTab[]).flatMap(tabKeys),
     'display',
-    ...hdrColorFields,
-    ...postfxFields,
-    ...worldFields,
-    ...cameraFields,
-    ...interfaceOverlayFields,
-    ...upscalingTabFields,
-    ...rayTracingTabFields,
     ...soundTabFields,
     ...advancedResetFields(),
   ]
-  if (!(await replaceSettings('reset_settings', undefined, keys.some(launchOptionChanged)))) return
+  if (!(await replaceSettings('reset_settings', undefined, keys.some(launchOptionChanged) || readUiScale() !== UI_SCALE_DEFAULT))) return
   launchBeforeReset = before
+  uiScaleBeforeReset = readUiScale()
   customResOpen = false
   customResDraftW = null
   customResDraftH = null
   customResError = ''
   for (const key of keys) resetLaunchOption(key)
   drawSettingsTabContent()
+  await setUiScale(UI_SCALE_DEFAULT)
   await saveConfig('All settings reset').catch(() => undefined)
 }
 
@@ -6262,6 +6589,7 @@ async function undoReset(): Promise<void> {
   if (!before || !(await replaceSettings('restore_settings_backup'))) return
   config.launch = before
   drawSettingsTabContent()
+  await setUiScale(uiScaleBeforeReset)
   await saveConfig('Previous settings restored').catch(() => undefined)
   settleFrameCounts()
 }
@@ -6328,10 +6656,10 @@ async function importSettings(): Promise<void> {
   refreshSettingsViewPreservingFocus()
 }
 
-function applyBestPreset(): void {
+function applyBestPreset(unlock = false): void {
   const nvidia = isNvidiaGpu()
   if (nvidia) {
-    if (!config.launch.optiscalerXefg && !isRtx50Gpu()) {
+    if (unlock && !config.launch.optiscalerXefg && !isRtx50Gpu()) {
       config.launch.useMfgUnlocker = true
       void saveConfig('MFG-Unlocker: On').catch(() => undefined)
     }
@@ -6361,8 +6689,7 @@ function applyBestPreset(): void {
 }
 
 const advancedResetFields = (): string[] => [
-  ...advancedEngineFields,
-  ...advancedOverrideFields,
+  ...tabKeys('advanced'),
   ...[...definitions.values()].filter(d => d.advanced).map(d => d.key),
 ]
 
@@ -6435,22 +6762,25 @@ async function resetActiveSettingsTab(): Promise<void> {
     customResDraftW = null
     customResDraftH = null
     customResError = ''
-    launchChanged = resetKeys([...graphicsTabFields, 'display'])
+    launchChanged = resetKeys([...tabKeys('graphics'), 'display'])
   } else if (settingsTab === 'hdrfx') {
     tabLabel = 'HDR & FX'
-    launchChanged = resetKeys([...hdrColorFields, ...postfxFields])
+    launchChanged = resetKeys(tabKeys('hdrfx'))
   } else if (settingsTab === 'world') {
     tabLabel = 'World'
-    launchChanged = resetKeys([...worldFields, ...cameraFields])
+    launchChanged = resetKeys(tabKeys('world'))
   } else if (settingsTab === 'interface') {
     tabLabel = 'Interface'
-    launchChanged = resetKeys(interfaceOverlayFields)
+    launchChanged = resetKeys(tabKeys('interface'))
   } else if (settingsTab === 'upscaling') {
     tabLabel = 'Upscaling'
-    launchChanged = resetKeys(upscalingTabFields)
+    launchChanged = resetKeys(tabKeys('upscaling'))
+  } else if (settingsTab === 'framegen') {
+    tabLabel = 'Frame generation'
+    launchChanged = resetKeys(tabKeys('framegen'))
   } else if (settingsTab === 'raytracing') {
     tabLabel = 'Ray Tracing'
-    launchChanged = resetKeys(rayTracingTabFields)
+    launchChanged = resetKeys(tabKeys('raytracing'))
   } else if (settingsTab === 'sound') {
     tabLabel = 'Sound'
     resetKeys(soundTabFields)
@@ -7113,7 +7443,7 @@ function selectTab(next: Tab, focus = false): void {
     renderDevModeTip()
     renderSmtTip()
     const canvas = el('canvas')
-    if (canvas) canvas.scrollTop = 0
+    if (canvas && tab !== 'Settings') canvas.scrollTop = 0
     if (tab === 'Settings' || tab === 'Play') void refreshSettings()
     // (Both read much from the disk. During play what is known already has to do.)
     if (tab === 'Runtimes' && !runtimeBusy) {
@@ -7156,6 +7486,21 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'dismiss-smt-tip':
       dismissSmtTip()
+      break
+    case 'fg-use-dlss':
+      saveTitleSetting('frame_generator', 'dlss')
+      refreshSettingsViewPreservingFocus()
+      break
+    case 'fg-use-fsr':
+      chooseFgMode('normal')
+      chooseFgMaker('fsr')
+      break
+    case 'fg-game-off':
+      saveTitleSetting('frame_generation', 'default')
+      refreshSettingsViewPreservingFocus()
+      break
+    case 'int8-off':
+      setLaunchOptionValue('dlssInt8', 'off')
       break
     case 'dismiss-upscaling-callout':
       dismissUpscalingCallout()
@@ -7326,7 +7671,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
           : ['streamline', 'mfg']
       await installRuntimeIds(toInstall)
       if (isNvidiaGpu()) {
-        applyBestPreset()
+        applyBestPreset(true)
       }
       break
     }
@@ -7987,11 +8332,7 @@ function wireEvents(): void {
 
     try {
       if (button.dataset.uiScale) {
-        writeUiScale(button.dataset.uiScale)
-        for (const b of document.querySelectorAll<HTMLButtonElement>('[data-ui-scale]')) {
-          b.setAttribute('aria-pressed', String(b.dataset.uiScale === button.dataset.uiScale))
-        }
-        await applyUiScale()
+        await setUiScale(button.dataset.uiScale)
         return
       } else if (button.dataset.padSelectStart) {
         padCaptureFailed = false
@@ -8060,8 +8401,6 @@ function wireEvents(): void {
         capturingBind = null
         settingsTab = button.dataset.settingsTab as SettingsTab
         drawSettingsTabContent()
-        const canvas = el('canvas')
-        if (canvas) canvas.scrollTop = 0
       } else if (button.dataset.action) {
         await runAction(button.dataset.action, button)
       } else if (button.dataset.market) {
@@ -8080,6 +8419,12 @@ function wireEvents(): void {
         await runRuntimeAction(button.dataset.runtime, button.dataset.package)
       } else if (button.dataset.openRuntimeFolder !== undefined) {
         await openRuntimeFolderDialog(button.dataset.openRuntimeFolder)
+      } else if (button.dataset.ext && button.dataset.extValue) {
+        await saveExternal(button.dataset.ext, button.dataset.extValue)
+      } else if (button.dataset.fgMode) {
+        chooseFgMode(button.dataset.fgMode as FgMode)
+      } else if (button.dataset.fgMaker) {
+        chooseFgMaker(button.dataset.fgMaker as FgMaker)
       } else if (button.dataset.segKind && button.dataset.segKey && button.dataset.segValue !== undefined) {
         const kind = button.dataset.segKind
         const key = button.dataset.segKey
@@ -8096,7 +8441,9 @@ function wireEvents(): void {
       } else if (button.dataset.revertKind && button.dataset.revertKey) {
         const kind = button.dataset.revertKind
         const key = button.dataset.revertKey
-        if (kind === 'setting') {
+        if (kind === 'model') {
+          chooseModel(key as ModelKey, 'default')
+        } else if (kind === 'setting') {
           saveTitleSetting(key, 'default')
           refreshSettingsViewPreservingFocus()
         } else if (key === 'mfgUnlocker') {
@@ -8152,6 +8499,10 @@ function wireEvents(): void {
     } else if (target.dataset.renderScale !== undefined) {
       saveTitleSetting('upscaler_mode', modeOfPercent(Number(target.value)))
       refreshSettingsViewPreservingFocus()
+    } else if (target.dataset.ext) {
+      void saveExternal(target.dataset.ext, target.value.trim() || 'default')
+    } else if (target.dataset.model) {
+      chooseModel(target.dataset.model as ModelKey, target.value)
     } else if (target.dataset.setting) {
       saveTitleSetting(target.dataset.setting, target.value)
       refreshSettingsViewPreservingFocus()
@@ -8331,6 +8682,9 @@ function wireEvents(): void {
         tokensOpen = (target as HTMLDetailsElement).open
       } else if (target.id === 'advanced-disclosure') {
         untestedOpen = (target as HTMLDetailsElement).open
+      } else if (target.dataset.fold) {
+        if ((target as HTMLDetailsElement).open) openFolds.add(target.dataset.fold)
+        else openFolds.delete(target.dataset.fold)
       } else if (target.id === 'kb-look-disclosure') {
         lookKeysOpen = (target as HTMLDetailsElement).open
       }
@@ -8457,27 +8811,18 @@ function wireEvents(): void {
  * ============================================================================ */
 
 /* ============================================================================
- * UI Scale: the whole page zooms with the window (like a console launcher), so a
- * maximized window on a big screen gets bigger type and controls instead of empty
- * space. Design size 1040x700 = 100 %. A fixed scale can be picked in Appearance.
+ * UI Scale: 100 % until another size is picked in Appearance. With Auto the whole page
+ * zooms with the window (like a console launcher), so a maximized window on a big
+ * screen gets bigger type and controls instead of empty space.
  * ============================================================================ */
 
-const UI_SCALE_KEY = 'tequila.uiScale'
-const UI_SCALE_CHOICES: [string, string][] = [
-  ['auto', 'Auto'],
-  ['0.9', '90%'],
-  ['1', '100%'],
-  ['1.15', '115%'],
-  ['1.3', '130%'],
-]
 let appliedZoom = 0
 
 function readUiScale(): string {
   try {
-    const value = localStorage.getItem(UI_SCALE_KEY)
-    return value && UI_SCALE_CHOICES.some(([v]) => v === value) ? value : 'auto'
+    return uiScaleOf(localStorage.getItem(UI_SCALE_KEY))
   } catch {
-    return 'auto'
+    return UI_SCALE_DEFAULT
   }
 }
 
@@ -8487,6 +8832,15 @@ function writeUiScale(value: string): void {
   } catch {
     // storage unavailable: the choice lasts for this session only
   }
+}
+
+/** The size picked now, or 100 % again, on the page and on its buttons. */
+async function setUiScale(value: string): Promise<void> {
+  writeUiScale(value)
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-ui-scale]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.uiScale === value))
+  }
+  await applyUiScale()
 }
 
 async function autoUiZoom(): Promise<number> {
@@ -8733,7 +9087,7 @@ async function askHardware(): Promise<void> {
   if (tab === 'Play') {
     updateFactsBar()
     updateQuickGraphics()
-  } else if (tab === 'Settings' && (settingsTab === 'upscaling' || settingsTab === 'graphics')) {
+  } else if (tab === 'Settings' && (settingsTab === 'upscaling' || settingsTab === 'framegen' || settingsTab === 'graphics')) {
     drawSettingsTabContent()
   } else if (tab === 'Setup') {
     renderPane()
@@ -8883,12 +9237,15 @@ async function main(): Promise<void> {
 
   applyThemeToDocument(config.theme)
   wireEvents()
+  await applyUiScale()
   renderPane()
   void syncWindowMaxState()
-  void applyUiScale()
+  let resizeTimer = 0
   window.addEventListener('resize', () => {
     void syncWindowMaxState()
-    void applyUiScale()
+    // Auto follows once the window has its size, and not in steps while it is dragged.
+    window.clearTimeout(resizeTimer)
+    if (readUiScale() === 'auto') resizeTimer = window.setTimeout(() => void applyUiScale(), 150)
   })
 
   if (boot.notice) {

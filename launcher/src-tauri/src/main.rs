@@ -9,6 +9,7 @@ mod cpu_profile;
 mod debug_vars;
 mod devmode;
 mod discord_rpc;
+mod external;
 mod flicker_test;
 mod foreground;
 mod game_state;
@@ -691,8 +692,14 @@ fn dev_updates_are_allowed_only_where_the_player_turned_them_on() {
     }
 }
 
+/// A build for testing alone (`TEQUILA_TEST_BUILD` set while it is made) never replaces itself or anything else.
+fn ensure_updates() -> Reply<()> {
+    if option_env!("TEQUILA_TEST_BUILD").is_some() { Err("This test build does not update.".into()) } else { Ok(()) }
+}
+
 #[tauri::command]
 async fn check_update(state: State<'_, Launcher>) -> Reply<updater::UpdateInfo> {
+    ensure_updates()?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || reply(updater::check(allow_dev_updates(&state))))
         .await
@@ -705,6 +712,7 @@ async fn install_update(
     state: State<'_, Launcher>,
     larp_exe: PathBuf,
 ) -> Reply<updater::UpdateInfo> {
+    ensure_updates()?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         reply((|| {
@@ -746,6 +754,7 @@ async fn install_release(
     checksums_url: String,
     from_menu: Option<bool>,
 ) -> Reply<updater::UpdateInfo> {
+    ensure_updates()?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         reply((|| {
@@ -857,6 +866,24 @@ fn game_running(state: State<'_, Launcher>) -> bool {
 #[tauri::command(async)]
 fn mfg_status(config: Config) -> process::MfgStatus {
     process::mfg_status(&config)
+}
+
+/// What OptiScaler and MFG-Unlocker have in their own files, for the frame generation page.
+#[tauri::command(async)]
+fn external_settings(state: State<'_, Launcher>, config: Config) -> external::External {
+    let _lock = state.settings_io.lock().unwrap();
+    external::load(&config)
+}
+
+#[tauri::command(async)]
+fn save_external_setting(state: State<'_, Launcher>, config: Config, id: String, value: String) -> Reply<external::External> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply((|| {
+        // (The tools write their files too while a game runs, and would take this back.)
+        let busy = state.runner.kind().is_some() || game_state::sample(None, None).is_some();
+        ensure!(!busy, "Close the game first: while it runs, change this in the tool's own menu.");
+        external::save(&config, &id, &value)
+    })())
 }
 
 /// Deletes what the native version made from the game's files. Returns the bytes freed.
@@ -1519,6 +1546,8 @@ fn main() {
             clear_shader_cache,
             game_running,
             mfg_status,
+            external_settings,
+            save_external_setting,
             find_saves,
             import_saves,
             discover_external_saves,

@@ -331,6 +331,36 @@ fn update_ini(target_dir: &Path, multiplier: u32, route: Route) -> Result<()> {
     Ok(())
 }
 
+/// The settings the next start in `dir` will have, and their text: the file in use, or the one that waits for the mode.
+pub fn settings_file(dir: &Path) -> (PathBuf, Option<String>) {
+    let (path, saved) = (dir.join(CONFIG_FILE), dir.join(SAVED_CONFIG));
+    let path = if path.is_file() { path } else { saved };
+    let text = read_ini(&path).unwrap_or_default();
+    (path, text)
+}
+
+/// An entry's value, if it is not left to OptiScaler (`auto`).
+pub fn value(text: &str, at: &str, key: &str) -> Option<String> {
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    let found = entries(text).into_iter().rfind(|(section, name, _)| same(section, at) && same(name, key))?.2;
+    (!found.is_empty() && !same(found, "auto")).then(|| found.to_owned())
+}
+
+/// Sets one entry of the player's part of the settings. While the mode is off that is the file which waits for it.
+pub fn set_value(dir: &Path, at: &str, key: &str, value: &str) -> Result<()> {
+    let (path, text) = settings_file(dir);
+    let ours = path.ends_with(SAVED_CONFIG)
+        || read_marker(dir)?.is_some_and(|files| files.iter().any(|file| file.eq_ignore_ascii_case(CONFIG_FILE)));
+    ensure!(ours, "{} belongs to an OptiScaler that Tequila did not set up", path.display());
+    let current = text.unwrap_or_default();
+    ensure!(!current.contains('\0'), "{} is not a text", path.display());
+    let new = merge_ini(&current, &format!("[{at}]\r\n{key}={value}\r\n"));
+    if new != current {
+        atomic_write(&path, &new.chars().map(|c| c as u8).collect::<Vec<_>>())?;
+    }
+    Ok(())
+}
+
 /// Brings the settings of an OptiScaler that Tequila set up in `target_dir` before up to date, when the parts to install
 /// it again are not all there: the files from last time load with the game all the same.
 pub fn refresh_ini(target_dir: &Path, multiplier: u32, route: Route) -> Result<()> {

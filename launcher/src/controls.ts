@@ -724,6 +724,7 @@ export const launchFields: LaunchFieldMeta[] = [
 export const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: 'graphics', label: 'Display' },
   { id: 'upscaling', label: 'Upscaling' },
+  { id: 'framegen', label: 'Frame generation' },
   { id: 'raytracing', label: 'Ray Tracing' },
   { id: 'hdrfx', label: 'HDR & FX' },
   { id: 'world', label: 'World' },
@@ -850,45 +851,6 @@ export const keybindGroups: KeybindGroupMeta[] = [
   },
 ]
 
-/** Player-facing Graphics tab — Display & Window section. */
-export const graphicsTabFields: string[] = [
-  'console',
-  'display_mode',
-  'aspectRatio',
-  'resolution',
-  'aspect_ratio',
-  'supersampling',
-  'stretch',
-  'ultrawide',
-  'allowTearing',
-  'vsync',
-  'frame_rate',
-  'frameCap',
-  'pace',
-  'sync_interval',
-  'scaling_mode',
-  'adapter',
-  'dark_title',
-  'cutscene_bars',
-  'pause_bars',
-]
-
-/** HDR, Exposure & Color section under Graphics. */
-export const hdrColorFields: string[] = [
-  'hdr',
-  'hdr_peak_brightness',
-  'hdr_black_level',
-  'hdr_brightness',
-  'hdr_paper_white',
-  'hdr_brightness_multiplier',
-  'hdr_peak_nits',
-  'dolby_vision',
-  'exposure',
-  'gamma',
-  'color_temperature',
-  'yellow_filter',
-]
-
 // The Aspect ratio choice is adapted from VK (GPL-3.0-or-later, `launcher/src/controls.ts` of 3592afcf, by skuzadev):
 // it only picks a Resolution, which is all that is saved, so it is the same in both engines.
 export const aspectRatios = ['16:9', '16:10', '21:9', '32:10', '32:9', '3:2', '4:3'] as const
@@ -974,151 +936,6 @@ export const dualsenseFields: string[] = [
   'dsHapticsLog',
 ]
 
-/** Post-processing, screen effects & weather toggles shown under Graphics. */
-export const postfxFields: string[] = [
-  'depth_of_field',
-  'vignette',
-  'aim_vignette',
-  'dark_edges',
-  'screen_overlay',
-  'darkening_strength',
-  'heat_haze',
-  'lens_flare',
-  'motion_blur',
-  'motion_blur_limit',
-  'motion_blur_scale',
-  'taa',
-  'fogFilter',
-  'rain_fix',
-  'weather',
-  'sharpShadows',
-]
-
-/** World detail, population & texture streaming shown under Game & Paths. */
-export const worldFields: string[] = [
-  'draw_scale',
-  'crowd_density',
-  'traffic_density',
-  'texture_detail',
-  'consoleDetail',
-  'sharper_textures',
-  'mip_bias',
-]
-
-/** Camera controls shown under Game & Paths. */
-export const cameraFields: string[] = [
-  'first_person',
-  'first_person_fov',
-  'third_person_fov',
-  'first_person_key',
-  'pad_first_person',
-  'first_person_prompt',
-]
-
-/** F10 menu, F9 performance overlay & HUD controls shown under Game & Paths. */
-export const interfaceOverlayFields: string[] = [
-  'f10_style',
-  'menu_key',
-  'perfOverlay',
-  'overlay_mode',
-  'overlay_key',
-  'panel_corner',
-  'panel_scale',
-  'panel_opacity',
-  'perf_alerts',
-  'hidePipelineBanner',
-  'hud_placement',
-  'hud_scale',
-  'camera_notice',
-]
-
-/** Dedicated Upscaling & Frame Gen tab fields. */
-export const upscalingCoreFields: string[] = [
-  'upscaler',
-  'upscaler_mode',
-  'fsr_version',
-  'upscaler_sharpening',
-  'upscaler_sharpener',
-  'dlssPreset',
-  'dlss_preset',
-  'fineHair',
-  'dlssInt8',
-  'dlssInt8FgEngine',
-  'fsr4_int8',
-]
-
-export const frameGenFields: string[] = [
-  'frame_generation',
-  'frame_generator',
-  'fgFillGaps',
-  'cutscene_gate',
-  'optiscalerXefg',
-  'optiscalerXefgMultiplier',
-  'useMfgUnlocker',
-  'xemfgStandalone',
-  'fgCamera',
-  'reflex',
-  'frame_warp',
-  'frame_warp_reach',
-]
-
-export const neuralRenderingFields: string[] = [
-  'neural_rendering',
-  'neural_rendering_scale',
-  'nr_preset',
-  'nr_style',
-  'nr_passes',
-  'nr_color_tone',
-  'nr_intensity',
-  'nr_structure',
-  'nr_tone',
-  'nr_skin',
-]
-
-export const upscalingTabFields: string[] = [
-  ...upscalingCoreFields,
-  ...frameGenFields,
-  ...neuralRenderingFields,
-]
-
-/** Dedicated Ray Tracing & Lighting tab fields. */
-export const rayTracingCoreFields: string[] = [
-  'ray_tracing',
-  'ray_reconstruction',
-  'rrPreset',
-  'rrWater',
-  'rr_preset',
-  'beer_rr',
-  'path_tracing',
-  'standalone_rtao',
-  'full_reflections',
-  'steadyLight',
-  'rtFarObjects',
-  'distant_rt_shadows',
-]
-
-export const rayTracingHwFields: string[] = [
-  'hw_rt_host',
-  'hw_rt_positions',
-  'hw_rt_compact',
-]
-
-export const rayTracingFallbackFields: string[] = [
-  'light_estimate',
-  'neutral_probe',
-  'reflection_estimate',
-  'mirror_light',
-  'fog_cap',
-  'water_light',
-  'shadow_lift',
-]
-
-export const rayTracingTabFields: string[] = [
-  ...rayTracingCoreFields,
-  ...rayTracingHwFields,
-  ...rayTracingFallbackFields,
-]
-
 /** The Sound page, after COROQ 1.5.1 (GPL-3.0-or-later). Only the native engine has it. */
 export const soundTabFields: string[] = [
   'audio_device',
@@ -1145,39 +962,6 @@ export const gameTabLaunchFields: string[] = [
   'allowDevUpdates',
 ]
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
-
-/** Advanced tuning fields moved cleanly out of everyday tabs. */
-export const advancedEngineFields: string[] = [
-  'cpuProfile',
-  'asyncCompute',
-  'lazyPipelines',
-  'subrenderWorkers',
-  'prepareMode',
-  'preload_workers',
-  'record_side',
-  'nvapi_cvv',
-  'leave_out',
-  'mipBias',
-  'streamBudget',
-  'memoryGovernor',
-  'cardBudget',
-  'keptMipsMb',
-  'texturePolicy',
-  'quadPrewarm',
-  'smoothTurns',
-  'rainBarriers',
-  'amdFoliageFix',
-  'rdna2ShadowFix',
-  'fsrFgMotion',
-  'waterSparkles',
-  'amdAgs',
-  'scriptFixes',
-  'preinputPacing',
-  'dstorageCacheGb',
-  'gdeflateCacheMode',
-]
-
-export const advancedOverrideFields: string[] = ['mfgUnlocker', 'ultimateEdition', 'viceCityPack']
 
 /** Friendly player-facing description overrides for common settings.ini fields. */
 export const friendlyDescriptions: Record<string, string> = {
