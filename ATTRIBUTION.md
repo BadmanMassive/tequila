@@ -343,3 +343,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## EngineHook shader tuning in Native
+
+The optional fog sampling rule and container cross-reference in `crates/larp-pack/src/eh_tuning_rows.rs` adapt
+`enginehook-shader-tuning` from [SavageCore/EngineHook](https://github.com/SavageCore/EngineHook)
+(`a0f91fc`, dev `d20f72b`) and [Volteone/EngineHook-Revamped](https://github.com/Volteone/EngineHook-Revamped)
+(`8246067`), GPL-3.0-or-later. The catalog includes Gamerviciado's single-value lamp tile rule and Volteone's
+fine hair pair. Tequila retains its own lamp history and its existing fine hair implementation from Darner,
+based on MochaMishu's LarpSandwich Native (GPL-3.0-or-later).
