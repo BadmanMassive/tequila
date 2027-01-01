@@ -26,6 +26,9 @@
 //! safety"): it is made, used and destroyed under [`crate::dlssfg`]'s lock
 //! of its presenting side.
 
+mod car;
+mod passes;
+
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -75,6 +78,19 @@ struct CreateVersion {
     header: Header,
     version: u32,
 }
+
+/// `FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION_REGISTERDISTORTIONRESOURCE`.
+const DISTORTED_BETWEEN: u64 = 0x0002_0008;
+/// `FFX_API_RESOURCE_STATE_COMMON`.
+const STATE_COMMON: u32 = 1;
+
+/// `ffxConfigureDescFrameGenerationRegisterDistortionFieldResource`.
+#[repr(C)]
+struct DistortedBetween {
+    header: Header,
+    field: Resource,
+}
+const _: () = assert!(size_of::<DistortedBetween>() == 64);
 
 /// `ffxConfigureDescFrameGeneration`.
 #[repr(C)]
@@ -287,6 +303,9 @@ pub(crate) struct Context {
     pub(crate) provider: String,
     /// The card memory it took, in bytes (0: not said).
     pub(crate) memory: u64,
+    flags: u32,
+    ours: passes::Ours,
+    car: Mutex<Option<car::Car>>,
 }
 
 // SAFETY: the runtime's handle, used under [`crate::dlssfg`]'s lock.
@@ -351,10 +370,12 @@ impl Context {
         if let Some(why) = unfit_context(size, render, ffx::surface_format(format)) {
             return Err(format!("the context is not asked for: {why}"));
         }
+        let host = crate::host::host().ok_or("no host device")?;
         let mut backend = ffx::backend().ok_or("no host device")?;
         // The runtime's pick first (FSR 4's frame generation where the card
         // has it), then each FSR 3.x it offers (`ffx::attempts`).
         let offered = ffx::versions(ffx::CREATE_FRAMEGENERATION);
+        let mut ours = passes::Ours::default();
         let (result, mut handle, forced) = ffx::create_with_fallback(&offered, None, |over| {
             // The chain: frame generation -> version -> backend -> [override].
             backend.header.next = over.map_or(std::ptr::null_mut(), |o| &mut o.header);
@@ -372,12 +393,29 @@ impl Context {
             let mut handle: ffx::Context = std::ptr::null_mut();
             // SAFETY: a chain of descriptions that live until the call returns;
             // no allocation callbacks.
-            let result = unsafe { (api.create)(&mut handle, &mut desc.header, std::ptr::null()) };
+            let (result, attempt_ours) = passes::making(
+                &host.device,
+                flags & car::INVERTED != 0,
+                passes::wanted(),
+                || unsafe { (api.create)(&mut handle, &mut desc.header, std::ptr::null()) },
+            );
+            ours = attempt_ours;
             (result, handle)
         });
         if result != OK || handle.is_null() {
             return Err(format!("the context could not be made (FidelityFX {result})"));
         }
+        let car = if ours.car() {
+            match car::Car::new(&host.device) {
+                Ok(c) => Some(c),
+                Err(why) => {
+                    tracing::warn!("FSR FG car-fix mask disabled: {why}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         if let Some(id) = forced {
             tracing::info!(
                 version = offered.iter().find(|(v, _)| *v == id).map_or("?", |(_, n)| n.as_str()),
@@ -397,6 +435,9 @@ impl Context {
             hudless_held: Mutex::new([None, None]),
             provider,
             memory,
+            flags,
+            ours,
+            car: Mutex::new(car),
         })
     }
 
@@ -443,8 +484,49 @@ impl Context {
             }
         }
         let outcome = (|| -> Result<(), String> {
+            let car_field = if self.ours.car() {
+                if let Some(host) = crate::host::host() {
+                    let mut guard = self.car.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(car) = guard.as_mut() {
+                        let of = car::Of {
+                            depth: f.depth,
+                            motion: f.vectors,
+                            render: f.render,
+                            motion_scale: f.vectors_scale.map(|v| if v == 0.0 { 1.0 } else { v }),
+                            flags: self.flags,
+                            angle: f.fov,
+                            reset: f.reset,
+                        };
+                        // SAFETY: live device and open command list; textures stay alive until list completes.
+                        match unsafe { car.find(&host.device, list, &of) } {
+                            Ok(tex) => Some(tex),
+                            Err(why) => {
+                                tracing::debug!("fgcar skipped frame: {why}");
+                                None
+                            }
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let mut distortion = self.ours.car().then(|| DistortedBetween {
+                header: Header::new(DISTORTED_BETWEEN),
+                field: car_field
+                    .as_ref()
+                    .map_or(Resource::NONE, |tex| ffx::resource(tex, STATE_COMMON)),
+            });
             let configure = Configure {
-                header: Header::new(ffx::CONFIGURE_FRAMEGENERATION),
+                header: Header {
+                    kind: ffx::CONFIGURE_FRAMEGENERATION,
+                    next: distortion
+                        .as_mut()
+                        .map_or(std::ptr::null_mut(), |d| (&raw mut d.header).cast()),
+                },
                 swap_chain: f.swap_chain,
                 present_callback: std::ptr::null(),
                 present_callback_context: std::ptr::null_mut(),
@@ -800,5 +882,19 @@ mod tests {
         }
         // SAFETY: plain device health query.
         unsafe { device.GetDeviceRemovedReason() }.unwrap();
+    }
+
+    #[test]
+    fn fg_car_and_edge_passes_are_opt_in_by_default() {
+        assert!(!super::passes::Ours::default().car());
+        assert!(super::passes::Ours { hidden: true, mixed: true }.car());
+        assert!(!super::passes::Ours { hidden: true, mixed: false }.car());
+    }
+
+    #[test]
+    #[ignore = "requires a D3D12 device"]
+    fn car_pipelines_create_on_hardware() {
+        let host = crate::host::host().expect("host D3D12 device unavailable");
+        let _car = super::car::Car::new(&host.device).expect("Car::new failed on hardware");
     }
 }
