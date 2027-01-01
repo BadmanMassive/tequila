@@ -4606,6 +4606,26 @@ button.fact-item:hover {
   color: var(--text-2);
 }
 
+.ask-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0 0 12px;
+}
+
+.ask-facts dt {
+  color: var(--text-2);
+}
+
+.ask-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ask-dialog .ask-warn {
+  color: var(--warn);
+}
+
 .ask-never {
   display: flex;
   align-items: center;

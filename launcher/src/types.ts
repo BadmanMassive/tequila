@@ -2,7 +2,7 @@ export type PathTracing = 'off' | 'lite' | 'full'
 export type Values = Record<string, string>
 export type Tab = 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Marketplace' | 'Trophies' | 'Console'
 
-export type ProcessKind = 'play' | 'shaders' | 'profile'
+export type ProcessKind = 'play' | 'shaders' | 'profile' | 'prebuildFastStream'
 /** Upkeep of the Fast-Stream Cache, by the same runner. Answered by `fast-stream-cache`. */
 export type FastStreamKind = 'fastStreamSize' | 'clearFastStream'
 export type SettingsTab =
@@ -436,6 +436,9 @@ export interface FastStreamCache {
   freedBytes: number
   /** Files another program holds, which stay. */
   failedFiles: number
+  /** Where it lies, and the free bytes of that drive. */
+  folder: string
+  freeDiskBytes: number | null
 }
 
 /** Whether a start finds the file with which the native engine makes 3x and 4x on an RTX 40. */

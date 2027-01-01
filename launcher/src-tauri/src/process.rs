@@ -34,6 +34,8 @@ pub enum Kind {
     FastStreamSize,
     /// Deletes the Fast-Stream Cache. Starts no program.
     ClearFastStream,
+    /// Fills the Fast-Stream Cache, up to its size, from the game's files and without the game.
+    PrebuildFastStream,
 }
 
 impl Kind {
@@ -44,6 +46,7 @@ impl Kind {
             Self::Profile => "NVIDIA Shader Profile",
             Self::FastStreamSize => "Fast-Stream Cache Size",
             Self::ClearFastStream => "Clear Fast-Stream Cache",
+            Self::PrebuildFastStream => "Pre-build Fast-Stream Cache",
         }
     }
 }
@@ -858,8 +861,27 @@ fn enginehook_options(launch: &config::LaunchOptions, amd: bool) -> Vec<(&'stati
     all
 }
 
+/// Those of [`enginehook_options`] that are the Fast-Stream Cache's.
+fn fast_stream_options(launch: &config::LaunchOptions) -> impl Iterator<Item = (&'static str, &'static str)> {
+    enginehook_options(launch, false).into_iter().filter(|(name, _)| name.starts_with("LARP_PC_GDEFLATE_"))
+}
+
+/// The folder the player chose for the Fast-Stream Cache, while that is on.
+fn fast_stream_folder_env(child: &mut Command, debug: &[(String, String)], config: &Config) -> Result<()> {
+    let dir = &config.paths.fast_stream_dir;
+    if config::gdeflate_cache_gb(&config.launch.gdeflate_cache_mode).is_some() && !dir.as_os_str().is_empty() {
+        config::validate_path("fastStreamDir", dir)?;
+        unless_given(child, debug, "LARP_PC_GDEFLATE_DIR", &dir.to_string_lossy());
+    }
+    Ok(())
+}
+
 /// The Fast-Stream Cache's own folder in the cache folder.
 const FAST_STREAM_DIR: &str = "gdeflate";
+const FAST_STREAM_OFF: &str = "Turn on Native Mode and the Fast-Stream Cache to pre-build it.";
+const FAST_STREAM_CANCELLED: &str = "Pre-build canceled. What was made is kept, and the next one resumes there.";
+/// The exit code of a pre-build that was asked to stop (`STOPPED` in `native/`'s `render/gdeflate_prebuild.rs`).
+const FAST_STREAM_STOPPED: i32 = 3;
 const FAST_STREAM_RUNNING: &str = "TEQUILA is still running. Close it before clearing the Fast-Stream Cache.";
 
 /// What the Fast-Stream Cache holds, and what was deleted of it.
@@ -874,6 +896,9 @@ struct FastStream {
     freed_bytes: u64,
     /// Files another program holds, which stay.
     failed_files: u64,
+    /// Where it lies, and what is free on that drive.
+    folder: PathBuf,
+    free_disk_bytes: Option<u64>,
 }
 
 /// What the store names its files: `gdeflate-v1.journal`, `gdeflate-v1-000000.data`. Only those are counted and deleted.
@@ -1240,6 +1265,17 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     // On by itself. The pack holds two more programs for it, so preparation has to hear of "off" as well.
     if native::chosen(config) && !launch.fine_hair {
         unless_given(&mut child, &debug, "LARP_PC_RENDER_HAIR", "0");
+    }
+    if kind == Kind::PrebuildFastStream {
+        ensure!(native::chosen(config) && config::gdeflate_cache_gb(&launch.gdeflate_cache_mode).is_some(), FAST_STREAM_OFF);
+        // The size and the folder are those Play has, where the Debug tab has others too.
+        for (name, value) in fast_stream_options(launch) {
+            unless_given(&mut child, &debug, name, value);
+        }
+        fast_stream_folder_env(&mut child, &debug, config)?;
+        // (It refuses where mods change the textures, and so has to know of those Play leaves out.)
+        crate::mods::library::leave_out(&mut child, root);
+        return Ok(child);
     }
     if kind == Kind::Shaders && native::chosen(config) {
         child
@@ -1641,13 +1677,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         for (name, value) in enginehook_options(launch, settings::amd_gpu()) {
             unless_given(&mut child, &debug, name, value);
         }
-        if config::gdeflate_cache_gb(&launch.gdeflate_cache_mode).is_some()
-            && !paths.fast_stream_dir.as_os_str().is_empty()
-        {
-            config::validate_path("fastStreamDir", &paths.fast_stream_dir)?;
-            let dir = paths.fast_stream_dir.to_string_lossy().into_owned();
-            unless_given(&mut child, &debug, "LARP_PC_GDEFLATE_DIR", &dir);
-        }
+        fast_stream_folder_env(&mut child, &debug, config)?;
         if launch.fsr_fg_motion {
             child.env("LARP_FSR_FG_MOTION", "1");
         }
@@ -1829,7 +1859,7 @@ impl Findings {
         if let Some(why) = text.strip_prefix("Error: ").map(str::trim).filter(|why| !why.is_empty()) {
             self.error = Some(why.to_owned());
         }
-        self.unknown_prepare |= (lower.contains("prepare-shaders") || lower.contains("--prepare-mode") || lower.contains("--native"))
+        self.unknown_prepare |= (lower.contains("prepare-shaders") || lower.contains("prebuild-fast-stream") || lower.contains("--prepare-mode") || lower.contains("--native"))
             && (lower.contains("unrecognized subcommand")
                 || lower.contains("unknown command")
                 || lower.contains("unexpected argument")
@@ -2097,12 +2127,18 @@ impl Runner {
     }
 
     pub fn stop(&self) -> Result<()> {
+        self.end(false)
+    }
+
+    fn end(&self, at_once: bool) -> Result<()> {
         let mut active = self.active.lock().unwrap();
         if active.kind.is_some() {
             active.cancelled = true;
             active.stopped.get_or_insert_with(Instant::now);
-            if let Some(dir) = &active.embed_dir {
-                let _ = write_embed_action(dir, "quit");
+            let told = active.embed_dir.as_deref().is_some_and(|dir| write_embed_action(dir, "quit").is_ok());
+            // It writes down what it has made so far, and ends ([`Runner::stop_overdue`] if it does not).
+            if told && !at_once && active.kind == Some(Kind::PrebuildFastStream) {
+                return Ok(());
             }
             if let Some(child) = active.child.as_mut()
                 && child.try_wait()?.is_none()
@@ -2122,13 +2158,15 @@ impl Runner {
     /// Stops a `tequila.exe` that was asked to end and is still there after [`native::ENDS_WITHIN`]. Whether it was.
     fn stop_overdue(&self) -> Result<bool> {
         let mut active = self.active.lock().unwrap();
-        if active.child.is_none() || active.stopped.is_none_or(|at| at.elapsed() <= native::ENDS_WITHIN) {
+        // (What a pre-build has waiting to be written, a slow drive takes minutes for.)
+        let patience = if active.kind == Some(Kind::PrebuildFastStream) { 6 * native::ENDS_WITHIN } else { native::ENDS_WITHIN };
+        if active.child.is_none() || active.stopped.is_none_or(|at| at.elapsed() <= patience) {
             return Ok(false);
         }
         // (The native game has its time to save from here on.)
         active.stopped = None;
         drop(active);
-        self.stop().map(|()| true)
+        self.end(true).map(|()| true)
     }
 
     /// Sends "play" (Play now) or "quit" (Cancel) to an active embedded native preparation stage.
@@ -2172,7 +2210,8 @@ impl Runner {
         }
         let runner = self.clone();
         let started = thread::Builder::new().name("fast-stream-cache".into()).spawn(move || {
-            let found = FastStream::of(&folder, clear);
+            let found = FastStream { free_disk_bytes: native::free(&folder), ..FastStream::of(&folder, clear) };
+            let found = FastStream { folder, ..found };
             if clear {
                 *runner.active.lock().unwrap() = Active::default();
             }
@@ -2231,6 +2270,10 @@ impl Runner {
         if kind == Kind::Play && !changes.is_empty() {
             settings::save(&config.paths.data_dir, &changes)?;
         }
+        if kind == Kind::PrebuildFastStream {
+            // (Also a game that this launcher did not start: it has the store open.)
+            ensure!(crate::game_state::sample(None, None).is_none(), native::RUNNING);
+        }
         let mut first = prepare_command(&config, &root, kind)?;
         if benchmark {
             ensure!(kind == Kind::Play, "Only a start of the game can be a benchmark");
@@ -2250,7 +2293,7 @@ impl Runner {
             let lost = DEVICE_LOST.swap(false, Ordering::Relaxed);
             details = crash_details(&mut first, lost, off, chosen);
         }
-        if matches!(kind, Kind::Play | Kind::Shaders) && native::chosen(&config) {
+        if matches!(kind, Kind::Play | Kind::Shaders | Kind::PrebuildFastStream) && native::chosen(&config) {
             let inherited = given("LARP_LOG_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
             first.envs(native::environment(&config, &logs, inherited));
             let dir = logs.join("native-embed");
@@ -2413,6 +2456,8 @@ impl Runner {
             let message = if active.cancelled {
                 if kind == Kind::Play {
                     "Game stopped".into()
+                } else if kind == Kind::PrebuildFastStream {
+                    FAST_STREAM_CANCELLED.into()
                 } else {
                     "Operation canceled".into()
                 }
@@ -2424,6 +2469,11 @@ impl Runner {
                     Ok(report) if report.exit.success() && benchmark => "Benchmark finished".into(),
                     Ok(report) if report.exit.success() && testing => "Benchmark v2 finished".into(),
                     Ok(report) if report.exit.success() => format!("{} finished", kind.label()),
+                    Ok(report) if kind == Kind::PrebuildFastStream && report.exit.code() == Some(FAST_STREAM_STOPPED) => FAST_STREAM_CANCELLED.into(),
+                    Ok(report) if kind == Kind::PrebuildFastStream && report.unknown_prepare => {
+                        output.status.failed = true;
+                        "Pre-building the Fast-Stream Cache requires a newer TEQUILA core (tequila.exe). Update or rebuild tequila.exe.".into()
+                    }
                     Ok(report) if kind == Kind::Profile && report.exit.code() == Some(3) => {
                         "NVIDIA shader profile needs no changes".into()
                     }
@@ -2511,6 +2561,9 @@ impl Runner {
             }
             Kind::Profile => {
                 first.arg("nvprofile");
+            }
+            Kind::PrebuildFastStream => {
+                first.arg("prebuild-fast-stream").arg(&config.paths.game_dir);
             }
             // (Answered by `Runner::fast_stream`, before there is a command.)
             Kind::FastStreamSize | Kind::ClearFastStream => anyhow::bail!("{} starts no program", kind.label()),
@@ -2664,6 +2717,8 @@ impl Runner {
             output.game_runs(child_pid, "Game running");
         } else if output.status.kind == Kind::Profile {
             output.message("Applying NVIDIA shader profile");
+        } else if output.status.kind == Kind::PrebuildFastStream {
+            output.message("Pre-building the Fast-Stream Cache");
         } else if !output.status.message.starts_with("Translating") {
             output.message("Preparing shaders");
         }
@@ -2707,7 +2762,7 @@ impl Runner {
                 if let Some(follow) = &mut follow {
                     follow.read_starter(&line.text);
                 }
-                if output.status.kind == Kind::Shaders {
+                if matches!(output.status.kind, Kind::Shaders | Kind::PrebuildFastStream) {
                     let lower = line.text.to_ascii_lowercase();
                     if let Some((done, total)) = progress(&line.text) {
                         output.status.done = Some(done);
@@ -4671,6 +4726,88 @@ mod tests {
     }
 
     #[test]
+    fn every_size_of_natives_fast_stream_cache_is_prebuilt_and_none_while_it_is_off() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        shader_fixture(&root);
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let drive = temp.path().join("other-ssd");
+        fs::create_dir_all(&drive).unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game.clone(),
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                fast_stream_dir: drive.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let asked = |config: &Config| prepare_command(config, &root, Kind::PrebuildFastStream);
+        config.launch.engine = config::ENGINE_NATIVE.into();
+        for mode in config::GDEFLATE_CACHE_MODES {
+            config.launch.gdeflate_cache_mode = mode.into();
+            assert_eq!(asked(&config).is_ok(), mode != config::GDEFLATE_CACHE_OFF, "{mode}");
+            if let Ok(child) = asked(&config) {
+                let size = child.get_envs().find(|(key, _)| *key == "LARP_PC_GDEFLATE_GB").and_then(|(_, value)| value?.to_str());
+                assert_eq!(size, config::gdeflate_cache_gb(mode));
+            }
+        }
+        let child = asked(&config).unwrap();
+        let of = |name: &str| child.get_envs().find(|(key, _)| *key == name).and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
+        // The store Play opens: the same size, in the same folder.
+        let play = prepare_command(&config, &root, Kind::Play).unwrap();
+        for name in ["LARP_PC_GDEFLATE_CACHE", "LARP_PC_GDEFLATE_ENCODE", "LARP_PC_GDEFLATE_GB", "LARP_PC_GDEFLATE_DIR", "LARP_GAME_DIR", "LARP_CACHE_DIR"] {
+            let played = play.get_envs().find(|(key, _)| *key == name).and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
+            assert!(played.is_some() && of(name) == played, "{name}");
+        }
+        assert_eq!((of("LARP_PC_GDEFLATE_GB").as_deref(), of("LARP_PC_GDEFLATE_DIR")), (Some("full"), Some(drive.to_string_lossy().into_owned())));
+        assert!(child.get_args().next().is_none(), "nothing that would start the game");
+        config.launch.engine = config::ENGINE_CLASSIC.into();
+        assert!(asked(&config).unwrap_err().to_string().contains("Native Mode"));
+        // The name the page starts it by, and the progress it reads.
+        assert_eq!(serde_json::to_value(Kind::PrebuildFastStream).unwrap(), "prebuildFastStream");
+        assert_eq!(progress("PROGRESS 250/1000 Pre-building the Fast-Stream Cache, 25 %, 40.2 GB written"), Some((250, 1000)));
+    }
+
+    /// Cancel and Stop leave it the time to write down what it has made; only one that does not end is stopped.
+    #[cfg(windows)]
+    #[test]
+    fn a_prebuild_is_asked_to_stop_and_not_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Runner::default();
+        let child = command("cmd.exe").arg("/k").stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+        *runner.active.lock().unwrap() = Active {
+            kind: Some(Kind::PrebuildFastStream),
+            child: Some(child),
+            embed_dir: Some(dir.path().into()),
+            ..Active::default()
+        };
+        let runs = || runner.active.lock().unwrap().child.as_mut().unwrap().try_wait().unwrap().is_none();
+        assert!(runner.native_progress_action("play").is_err());
+        runner.stop().unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join("action.txt")).unwrap(), "quit");
+        assert!(runner.active.lock().unwrap().cancelled && runs());
+        // (Longer than another program has: a slow drive may have much to write.)
+        let back = |by: Duration| runner.active.lock().unwrap().stopped = Instant::now().checked_sub(by);
+        back(2 * native::ENDS_WITHIN);
+        assert!(!runner.stop_overdue().unwrap() && runs());
+        back(7 * native::ENDS_WITHIN);
+        assert!(runner.stop_overdue().unwrap());
+        assert!(!runner.active.lock().unwrap().child.as_mut().unwrap().wait().unwrap().success());
+    }
+
+    #[test]
+    fn a_core_that_cannot_prebuild_yet_is_recognized() {
+        let mut findings = Findings::default();
+        findings.read("error: unrecognized subcommand 'prebuild-fast-stream'");
+        assert!(findings.unknown_prepare);
+    }
+
+    #[test]
     fn amd_ags_is_asked_for_only_on_an_amd_card() {
         let ags = |on, amd| {
             let launch = config::LaunchOptions { amd_ags: on, ..Default::default() };
@@ -4727,7 +4864,7 @@ mod tests {
         assert!(made.status.success());
         let held = File::options().read(true).share_mode(0).open(folder.join("gdeflate-v1-000001.data")).unwrap();
         let cleared = FastStream::of(&folder, true);
-        assert_eq!(cleared, FastStream { files: 1, bytes: 3, cleared: true, removed_files: 1, freed_bytes: 5, failed_files: 1 });
+        assert_eq!(cleared, FastStream { files: 1, bytes: 3, cleared: true, removed_files: 1, freed_bytes: 5, failed_files: 1, ..Default::default() });
         assert!(saves.join("gdeflate-v1.journal").is_file());
         drop(held);
         assert_eq!(FastStream::of(&folder, true).removed_files, 1);

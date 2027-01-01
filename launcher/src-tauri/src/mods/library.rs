@@ -3314,6 +3314,12 @@ pub(crate) fn prepare(cmd: &mut std::process::Command, root: &Path) -> Result<()
     super::sync::before_play(root);
     Ok(())
 }
+/// For a program that only looks at the mods: leaves them out where [`prepare`] would, and changes nothing else.
+pub(crate) fn leave_out(cmd: &mut std::process::Command, root: &Path) {
+    if root.join("ModLibrary").exists() && read(root).is_ok_and(|l| l.safe || l.active == "Vanilla") {
+        cmd.env("LARP_NO_MODS", "1");
+    }
+}
 pub(crate) fn session(root: &Path, success: bool) -> Result<()> {
     let _held = super::hold_changes();
     // A bisect run is an experiment: it says nothing about the player's setup.

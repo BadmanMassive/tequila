@@ -18,6 +18,7 @@ import { CUSTOM_RES_BOUNDS, parseCustomResolution } from './custom-resolution'
 import { closeReleaseNotes, openReleaseNotes } from './release-notes-dialog'
 import { askBeforeReset } from './reset-dialog'
 import { askForTestPassword } from './test-lock-dialog'
+import { askBeforePrebuild } from './fast-stream-dialog'
 import { allowsNative, parseResolution, recommendedPresetFor, upscalerModeChoices } from './preset'
 import { asyncComputeNote, withoutAsyncOn } from './async-compute'
 import { agreeMultiplier, optiscalerFollows } from './optiscaler-multiplier'
@@ -238,6 +239,8 @@ let clearingFastStream = false
 let fastStream: FastStreamCache | undefined
 /** The cache folder whose Fast-Stream Cache was measured last. */
 let fastStreamOf: string | undefined
+/** Whoever waits for the answer to the last look. */
+let fastStreamAnswer: (() => void) | undefined
 let runtimeLoading = false
 let runtimeProgress: RuntimeProgress | undefined
 let updateInfo: UpdateInfo | undefined
@@ -1549,12 +1552,15 @@ const CLEAR_SHADERS_HINT = 'Delete the compiled shaders and pipelines of both en
 const PREPARE_NATIVE_SHADERS_HINT = 'Convert the game\'s shaders and build native pipelines ahead of play'
 const FAST_STREAM_HINT =
   'Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.'
+const PREBUILD_HINT =
+  'Fills the cache now instead of while you play. Optional: you can also play right away. Cancel and resume anytime.'
 
 function getPageTitleHtml(): string {
   if (tab === 'Setup') return t('PC <b>Setup</b>')
   if (tab !== 'Play') return esc(tab)
   if (gameRuns()) return 'Playing'
   if (process?.active && process.kind === 'shaders') return t('Preparing <b>shaders</b>')
+  if (process?.active && process.kind === 'prebuildFastStream') return t('Pre-building Fast-Stream Cache')
   if (!ready) return t('Set up <b>TEQUILA</b>')
   return t('Ready to <b>play</b>')
 }
@@ -1612,6 +1618,10 @@ function updateTopbarLiveChip(): void {
               : ''
           label.textContent = `Shaders${pct}`
         }
+      } else if (process.kind === 'prebuildFastStream') {
+        label.textContent = nativeProgress && !nativeProgress.indeterminate
+          ? `${nativeProgress.title} · ${nativeProgress.percent}%`
+          : 'Pre-building Fast-Stream Cache'
       } else {
         label.textContent = 'NV Profile…'
       }
@@ -1693,6 +1703,8 @@ function updateChrome(): void {
               : ''
           statusText.textContent = `Shaders${pct}`
         }
+      } else if (process.kind === 'prebuildFastStream') {
+        statusText.textContent = `Preparing · ${nativeProgress && !nativeProgress.indeterminate ? `${nativeProgress.percent}%` : '…'}`
       } else {
         statusText.textContent = 'NV Profile…'
       }
@@ -1763,6 +1775,10 @@ function updateChrome(): void {
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-action="clear-fast-stream-ask"]')) {
     btn.disabled = clearShadersDisabled()
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-action="prebuild-fast-stream-ask"]')) {
+    btn.hidden = !mayPrebuild()
+    btn.disabled = prebuildDisabled()
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-runtime]')) {
     btn.disabled = isBusyProcess() || runtimeBusy || updateInstalling || btn.dataset.unavailable === 'true'
@@ -2172,6 +2188,7 @@ function updateHeroFastStream(): void {
   const wrap = el('hero-fast-stream')
   const select = el<HTMLSelectElement>('hero-fast-stream-mode')
   const folderBtn = el<HTMLButtonElement>('hero-fast-stream-folder')
+  const prebuildBtn = el<HTMLButtonElement>('hero-fast-stream-prebuild')
   const folderLabel = el('hero-fast-stream-folder-label')
   if (!wrap || !select) return
 
@@ -2184,6 +2201,10 @@ function updateHeroFastStream(): void {
   select.disabled = !native || busy
   wrap.classList.toggle('is-active', active)
   wrap.classList.toggle('is-dim', !native)
+  if (prebuildBtn) {
+    prebuildBtn.hidden = !mayPrebuild()
+    prebuildBtn.disabled = prebuildDisabled()
+  }
 
   if (folderBtn && folderLabel) {
     folderBtn.hidden = !active
@@ -2366,7 +2387,7 @@ function updateNativePrepDrawer(): void {
   const drawer = el('native-prep-drawer')
   if (!drawer) return
   const np = nativeProgress
-  const show = !!np && !!process?.active && (process.kind === 'play' || process.kind === 'shaders')
+  const show = !!np && !!process?.active && (process.kind === 'play' || process.kind === 'shaders' || process.kind === 'prebuildFastStream')
   drawer.hidden = !show
   if (!show || !np) return
 
@@ -3230,6 +3251,7 @@ function renderFastStreamRow(): string {
       </div>
       <div class="setting-control-cell">
         <span class="setting-desc" id="fast-stream-size">${fastStreamSize()}</span>
+        ${mayPrebuild() ? `<button type="button" class="btn sm" data-action="prebuild-fast-stream-ask" title="${PREBUILD_HINT}"${prebuildDisabled() ? ' disabled' : ''}>${icons.shaders}<span>Pre-build Cache</span></button>` : ''}
         <button type="button" class="btn sm" data-action="clear-fast-stream-ask"${clearShadersDisabled() ? ' disabled' : ''}>${icons.clearShaders}<span>Clear Fast-Stream Cache</span></button>
       </div>
     </div>`
@@ -5031,7 +5053,7 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
   const found = (key: string, title: string): boolean => {
     if (key === 'shaderReplace') return matches('shader replacements folder override', key)
     if (key === 'fastStreamDir') return matches('fast-stream cache folder directstorage ssd drive', key)
-    if (key === 'fastStreamCache') return matches('fast-stream cache on disk', 'clear fast-stream cache directstorage')
+    if (key === 'fastStreamCache') return matches('fast-stream cache on disk', 'clear fast-stream cache directstorage pre-build cache')
     const def = definitions.get(key)
     if (def) return matches(title, key, def.label, def.description, ...def.choices)
     const lf = launchFields.find(f => f.key === key)
@@ -6426,6 +6448,34 @@ async function measureFastStream(): Promise<void> {
   await invoke<void>('start_process', { config, kind, changes: {} }).catch(() => { fastStreamOf = undefined })
 }
 
+/** Every size can be filled before play. With a cap, what is seen everywhere comes first. */
+function mayPrebuild(): boolean {
+  return config.launch.gdeflateCacheMode !== 'off'
+}
+
+function prebuildDisabled(): boolean {
+  return config.launch.engine !== 'native' || clearShadersDisabled() || !config.paths.larpExe || !config.paths.gameDir
+}
+
+/** Looks at the cache and its drive now. Goes on without an answer after a while. */
+async function lookAtFastStream(): Promise<void> {
+  fastStreamOf = undefined
+  const answer = new Promise<void>(resolve => { fastStreamAnswer = resolve })
+  await measureFastStream()
+  await Promise.race([answer, new Promise(resolve => setTimeout(resolve, 3000))])
+  fastStreamAnswer = undefined
+}
+
+async function askPrebuildFastStream(): Promise<void> {
+  if (!mayPrebuild() || prebuildDisabled() || document.querySelector('dialog[open]')) return
+  setNotice()
+  await configQueue
+  await lookAtFastStream()
+  const folder = fastStream?.folder ?? config.paths.fastStreamDir
+  const go = await askBeforePrebuild({ size: config.launch.gdeflateCacheMode, folder, free: fastStream?.freeDiskBytes ?? undefined, have: fastStream?.bytes }, formatBytes)
+  if (go && mayPrebuild()) await launchProcess('prebuildFastStream')
+}
+
 function askClearFastStream(): void {
   if (clearShadersDisabled()) return
   setNotice(
@@ -6457,6 +6507,7 @@ async function clearFastStream(): Promise<void> {
 
 function showFastStream(state: FastStreamCache): void {
   fastStream = state
+  fastStreamAnswer?.()
   const size = el('fast-stream-size')
   if (size) size.textContent = fastStreamSize()
   if (!state.cleared) return
@@ -7796,6 +7847,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'clear-shaders':
       await clearShaders()
+      break
+    case 'prebuild-fast-stream-ask':
+      await askPrebuildFastStream()
       break
     case 'clear-fast-stream-ask':
       askClearFastStream()
@@ -9340,6 +9394,9 @@ function mountShell(): void {
                     <button type="button" class="btn sm teq-fast-stream-folder" id="hero-fast-stream-folder" data-pick="fastStreamDir" title="Choose SSD folder for Fast-Stream Cache" hidden>
                       ${icons.folder}<span id="hero-fast-stream-folder-label">Default SSD</span>
                     </button>
+                    <button type="button" class="btn sm teq-fast-stream-folder" id="hero-fast-stream-prebuild" data-action="prebuild-fast-stream-ask" title="${PREBUILD_HINT}" hidden>
+                      ${icons.shaders}<span>Pre-build Cache</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -9476,6 +9533,9 @@ async function main(): Promise<void> {
           void refreshFlickerTest()
           void refreshSettings()
           if (tab === 'Setup') void refreshSetup()
+        } else if (process.kind === 'prebuildFastStream') {
+          fastStreamOf = undefined
+          void measureFastStream()
         } else if (process.kind === 'shaders' && tab === 'Setup') {
           void refreshSetup()
         }
