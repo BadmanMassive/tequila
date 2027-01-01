@@ -241,6 +241,7 @@ fn write(mut disk: Disk, hear: &Receiver<Msg>, batch: u64) {
     disk.settle();
     let mut saved = Instant::now();
     let mut next = None;
+    let mut full = false;
     loop {
         let msg = match next.take() {
             Some(msg) => msg,
@@ -274,7 +275,11 @@ fn write(mut disk: Disk, hear: &Receiver<Msg>, batch: u64) {
                 disk.commit(puts);
                 disk.shared.queued.fetch_sub(bytes, Relaxed);
                 if let Some(e) = &disk.failed {
-                    tracing::debug!("GDeflate store: {e}");
+                    if matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded) && !std::mem::replace(&mut full, true) {
+                        tracing::warn!(refused = disk.stats.refused, keeps_free_mib = disk.keeps_free() >> 20, "GDeflate store: nothing more is written for now: {e}");
+                    } else {
+                        tracing::debug!("GDeflate store: {e}");
+                    }
                 }
                 if saved.elapsed() > USE_EVERY {
                     save_use(&mut disk, &mut saved);

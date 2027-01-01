@@ -527,6 +527,11 @@ impl Disk {
         Ok(bytes)
     }
 
+    /// What puts leave free on the drive.
+    pub fn keeps_free(&self) -> u64 {
+        self.limits.keep_free
+    }
+
     fn disk_has(&self, need: u64, beside: u64) -> bool {
         need == 0 || (self.limits.free)(&self.dir).is_none_or(|free| free >= need.saturating_add(beside))
     }
