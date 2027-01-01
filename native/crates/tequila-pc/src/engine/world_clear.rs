@@ -3,7 +3,7 @@
 //! The title makes the steps of a frame's simulation into a graph once: each step names those it waits for. One places people in the world, one
 //! clears the world where a teleport or a script asked for that, and two later ones wait for both. But neither of the two waits for the other, so
 //! they run at once on two threads. The clearing then gives back entries of a pool that the other is filling, and meets some that are half made.
-//! [`super::late_mark`] keeps it from the half-made ones; this keeps the two apart.
+//! `LARP_FIX_HALF_PLACED` ([`super::stability_fixes`]) keeps it from the half-made ones; this keeps the two apart.
 //!
 //! The clearing now waits for the placing: the graph gets that one line more as it is made, by the title's own function. It goes where the title,
 //! with the clearing's step just made and on top of its stack, asks for the step on top; the placing's step lies in the frame of the function that

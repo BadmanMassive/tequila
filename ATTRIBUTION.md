@@ -467,3 +467,7 @@ Making the whole Fast-Stream Cache before play (`native/crates/tequila-pc/src/re
 - **EngineHook** 3.4.0 by SavageCore and the EngineHook contributors (GPL-3.0-or-later): the same place, in its title fix "Trees at every distance" (`sites/title-fixes.toml`, `tree_stand_in_factor`), which Xiaohu names as a source.
 - **EngineHook** (GPL-3.0-or-later) informed the off-thread release of acceleration-structure tile heaps in `field.rs`. No code was taken over.
 - **EngineHook**, GPL-3.0-or-later, informed the slot `+0x3F0` contract for opt-in D3D12 Variable Rate Shading Tier 1 in `render/shading_rate.rs`, `render/objects.rs` and `render/recorder.rs`. No code was taken over.
+
+## Stability fixes of the title in Native
+
+- **EngineHook** (GPL-3.0-or-later): what is wrong in the title, where, and how it is put right, for compute passes with more rows than D3D12 allows (its tall dispatches), lamps that share a shadow map, the size of the indirect light cache, the corners of the view in double precision and placed things that are marked before they are made (its title fixes), and a save that is waited for before the game is put aside (its title saves). Checked against the title's code and written for Native in `native/crates/tequila-pc/src/engine/stability_fixes/` (`LARP_FIX_*`).

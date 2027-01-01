@@ -76,8 +76,6 @@ mod jobpool;
 pub(crate) mod joinwake;
 mod kind_lookup;
 mod lamp_sort;
-mod late_mark;
-mod light_cache;
 mod light_halves;
 mod loads;
 mod model_check;
@@ -135,6 +133,7 @@ mod small;
 mod sound_flags;
 mod spins;
 mod split;
+mod stability_fixes;
 mod steady_areas;
 mod steady_reflections;
 mod streamed_geom_eh;
@@ -444,7 +443,6 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // SAFETY: by contract.
     unsafe {
         many_doors::install(base);
-        late_mark::install(base);
         world_clear::install(base);
         script_end::install(base);
     }
@@ -456,7 +454,6 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     bones::install(base);
     near_detail::install(base);
     water_glass::install(base);
-    light_cache::install(base);
     script_rate::install(base);
     loads::install(base);
     first_speed::install(base);
@@ -478,6 +475,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Only on AMD processors from Zen to Zen 4, and not with `LARP_MASKED_STORES=0`.)
     // SAFETY: by contract.
     unsafe { masked_stores::install(base) };
+    // (Each on unless its own `LARP_FIX_*=0`.)
+    // SAFETY: by contract.
+    unsafe { stability_fixes::install(base) };
     // (Behind all the others, for it only listens: they compare the engine's own code first, and `gradient` changes one of the places it listens at.)
     // SAFETY: by contract.
     unsafe { crate::journal::listens(base) };
