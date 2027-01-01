@@ -393,16 +393,16 @@ pub(crate) fn menu_key_name() -> String {
     choices.iter().find(|c| c.value == vk).map_or_else(|| "F10".into(), |c| key_name(c.text))
 }
 
-/// Whether only ANR makes so many pictures to a frame (5x and 6x).
-fn only_by_anr(def: &Setting, to: Pick) -> bool {
+/// Whether so many pictures to a frame (5x and 6x) are only for ANR, and for DLSS on a card that makes them by itself.
+fn past_4x(def: &Setting, to: Pick) -> bool {
     to.is_some_and(|i| def.choices[i].value > 3.0)
 }
 
-/// Whether somebody else has the key of this choice (or no generator but ANR so many pictures), so that the menu passes it over. (After VK v0.9.1's `shortcut_conflict`, GPL-3.0-or-later. The
+/// Whether somebody else has the key of this choice (or the generator does not make so many pictures), so that the menu passes it over. (After VK v0.9.1's `shortcut_conflict`, GPL-3.0-or-later. The
 /// default is always to be had, so that there is a way back.)
 fn taken(def: &Setting, to: Pick) -> bool {
     if def.target == Target::FrameGeneration {
-        return only_by_anr(def, to) && !render::generate::anr_is_chosen();
+        return past_4x(def, to) && !to.is_some_and(|i| render::generate::makes_past_4x(def.choices[i].value as u32));
     }
     let vk = to.map_or(0, |i| def.choices[i].value as u8);
     if def.target == Target::MenuKey {
@@ -1360,11 +1360,13 @@ mod anr_tests {
     }
 
     #[test]
-    fn five_and_six_times_are_anr_s_alone_and_it_is_marked_as_experimental() {
+    fn five_and_six_times_are_not_for_everybody_and_anr_is_marked_as_experimental() {
         let frames = shown("frame_generation", None);
-        let words: Vec<_> = (0..frames.def.choices.len()).filter(|&i| only_by_anr(frames.def, Some(i))).map(|i| frames.def.choices[i].text).collect();
+        let words: Vec<_> = (0..frames.def.choices.len()).filter(|&i| past_4x(frames.def, Some(i))).map(|i| frames.def.choices[i].text).collect();
         assert_eq!(words, ["5x", "6x"]);
-        assert!(!only_by_anr(frames.def, None));
+        assert!(!past_4x(frames.def, None));
+        // (No card has said anything in a test.)
+        assert!((0..frames.def.choices.len()).all(|i| taken(frames.def, Some(i)) == past_4x(frames.def, Some(i))));
         for key in ["upscaler", "frame_generator"] {
             let row = shown(key, Some("anr"));
             assert!(["ANR (Experimental)", "ANR (not installed)"].contains(&text(&row, row.pick).as_str()), "{key}");

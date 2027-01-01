@@ -690,6 +690,9 @@ impl State {
             if !generate::fewer(who, each, &why) {
                 g.failures += 1;
             }
+            if g.failures == ENOUGH && generate::rather_4x(who, each, &why) {
+                g.failures = 0;
+            }
             if g.failures == ENOUGH {
                 let helps = if who == Generator::Dlss { " (a newer nvngx_dlssg.dll in the folder dlss beside the program may help)" } else { "" };
                 generate::give_up(who, format!("{ENOUGH} failures one after the other, the last: {why}{helps}"));

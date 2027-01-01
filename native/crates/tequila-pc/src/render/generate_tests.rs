@@ -36,6 +36,14 @@ fn the_menu_says_who_makes_fewer_than_were_chosen() {
 }
 
 #[test]
+fn each_one_s_scale_ends_where_it_does() {
+    // (No library of a player's in a test.)
+    assert_eq!([Generator::Dlss, Generator::Anr, Generator::Fsr, Generator::Xess].map(super::cap), [5, 5, 3, 3]);
+    // At 4x and below, and for the others, there is nothing less to try before one is given up. (6x would change what the other tests are told.)
+    assert!(!super::rather_4x(Generator::Dlss, 3, "") && !super::rather_4x(Generator::Anr, 5, ""));
+}
+
+#[test]
 fn a_frame_s_pictures_come_at_even_steps_and_its_own_last() {
     for each in 1..=5 {
         let (mut pace, now) = steady(24);
@@ -367,8 +375,10 @@ fn a_point_is_where_the_other_camera_sees_it() {
 /// The game asks DLSS for 3x and something else makes the pictures: the menu says what was counted, else what it was set to, and never one for the other.
 #[test]
 fn the_menu_says_who_makes_them_in_the_place_of_dlss() {
-    let said = |optiscaler, xemfg, counted, set| super::in_place_of_dlss(3, optiscaler, xemfg, counted, set).unwrap_or_default();
-    assert_eq!(super::in_place_of_dlss(3, false, false, Some(3), Some(5)), None);
+    let said = |optiscaler: bool, xemfg, counted, set| super::in_place_of_dlss(3, optiscaler.then_some("Intel XeSS"), xemfg, counted, set).unwrap_or_default();
+    assert_eq!(super::in_place_of_dlss(3, None, false, Some(3), Some(5)), None);
+    assert_eq!(super::in_place_of_dlss(2, Some("AMD FSR"), false, Some(2), Some(2)).unwrap(), "Frame generation: 2x shown by OptiScaler with AMD FSR");
+    assert_eq!(super::in_place_of_dlss(6, Some("NVIDIA DLSS"), false, None, None).unwrap(), "Frame generation: 6x asked for; OptiScaler makes them with NVIDIA DLSS");
     for xemfg in [false, true] {
         // What was counted goes before what was set.
         for set in [None, Some(5)] {

@@ -56,7 +56,7 @@ settings: `larp-game` has a test that compares the two tables. Native has more b
 | `rr_mode` | not needed: no effect in the classic version either | `larp-hle/settings/menu.rs` |
 | `rr_preset`, `exposure` | native's own: they work here | `render/rr.rs`, `laid.rs` |
 | the engine's graphics settings (quality of shadows, light, water, trees and so on, some 80 rows) | same: put into the engine's block, with the same ones held where a value breaks the picture | `settings/mod.rs`, `held.rs`, `late.rs` |
-| `frame_generation`, `frame_generator` | same: DLSS, FSR and XeSS; 3x and 4x of DLSS as the card, its driver and the player's unlocker allow. Changed in play, not at the next start | `render/generate.rs`, `dlssg.rs`, `fsrfg.rs`, `xefg.rs`, `unlock.rs` |
+| `frame_generation`, `frame_generator` | same: DLSS, FSR and XeSS; 3x and 4x of DLSS as the card, its driver and the player's unlocker allow, 5x and 6x with DLSS by itself on an RTX 50 and with ANR. Changed in play, not at the next start | `render/generate.rs`, `dlssg.rs`, `fsrfg.rs`, `xefg.rs`, `unlock.rs` |
 | `reflex`, `frame_warp`, `frame_warp_reach` | same | `render/reflex.rs`, `warp.rs` |
 | `depth_of_field`, `vignette`, `aim_vignette`, `dark_edges`, `heat_haze` | same, and at once: the classic version needs a new start for four of them | `engine/effects.rs` |
 | `texture_detail`, `draw_scale`, `crowd_density`, `traffic_density`, `yellow_filter` | same | `engine/mod.rs`, `draw_distance.rs`, `crowds.rs`, `color_filter.rs` |

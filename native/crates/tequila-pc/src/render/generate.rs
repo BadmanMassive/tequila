@@ -19,8 +19,11 @@ use windows::core::Interface;
 use super::textures::Tex;
 use crate::d3d::err;
 
-/// The most there are to each of the engine's frames, by anybody but ANR.
+/// The most there are to each of the engine's frames, by anybody but ANR and DLSS by itself.
 pub(super) const MOST: u32 = 3;
+/// DLSS's most (6x), on a card whose driver or Streamline says that it makes so many: an RTX 50. What the card says is the limit, this is only the
+/// end of the scale ([`super::unlock::cap`]: fewer with a player's library).
+pub(super) const MOST_BY_DLSS: u32 = 5;
 /// ANR's most.
 const MOST_BY_ANR: u32 = tequila_anr::MOST_BETWEEN;
 
@@ -158,7 +161,7 @@ pub(super) fn offered_by_anr(most: Result<u32, String>) {
 
 /// So many the driver offers of DLSS's for the card by itself, and so many are asked for at the most since it refused more.
 static BY_ITSELF: AtomicU32 = AtomicU32::new(0);
-static REFUSED_ABOVE: AtomicU32 = AtomicU32::new(MOST);
+static REFUSED_ABOVE: AtomicU32 = AtomicU32::new(MOST_BY_DLSS);
 
 /// How many DLSS makes to a frame, and how many of them the driver offers for the card by itself ([`super::unlock`]).
 pub(super) fn offered(most: Result<(u32, u32), String>) {
@@ -180,6 +183,16 @@ pub(super) fn fewer(who: Generator, each: u32, why: &str) -> bool {
         tracing::warn!("frame generation: DLSS does not make {each} pictures to a frame ({why}): {itself} from here on, as the driver offers");
     }
     fewer
+}
+
+/// It failed too often with `each` pictures to a frame: whether 4x is left to try before it is given up, where the driver offered more.
+pub(super) fn rather_4x(who: Generator, each: u32, why: &str) -> bool {
+    let less = who == Generator::Dlss && each > MOST;
+    if less {
+        REFUSED_ABOVE.store(MOST, Relaxed);
+        tracing::warn!("frame generation: DLSS fails with {each} pictures to a frame ({why}): {MOST} from here on");
+    }
+    less
 }
 
 #[cfg(test)]
@@ -277,16 +290,16 @@ pub(crate) fn rests_in_cutscenes() -> bool {
     NOT_IN_CUTSCENES.load(Relaxed)
 }
 
-/// What a player is told where somebody makes the pictures in DLSS's place. OptiScaler puts a number of its own in the place of ours, in Streamline:
-/// what it shows is `counted` there, and before that there is only what the launcher `set` it to. Without Streamline it gets ours. The unlocker has a
-/// number of its own too.
-fn in_place_of_dlss(asked: u32, optiscaler: bool, xemfg: bool, counted: Option<u32>, set: Option<u32>) -> Option<String> {
+/// What a player is told where somebody makes the pictures in DLSS's place. `optiscaler`: with what it makes them. It puts a number of its
+/// own in the place of ours, in Streamline: what it shows is `counted` there, and before that there is only what the launcher `set` it to.
+/// Without Streamline it gets ours. The unlocker has a number of its own too.
+fn in_place_of_dlss(asked: u32, optiscaler: Option<&str>, xemfg: bool, counted: Option<u32>, set: Option<u32>) -> Option<String> {
     Some(match (optiscaler, counted, set) {
-        (true, Some(shows), _) if shows == asked => format!("Frame generation: {shows}x shown by OptiScaler with Intel XeSS"),
-        (true, Some(shows), _) => format!("Frame generation: {asked}x is asked for, OptiScaler shows {shows}x"),
-        (true, None, Some(set)) => format!("Frame generation: {asked}x asked for; OptiScaler is set to {set}x, not counted yet"),
-        (true, None, None) => format!("Frame generation: {asked}x asked for; OptiScaler makes them with Intel XeSS"),
-        (false, ..) if xemfg => format!("Frame generation: {asked}x asked for; MFG Unlocker makes them with Intel XeSS"),
+        (Some(with), Some(shows), _) if shows == asked => format!("Frame generation: {shows}x shown by OptiScaler with {with}"),
+        (Some(_), Some(shows), _) => format!("Frame generation: {asked}x is asked for, OptiScaler shows {shows}x"),
+        (Some(_), None, Some(set)) => format!("Frame generation: {asked}x asked for; OptiScaler is set to {set}x, not counted yet"),
+        (Some(with), None, None) => format!("Frame generation: {asked}x asked for; OptiScaler makes them with {with}"),
+        (None, ..) if xemfg => format!("Frame generation: {asked}x asked for; MFG Unlocker makes them with Intel XeSS"),
         _ => return None,
     })
 }
@@ -321,7 +334,7 @@ pub(crate) fn status() -> String {
         Ok(made) if optiscaler || xemfg => {
             let through = super::streamline::has_window();
             let (counted, set) = (counted(made + 1, COUNTED.load(Relaxed)), super::unlock::optiscaler_set_to());
-            in_place_of_dlss(made + 1, optiscaler, xemfg, counted.filter(|_| through), set.filter(|_| through)).unwrap_or_default()
+            in_place_of_dlss(made + 1, optiscaler.then(super::unlock::optiscaler_makes_with), xemfg, counted.filter(|_| through), set.filter(|_| through)).unwrap_or_default()
         }
         Ok(made) if made < asked => format!("Frame generation: {}x by {name}, the most it does on this card{}", made + 1, instead()),
         Ok(made) => format!("Frame generation: {}x by {name}{}", made + 1, instead()),
@@ -348,7 +361,28 @@ pub(super) fn asked() -> (u32, Generator) {
         super::anr::begin();
     }
     let who = generator();
-    (if who == Generator::Anr { count } else { count.min(MOST) }, who)
+    (count.min(cap(who)), who)
+}
+
+/// The end of each one's scale. How many it makes on this card is another matter ([`wanted_by`]).
+fn cap(who: Generator) -> u32 {
+    match who {
+        Generator::Anr => MOST_BY_ANR,
+        Generator::Dlss => super::unlock::cap(),
+        Generator::Fsr | Generator::Xess => MOST,
+    }
+}
+
+/// How many DLSS makes to a frame on this card, as far as is known now.
+fn dlss_most() -> Result<u32, String> {
+    DLSS.offers().map(|most| super::streamline::most(most).min(REFUSED_ABOVE.load(Relaxed)))
+}
+
+/// Whether the one that is chosen makes `count` pictures to a frame, more than [`MOST`], for the menu: ANR, or DLSS by itself on a card that says so.
+/// (OptiScaler puts a number of its own in the place of ours.)
+pub(crate) fn makes_past_4x(count: u32) -> bool {
+    let by_dlss = || generator() == Generator::Dlss && !super::unlock::optiscaler_xefg_active() && dlss_most().is_ok_and(|most| count <= most);
+    anr_is_chosen() || by_dlss()
 }
 
 /// Intel's are asked for, and can be had: the window's buffers are to be its. (Also while none are made: it is not made anew for each cutscene.)
@@ -370,7 +404,7 @@ pub(super) fn wanted_by((count, who): (u32, Generator)) -> Result<u32, String> {
         return Ok(0);
     }
     allowed(count, || match who {
-        Generator::Dlss => DLSS.offers().map(|most| super::streamline::most(most).min(REFUSED_ABOVE.load(Relaxed))),
+        Generator::Dlss => dlss_most(),
         Generator::Fsr => FSR.offers(),
         Generator::Anr => anr_offers(),
         Generator::Xess => super::xefg::why_not().map_or_else(|| Ok(super::xefg::most()), Err),

@@ -17,7 +17,7 @@
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use super::super::dlss_inputs::{says, screen_opt2};
-use super::super::generate::{Generator, Inputs, MOST, View};
+use super::super::generate::{Generator, Inputs, MOST_BY_DLSS, View};
 use super::super::streamline::{Constants, Extent, Recovery, Tag, Tags};
 use super::generated::copy_all;
 use super::*;
@@ -208,7 +208,7 @@ impl Flow {
     /// them were DLSS's. (Behind presents without, it counts those too.)
     fn counts(&mut self, makes: bool, shown: u32) -> u32 {
         let before = std::mem::replace(&mut self.on, makes);
-        if makes && before { shown.saturating_sub(1).min(4 * (MOST + 1)) } else { 0 }
+        if makes && before { shown.saturating_sub(1).min(4 * (MOST_BY_DLSS + 1)) } else { 0 }
     }
 }
 
