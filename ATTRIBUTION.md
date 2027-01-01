@@ -384,3 +384,10 @@ The optional fog sampling rule and container cross-reference in `crates/larp-pac
 (`8246067`), GPL-3.0-or-later. The catalog includes Gamerviciado's single-value lamp tile rule and Volteone's
 fine hair pair. Tequila retains its own lamp history and its existing fine hair implementation from Darner,
 based on MochaMishu's LarpSandwich Native (GPL-3.0-or-later).
+## Offline shader verification
+The software-only shader tests in **EngineHook** ([SavageCore/EngineHook](https://github.com/SavageCore/EngineHook),
+`d20f72b`) and **EngineHook Revamped** ([Volteone/EngineHook-Revamped](https://github.com/Volteone/EngineHook-Revamped),
+`8246067`) informed `tools/ssa_diff_prover`. Their `crates/enginehook-decompiler/tests` demonstrate DXIL validation,
+WARP dispatch and draw tests, and output readback. Tequila's implementation compares two compiled programs using
+reflected layouts and deterministic inputs. Credit also goes to Gamerviciado and the Darner contributors for
+related work in this project family. These upstream projects are licensed under GPL-3.0-or-later.
