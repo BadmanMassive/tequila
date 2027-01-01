@@ -503,10 +503,10 @@ thread_local! {
 
 /// The thread's block of the program's (nought: it has none).
 fn block() -> usize {
+    // (A test's thread has none of the program's, also where another test said that this is the program.)
     #[cfg(test)]
-    if TEST_BLOCK.get() != 0 {
-        return TEST_BLOCK.get();
-    }
+    return TEST_BLOCK.get();
+    #[cfg(not(test))]
     super::thread_block()
 }
 
