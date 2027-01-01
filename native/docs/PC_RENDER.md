@@ -1721,6 +1721,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | switch | |
 |---|---|
 | `LARP_INDIRECT_MESH=0` | Leave the per-instance mesh call untouched at startup. `off` also restores indirect execution for all batches. |
+| `LARP_PC_MAP_RESOLUTION=1` | Experimental. Render pause map targets at the selected output size when it is smaller than the UI plane and has the same aspect ratio. The HUD keeps its original size. Downscaling requires the stock map shader. Unset by default. |
 | `LARP_PC_RENDER_PACK=<file>` | the finished programs, with the list of the engine's pipelines beside them (`.pipelines`); without it `render.pack` beside the program |
 | `LARP_PC_RENDER_COMPILE=<threads>` | compiles every pipeline that is not kept yet, and ends; the title does not run |
 | `LARP_PC_RENDER_PREPARE=0` | the start does not look whether pipelines are missing, and compiles none before play |

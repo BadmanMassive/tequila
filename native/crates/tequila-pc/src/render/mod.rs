@@ -127,6 +127,7 @@ pub mod pictures;
 mod present;
 mod listing;
 mod looks;
+pub(crate) mod map_resolution;
 mod screen;
 pub(crate) mod sharpen;
 mod sheet;
