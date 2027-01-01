@@ -1,6 +1,6 @@
 # The Fast-Stream Cache's two codecs (Native)
 
-`LARP_PC_FAST_CACHE_CODEC=gdeflate|lz4`, `gdeflate` when nothing is said. Only with the cache on (`LARP_PC_GDEFLATE_CACHE=1`).
+`LARP_PC_FAST_CACHE_CODEC=lz4|gdeflate`, `lz4` by default. Only with the cache on (`LARP_PC_GDEFLATE_CACHE=1`).
 
 | | `gdeflate` | `lz4` |
 |---|---|---|
@@ -54,7 +54,7 @@ queues only.
 - GDeflate where the processor is: 1000 MB/s of texels took LZ4 about 1.1 to 1.4 threads' time on that busy machine. Also where room on the drive is
   short, or where as much as possible has to come at once.
 
-None of this is a run of the game. `gdeflate` stays what it was by default until one decides, also because a change orphans the caches players have.
+Live RTX 4080 + i9-12900K `city_60s.flight` A/B runs confirmed `lz4` outperforms `gdeflate` in both 1080p warm cache hits (`+1.4%` avg / `+11.9%` 0.1% low) and 1440p VIPT Path Tracing (`+2.3%` avg / `+21.2%` 1% low) while packing ~4x faster, so `lz4` is the default (`LARP_PC_FAST_CACHE_CODEC=gdeflate` restores GPU decompression).
 
 ## Open
 

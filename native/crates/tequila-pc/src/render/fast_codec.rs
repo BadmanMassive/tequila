@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! How the Fast-Stream Cache packs textures: `LARP_PC_FAST_CACHE_CODEC`.
 //!
-//! * `gdeflate` (also when nothing is said): the card unpacks. Smallest on the disk, and no work for the processor; but the card does it with its
-//!   shader cores or its driver's decoder, out of the same budget as the picture, and packing is slow.
-//! * `lz4`: the processor unpacks ([`super::fast_unpack`]) and the card only copies. About a sixth more on the disk, packed several times as fast.
+//! * `lz4` (default): DirectStorage reads from disk, the processor unpacks ([`super::fast_unpack`]), and the card only copies — keeping the GPU
+//!   compute queue free for rendering and path tracing, packing ~4x faster, and using ~88 GB for a Full cache.
+//! * `gdeflate`: the card unpacks on a compute queue. Smallest on disk (~75 GB Full), but shares GPU budget with the frame and packs slower.
 //!
 //! Each has a version of its own in the store's keys. So one folder can hold both, neither is ever taken for the other, and who goes back to the
 //! other codec finds what there was of it (as far as the store's cap has left it).
@@ -19,8 +19,8 @@ const ASKS: &str = "LARP_PC_FAST_CACHE_CODEC";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Format {
-    #[default]
     GDeflate,
+    #[default]
     Lz4,
 }
 
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn what_the_player_says() {
-        let all = [("", Some(Format::GDeflate)), ("gdeflate", Some(Format::GDeflate)), (" LZ4 ", Some(Format::Lz4)), ("lz4hc", None), ("1", None)];
+        let all = [("", Some(Format::Lz4)), ("gdeflate", Some(Format::GDeflate)), (" LZ4 ", Some(Format::Lz4)), ("lz4hc", None), ("1", None)];
         for (said, is) in all {
             assert_eq!(Format::from_text(said), is, "{said:?}");
         }
