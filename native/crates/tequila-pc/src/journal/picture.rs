@@ -16,7 +16,7 @@ const SHORT: u64 = 8;
 const REASONS: usize = 16;
 
 /// How often each sort of work was left out, in the order of the kind's fields.
-static LEFT_OUT: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static LEFT_OUT: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 static PICTURES: AtomicU64 = AtomicU64::new(0);
 static BY_RAYS: AtomicU64 = AtomicU64::new(0);
 static ANEW: [AtomicU64; LOST.len()] = [const { AtomicU64::new(0) }; LOST.len()];
@@ -42,8 +42,8 @@ pub(super) fn sample() {
         note!(FileTextures { finer, coarser, came_to_nothing, shown, way: way * 1000, longest_way: longest * 1000 });
     }
     let of = |n: &AtomicU64| n.load(Relaxed);
-    let [no_program, targets, state, arguments, no_rays, raw_shadows] = LEFT_OUT.each_ref().map(of);
-    note!(LeftOut { no_program, targets, state, arguments, no_rays, raw_shadows });
+    let [no_program, targets, state, arguments, no_rays, raw_shadows, vipt] = LEFT_OUT.each_ref().map(of);
+    note!(LeftOut { no_program, targets, state, arguments, no_rays, raw_shadows, vipt });
     if of(&PICTURES) > 0 {
         let [asked, back, short, long, bad_numbers] = ANEW.each_ref().map(of);
         note!(Upscaled { pictures: of(&PICTURES), asked, back, short, long, bad_numbers, by_rays: of(&BY_RAYS) });
@@ -60,7 +60,7 @@ pub(super) fn sample() {
 
 /// Which field a line of the recorder's about work it leaves out belongs to.
 fn sort_of(call: &str) -> Option<usize> {
-    ["no pipeline", "targets", "state", "arguments", "no rays", "raw shadows"].iter().position(|why| call.strip_prefix("LEFT OUT (").and_then(|rest| rest.strip_suffix(')')) == Some(why))
+    ["no pipeline", "targets", "state", "arguments", "no rays", "raw shadows", "its light is VIPT's"].iter().position(|why| call.strip_prefix("LEFT OUT (").and_then(|rest| rest.strip_suffix(')')) == Some(why))
 }
 
 pub(super) fn left_out(call: &str) {
@@ -156,8 +156,8 @@ mod tests {
 
     #[test]
     fn what_is_left_out_is_known_by_its_line() {
-        let said = ["no pipeline", "targets", "state", "arguments", "no rays", "raw shadows"].map(|why| sort_of(&format!("LEFT OUT ({why})")));
-        assert_eq!(said, [0, 1, 2, 3, 4, 5].map(Some));
+        let said = ["no pipeline", "targets", "state", "arguments", "no rays", "raw shadows", "its light is VIPT's"].map(|why| sort_of(&format!("LEFT OUT ({why})")));
+        assert_eq!(said, [0, 1, 2, 3, 4, 5, 6].map(Some));
         assert_eq!([sort_of("copy"), sort_of("LEFT OUT (something new)")], [None; 2]);
         // They are the recorder's own words: another one there would go uncounted.
         let recorder = include_str!("../render/recorder.rs");

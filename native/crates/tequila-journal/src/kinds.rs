@@ -245,8 +245,8 @@ kinds! {
     129 ProgramFiles Ssd 2 "What programs read and wrote since the last look, by their kind (also what never came to the drive: from Windows' copy in memory, or over the net)" {
         program: Program, read: Bytes, written: Bytes
     }
-    132 LeftOut Picture 1 "What the engine asked to draw or work out and was left out, by why: no program for it yet (or none that works), its targets, its state, its arguments; and what is left out on purpose: rays that would show nothing, raw shadows" {
-        no_program: Total, targets: Total, state: Total, arguments: Total, no_rays: Total, raw_shadows: Total
+    132 LeftOut Picture 1 "What the engine asked to draw or work out and was left out, by why: no program for it yet (or none that works), its targets, its state, its arguments; and what is left out on purpose: rays that would show nothing, raw shadows, and what VIPT's light takes the place of" {
+        no_program: Total, targets: Total, state: Total, arguments: Total, no_rays: Total, raw_shadows: Total, vipt: Total
     }
     133 Upscaled Picture 1 "Pictures the upscaler made, and how often it had to begin anew: the engine asked for it, the frame was one before, a few or many further than the last, a number beside it was bad; and how many Ray Reconstruction made" {
         pictures: Total, asked: Total, back: Total, short: Total, long: Total, bad_numbers: Total, by_rays: Total
