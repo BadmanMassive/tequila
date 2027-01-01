@@ -343,3 +343,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Native DirectStorage conversion
+
+The optional encoder in `native/crates/tequila-pc/src/render/gdeflate_encode.rs` follows **EngineHook** (`SavageCore/EngineHook` at `d20f72b`, GPL-3.0-or-later) for the DirectStorage codec, copyable texture footprints and resumable archive-piece conversion. **EngineHook Revamped** (`Volteone/EngineHook-Revamped` at `8246067`, GPL-3.0-or-later) informed the distinction between bounded on-demand work and full conversion in `dstorage/tern.rs`. Credit also goes to the EngineHook community, including **Gamerviciado**, and to **Darner** by TrustNo1 and contributors for upstream work (GPL-3.0-or-later).
