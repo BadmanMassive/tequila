@@ -21989,6 +21989,9 @@ impl Host {
         // and pre-UI hudless capture interest between frames.
         crate::perf_flags::set_fg_active(xefg || crate::dlssfg::generated_each() != 0);
         crate::hudless::update_wanted();
+        if !xefg && !crate::streamline::owns_swap_chain() {
+            crate::antilag::end_of_frame();
+        }
         let dlssfg_t0 = std::time::Instant::now();
         let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now);
         note_hitch_us(HITCH_DLSSFG, dlssfg_t0.elapsed().as_micros() as u64);
@@ -22207,6 +22210,9 @@ impl Host {
                 let sync_interval = vblanks::effective_sync(base_sync, held);
                 if sync_interval != 0 {
                     crate::tickhold::synced_to(monitor_refresh(p.hwnd, &p.swap_chain));
+                }
+                if !xefg && !streamline {
+                    crate::antilag::frame_type(false);
                 }
                 let present_t0 = std::time::Instant::now();
                 presented(p.swap_chain.Present(sync_interval, flags));

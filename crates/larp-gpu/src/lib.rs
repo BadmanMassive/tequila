@@ -157,6 +157,7 @@ pub mod query;
 pub mod queue;
 mod queues;
 pub mod reflex;
+pub mod antilag;
 pub mod streamline;
 pub mod regions;
 mod residency;
