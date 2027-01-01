@@ -379,3 +379,11 @@ the mean already computed for variance and preserve individual atlas samples and
 Native adapts **Gamerviciado**'s linear BT.2020 blend for translucent HUD elements and text edges from **SavageCore/EngineHook**
 (`857db753703375378bd61e6da70cdd581afc48c7`, `crates/enginehook-d3d12/shaders/compose.hlsl` and `hdr10.hlsli`, GPL-3.0-or-later)
 in `native/crates/tequila-pc/shaders/screen.hlsl`. The HDR display handling in `native/crates/tequila-pc/src/render/hdr.rs` derives from **Darner**.
+
+## Script timing
+
+**EngineHook** (GPL-3.0-or-later) provided the frame clock, interpreter loads, timing tables and tests adapted in
+`native/crates/tequila-pc/src/engine/script_time/`. The sources are `crates/enginehook-adapter/src/script_fixes/` and
+`sites/script-time*.toml` in [SavageCore/EngineHook](https://github.com/SavageCore/EngineHook) (`d20f72b`), also present in
+[Volteone/EngineHook-Revamped](https://github.com/Volteone/EngineHook-Revamped) (`8246067`). EngineHook credits Leila
+in **Darner**, descended from larp and VIctory.
