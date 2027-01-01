@@ -49,7 +49,7 @@ const STAGING: [u32; 2] = [16 << 20, 32 << 20];
 const SMALL_CARD: u64 = 10 << 30;
 /// Textures the cache lacks that are noted at most.
 const WANTED: usize = 4096;
-/// Files of the cache that stay open.
+/// Files of the cache that stay open. (More do while DirectStorage reads them: [`OpenFiles`].)
 const OPEN: usize = 64;
 /// Textures nobody has any more that stay whole for the next ones like them ([`Ring`]): bytes of one, of all, how many, and for how long.
 pub(super) const RING_ONE: u64 = 8 << 20;
@@ -719,6 +719,43 @@ impl<K: PartialEq, T> Ring<K, T> {
     }
 }
 
+/// Files that are open, the one that was asked for last behind the others, each with the last batch that reads it.
+///
+/// DirectStorage takes no hold on a file it is asked to read: with our hold gone the file is closed under the requests on their way. They fail
+/// (0x80070006, 0x8924000b), or, if another file came to the same place by then, read that one and have the card unpack what is no stream. So a file closes
+/// only once the fence has passed the batch, and until then there are more than [`OPEN`].
+struct OpenFiles<T> {
+    all: VecDeque<(PathBuf, T, u64)>,
+    /// The last batch that was ended: what is asked for now is in the next.
+    ended: u64,
+}
+
+impl<T> Default for OpenFiles<T> {
+    fn default() -> Self {
+        OpenFiles { all: VecDeque::new(), ended: 0 }
+    }
+}
+
+impl<T: Clone> OpenFiles<T> {
+    fn take(&mut self, path: &Path) -> Option<T> {
+        let at = self.all.iter().position(|(p, ..)| p == path)?;
+        let (path, file, _) = self.all.remove(at)?;
+        self.all.push_back((path, file.clone(), self.ended + 1));
+        Some(file)
+    }
+
+    /// `reached`: how far the fence is. (That of a card that is gone says nothing about what still reads.)
+    fn put(&mut self, path: &Path, file: T, reached: u64) {
+        while self.all.len() >= OPEN
+            && reached != u64::MAX
+            && let Some(at) = self.all.iter().position(|(.., batch)| *batch <= reached)
+        {
+            self.all.remove(at);
+        }
+        self.all.push_back((path.to_owned(), file, self.ended + 1));
+    }
+}
+
 /// DirectStorage 1.4 (`dstorage.h`, SDK version 400), by its vtables.
 mod direct {
     use std::mem::offset_of;
@@ -820,7 +857,7 @@ mod direct {
         queue: IUnknown,
         statuses: IUnknown,
         codec: Mutex<Codec>,
-        files: Mutex<VecDeque<(PathBuf, IUnknown)>>,
+        files: Mutex<OpenFiles<IUnknown>>,
         fence: ID3D12Fence,
         staging: u32,
         pub(super) said: String,
@@ -935,11 +972,7 @@ mod direct {
 
         fn file(&self, path: &Path) -> Result<IUnknown, String> {
             let mut files = lock(&self.files);
-            if let Some(at) = files.iter().position(|(p, _)| p == path)
-                && let Some(one) = files.remove(at)
-            {
-                let file = one.1.clone();
-                files.push_back(one);
+            if let Some(file) = files.take(path) {
                 return Ok(file);
             }
             let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
@@ -948,11 +981,7 @@ mod direct {
                 let open: unsafe extern "system" fn(*mut c_void, *const u16, *const GUID, *mut *mut c_void) -> HRESULT = call(&self.factory, 4);
                 made("a file of the cache", &FILE, |id, to| open(self.factory.as_raw(), wide.as_ptr(), id, to))?
             };
-            if files.len() >= OPEN {
-                // (Requests on their way have their own hold on it.)
-                files.pop_front();
-            }
-            files.push_back((path.to_owned(), file.clone()));
+            files.put(path, file.clone(), self.reached());
             Ok(file)
         }
     }
@@ -961,7 +990,7 @@ mod direct {
         fn request(&self, path: &Path, region: Region, into: &ID3D12Resource, part: u32) -> Result<(), String> {
             let file = self.file(path)?;
             let request = request(file.as_raw() as u64, region, into.as_raw() as u64, part);
-            // SAFETY: `EnqueueRequest(request)`. The queue takes its own hold on the file and the texture.
+            // SAFETY: `EnqueueRequest(request)`. The file stays open ([`OpenFiles`]) and the texture with the worker until the batch is over.
             unsafe {
                 let f: unsafe extern "system" fn(*mut c_void, *const Request) = call(&self.queue, 3);
                 f(self.queue.as_raw(), &request);
@@ -980,6 +1009,7 @@ mod direct {
                 let f: unsafe extern "system" fn(*mut c_void) = call(&self.queue, 6);
                 f(q);
             }
+            lock(&self.files).ended = value;
         }
 
         fn reached(&self) -> u64 {
@@ -1297,6 +1327,32 @@ mod tests {
         assert_eq!(all.len() as u32, UNDERWAY + 1);
     }
 
+    /// A file that requests on their way read stays open, however many others are asked for; one that is through goes, the longest unused first.
+    #[test]
+    fn a_file_closes_only_when_its_requests_are_over() {
+        let name = |n: usize| PathBuf::from(format!("{n}"));
+        let has = |f: &OpenFiles<Arc<usize>>| f.all.iter().map(|(_, n, _)| **n).collect::<Vec<_>>();
+        let mut f = OpenFiles::default();
+        let files: Vec<Arc<usize>> = (0..2 * OPEN + 2).map(Arc::new).collect();
+        for n in 0..2 * OPEN {
+            assert!(f.take(&name(n)).is_none());
+            f.put(&name(n), files[n].clone(), 0);
+            f.ended += 1;
+        }
+        assert_eq!(f.all.len(), 2 * OPEN, "nothing is over");
+        assert!(files[..2 * OPEN].iter().all(|n| Arc::strong_count(n) == 2));
+        // The first file is read again in the batch that is open.
+        assert_eq!(f.take(&name(0)).as_deref(), Some(&0));
+        // A card that is gone: what it reads stays.
+        f.put(&name(2 * OPEN), files[2 * OPEN].clone(), u64::MAX);
+        assert_eq!(f.all.len(), 2 * OPEN + 1);
+        // All batches that were ended are over: those go until there is room, and not the first file.
+        f.put(&name(2 * OPEN + 1), files[2 * OPEN + 1].clone(), f.ended);
+        let stays: Vec<usize> = (OPEN + 3..2 * OPEN).chain([0, 2 * OPEN, 2 * OPEN + 1]).collect();
+        assert_eq!(has(&f), stays);
+        assert_eq!((f.all.len(), Arc::strong_count(&files[1]), Arc::strong_count(&files[0])), (OPEN, 1, 2));
+    }
+
     #[test]
     fn the_memory_kept_is_bounded_and_goes_when_the_card_is_short() {
         const MIB: u64 = 1 << 20;
@@ -1576,5 +1632,74 @@ mod tests {
             println!("{}", b.loader.line());
         }
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// More files than stay open, with every one of them asked for before the first is read: each texture has the bytes of its own file. A file that
+    /// closes under a request fails it, or has it read another file that came to its place.
+    #[test]
+    #[ignore = "needs DirectStorage 1.4 (LARP_PC_DSTORAGE_DIR) and a card"]
+    fn files_stay_open_until_their_requests_are_over() {
+        const FILES: usize = 3 * OPEN;
+        let gpu = Gpu::get().expect("a card");
+        let codec = direct::codec().expect("DirectStorage");
+        let dir = std::env::temp_dir().join(format!("tequila-gdeflate-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // (Noise: every stream is as long as the others and whole, so the card never gets half of one, whichever file is read.)
+        let (size, mut noise) = (512usize, 0x9E37_79B9_7F4A_7C15u64);
+        let all: Vec<(PathBuf, Vec<u8>, Region, ID3D12Resource)> = (0..FILES)
+            .map(|n| {
+                let raw: Vec<u8> = std::iter::repeat_with(|| {
+                    noise ^= noise << 13;
+                    noise ^= noise >> 7;
+                    noise ^= noise << 17;
+                    noise.to_le_bytes()
+                })
+                .take(size * size / 8)
+                .flatten()
+                .collect();
+                let (path, stored) = (dir.join(format!("{n}.data")), codec.pack(&raw));
+                std::fs::write(&path, &stored).unwrap();
+                let region = Region { file: 0, offset: 0, stored: stored.len() as u32, raw: raw.len() as u32 };
+                (path, raw, region, crate::render::testgpu::texture_2d(&gpu.device, size as u64, size as u32, 1, 98))
+            })
+            .collect();
+        assert!(all.iter().all(|a| a.2 == all[0].2));
+        let wire = direct::Direct::open(&gpu.device, STAGING[1]).unwrap();
+        let (mut batch, mut failed) = (0, Vec::new());
+        // (In one batch nothing is read before every file was asked for.)
+        for many in [4, FILES, FILES] {
+            let first = batch;
+            for some in all.chunks(many) {
+                for (path, _, region, texture) in some {
+                    wire.request(path, *region, texture, 0).unwrap();
+                }
+                batch += 1;
+                wire.close(status_of(batch), batch);
+            }
+            wire.wait(batch);
+            failed.extend((first + 1..=batch).map(|b| wire.status(status_of(b))).filter(|s| *s < 0).map(|s| format!("{s:#010x}")));
+        }
+        let rows = (size / 4 * 16) as u32;
+        let mut wrong = 0;
+        for (_, raw, _, texture) in &all {
+            let to = crate::render::testgpu::committed(
+                &gpu.device,
+                windows::Win32::Graphics::Direct3D12::D3D12_HEAP_TYPE_READBACK,
+                raw.len() as u64,
+                windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_FLAG_NONE,
+            );
+            gpu.copy_rows(texture, &to, windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(98), [size as u32; 2], rows, false);
+            let mut p = std::ptr::null_mut();
+            // SAFETY: a buffer of this length that the card is through with.
+            let same = unsafe {
+                to.Map(0, None, Some(&mut p)).unwrap();
+                std::slice::from_raw_parts(p.cast::<u8>(), raw.len()) == raw.as_slice()
+            };
+            wrong += usize::from(!same);
+        }
+        drop(wire);
+        let _ = std::fs::remove_dir_all(&dir);
+        println!("{} of {batch} batches failed {:?}, {wrong} of {FILES} textures have other bytes", failed.len(), failed.first());
+        assert!(failed.is_empty() && wrong == 0);
     }
 }
