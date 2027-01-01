@@ -2111,6 +2111,10 @@ impl Runner {
         if matches!(kind, Kind::FastStreamSize | Kind::ClearFastStream) {
             return self.fast_stream(app, &config, kind);
         }
+        // (Here every start of the game comes by: Play, `--play`, and both benchmarks.)
+        if kind == Kind::Play {
+            crate::test_lock::ensure_open(base)?;
+        }
         let mut active = self.active.lock().unwrap();
         ensure!(active.kind.is_none(), "An operation is already running");
         ensure!(!native::running(), native::RUNNING);

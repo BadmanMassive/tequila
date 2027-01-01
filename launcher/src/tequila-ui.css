@@ -4612,6 +4612,16 @@ button.fact-item:hover {
   accent-color: var(--accent);
 }
 
+.test-lock-input {
+  width: 100%;
+  margin: 4px 0 8px;
+}
+
+.ask-dialog .test-lock-wrong {
+  min-height: 1.5em;
+  color: var(--warn-ink);
+}
+
 .ask-buttons {
   display: flex;
   flex-wrap: wrap;
