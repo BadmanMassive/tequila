@@ -619,6 +619,10 @@ pub(super) fn feature_pills(snap: &PerfSnapshot) -> Pills {
     if snap.hdr_active {
         add(draw_text!("HDR"), None, [0xA7, 0x8B, 0xFA]);
     }
+    // Native's AMD Anti-Lag 2, while the driver does it.
+    if snap.reflex_label.as_deref() == Some("AL2") {
+        add(draw_text!("AL2"), None, [0xF8, 0x71, 0x71]);
+    }
     pills
 }
 
@@ -2431,6 +2435,8 @@ pub(crate) mod tests {
         let said: Vec<&str> = pills.iter().map(|p| &*p.label).collect();
         assert_eq!(said, ["DLSS K", "RT", "RR", "NR", "FG 2\u{00D7}", "HDR"]);
         assert!(feature_pills(&PerfSnapshot::default()).is_empty());
+        let lag = feature_pills(&PerfSnapshot { reflex_label: Some("AL2".to_owned()), ..snap.clone() });
+        assert_eq!(lag.last().map(|p| &*p.label), Some("AL2"));
         assert!(feature_pills(&PerfSnapshot { fg_multiplier: Some(1.0), ..PerfSnapshot::default() }).is_empty());
 
         for s in [0.5625, 1.0, 1.5, 2.25] {

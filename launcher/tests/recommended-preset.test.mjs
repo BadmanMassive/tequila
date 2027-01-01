@@ -119,6 +119,8 @@ test('Series S offers FSR Native AA only on supported Native outputs', () => {
     assert.ok(allowsNative('series-s', size, 'fsr', false, false, true))
     assert.ok(allowsNative('series-s', size, 'default', false, false, true, true))
     assert.ok(!allowsNative('series-s', size, 'fsr', false))
+    assert.ok(allowsNative('series-s', size, 'anr', false, false, true))
+    assert.ok(!allowsNative('series-s', size, 'anr', false))
   }
   assert.ok(!allowsNative('series-s', '3840x2160', 'fsr', false, false, true))
 })

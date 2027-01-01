@@ -116,7 +116,7 @@ pub struct LaunchOptions {
     #[serde(default)]
     pub prewarm_reviewed: bool,
     pub rain_barriers: Option<String>,
-    /// Classic AMD RX 6000 (RDNA 2) foliage outline fix (`LARP_KILLS_GO_ON=all`, adapted from zadyma / mati Classic).
+    /// AMD RX 6000 (RDNA 2) foliage outline fix for Classic and Native (`LARP_KILLS_GO_ON=all`, adapted from zadyma / mati Classic).
     /// Off by default leaves `LARP_KILLS_GO_ON` unset so non-RX-6000 AMD cards keep 0.8's built-in default.
     pub amd_foliage_fix: bool,
     /// Native's finer hair with DLSS and DLAA (`LARP_PC_RENDER_HAIR`). On by default; off passes `0` to Prepare Shaders and Play alike.

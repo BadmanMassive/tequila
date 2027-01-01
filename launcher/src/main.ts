@@ -2019,10 +2019,13 @@ function renderScaleReadout(mode: string): { share: string; name: string; sizes:
   const output = parseResolution(config.launch.resolution) ?? parseResolution(autoResolution(config.launch, hardware, gameResolution, resolutionChoices()) ?? '')
   if (!output) return { share, name, sizes: '', note: '' }
   const nvidia = isNvidiaGpu()
+  const native = config.launch.engine === 'native'
   const drawn = drawnSize(output, scaleOfMode(mode), {
-    dlss: nvidia && (upscaler === 'dlss' || upscaler === 'default'),
+    // (Native draws whole lines for FSR and ANR at full size too.)
+    dlss: nvidia && (upscaler === 'dlss' || upscaler === 'default') ||
+      native && (upscaler === 'fsr' || upscaler === 'anr' || upscaler === 'default'),
     seriesS: profile === 'series-s',
-    nativeAllowed: allowsNative(profile, resolution, upscaler, nvidia, ultrawide),
+    nativeAllowed: allowsNative(profile, resolution, upscaler, nvidia, ultrawide, native, isAmdGpu()),
   })
   const note = drawn.held
     ? t('The game draws less than asked here: Series S or the widest size it can light.')
@@ -2042,7 +2045,7 @@ function renderRenderScaleRow(dim: DimState): string {
   const view = renderScaleReadout(mode)
   const { console: profile, ultrawide } = config.launch
   const resolution = askedResolution()
-  const native = allowsNative(profile, resolution, settingValue('upscaler'), isNvidiaGpu(), ultrawide)
+  const native = allowsNative(profile, resolution, settingValue('upscaler'), isNvidiaGpu(), ultrawide, config.launch.engine === 'native', isAmdGpu())
   const ticks = RENDER_SCALE_PRESETS.map(p => {
     const unavailable = p.mode === 'native' && !native && mode !== 'native'
     return `<button type="button" class="scale-tick" style="--at:${at(p.percent)}" data-seg-kind="setting" data-seg-key="upscaler_mode" data-seg-value="${esc(p.mode)}"

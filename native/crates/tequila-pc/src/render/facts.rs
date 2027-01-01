@@ -39,6 +39,7 @@ pub(crate) fn now(output: [u32; 2], window: Option<(u32, u32)>) -> Now {
         generator: Some(by.name()),
         hdr: hdr::on(),
         reflex: reflex::now() != 0,
+        anti_lag2: super::antilag::active(),
         series_s: std::env::var("LARP_CONSOLE").is_ok_and(|which| which.trim().eq_ignore_ascii_case("series-s")),
         warp: warp::stands(),
         memory,

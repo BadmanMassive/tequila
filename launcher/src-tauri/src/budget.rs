@@ -34,6 +34,7 @@ pub(crate) fn estimate(hw: &Hardware, config: &Config, values: &Values, in_file:
     let mut s = Settings::from_choices(&opt.console, &output, |key| {
         values.get(key).cloned().unwrap_or_else(|| "default".into())
     });
+    s.native_renderer = opt.engine == "native";
     s.dlss_int8.clone_from(&opt.dlss_int8);
     s.stream_budget = opt.stream_budget.unwrap_or_default();
     s.card_budget = opt.card_budget.unwrap_or_default();
@@ -109,6 +110,7 @@ fn model() -> &'static Model {
 
 #[derive(Clone, Debug, Default)]
 struct Settings {
+    native_renderer: bool,
     console: String,
     resolution: String,
     dlss_int8: String,
@@ -226,10 +228,11 @@ impl Model {
         let x = s.console == "series-x";
         let enabled = s.upscaler != "off";
         let dlss = nvidia && matches!(s.upscaler.as_str(), "default" | "dlss");
-        // Match dlss::native_allowed and the launcher's allowsNative without
+        let own_aa = s.native_renderer && (matches!(s.upscaler.as_str(), "fsr" | "anr") || (amd && s.upscaler == "default"));
+        // Match the renderer and the launcher's allowsNative without
         // changing the saved settings used to identify observations.
         let native_allowed = s.console != "series-s"
-            || (dlss
+            || ((dlss || own_aa)
                 && matches!(
                     s.resolution.as_str(),
                     "1280x720"
@@ -404,7 +407,29 @@ mod tests {
     }
 
     #[test]
-    fn series_s_native_uses_quality_unless_dlaa_is_available() {
+    fn series_s_fsr_native_aa_costs_full_resolution_in_native() {
+        for (upscaler, nvidia) in [("default", false), ("fsr", false), ("fsr", true), ("anr", false)] {
+            let mut s = Settings {
+                native_renderer: true,
+                console: "series-s".into(),
+                resolution: "2560x1440".into(),
+                upscaler: upscaler.into(),
+                upscaler_mode: "native".into(),
+                ..Settings::default()
+            };
+            let cost = |s: &Settings| model().costs(s, 8192, adapter(nvidia)).internal;
+            let full = cost(&s);
+            s.upscaler_mode = "quality".into();
+            assert!(full > cost(&s));
+            s.resolution = "3840x2160".into();
+            let quality = cost(&s);
+            s.upscaler_mode = "native".into();
+            assert_eq!(quality, cost(&s));
+        }
+    }
+
+    #[test]
+    fn series_s_native_uses_quality_unless_dlaa_is_available_in_classic() {
         for (console, upscaler, resolution, nvidia, native) in [
             ("series-s", "fsr", "1920x1080", false, false),
             ("series-s", "fsr", "1920x1080", true, false),

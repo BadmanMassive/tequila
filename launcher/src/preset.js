@@ -33,8 +33,8 @@ const SERIES_S_NATIVE = new Set(['1280x720', '1280x800', '1664x936', '1680x1050'
 export function allowsNative(console, resolution, upscaler, nvidia, ultrawide = false, nativeRenderer = false, amd = false) {
   if (console !== 'series-s') return true
   const dlaa = nvidia && (upscaler === 'dlss' || upscaler === 'default')
-  const fsr = nativeRenderer && (upscaler === 'fsr' || (upscaler === 'default' && amd))
-  return (dlaa || fsr) && !ultrawide &&
+  const own = nativeRenderer && (upscaler === 'fsr' || upscaler === 'anr' || (upscaler === 'default' && amd))
+  return (dlaa || own) && !ultrawide &&
     (resolution === 'default' || SERIES_S_NATIVE.has(resolution))
 }
 

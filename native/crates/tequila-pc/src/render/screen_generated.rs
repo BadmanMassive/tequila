@@ -188,6 +188,12 @@ pub(super) struct Generated {
 }
 
 impl Generated {
+    /// What was waited for belongs to a queue that is done and is left.
+    pub(super) fn forget_completed_reads(&mut self) {
+        self.read = [0; 2];
+        self.plain = 0;
+    }
+
     pub(super) fn trim_idle(&mut self, short: bool) {
         if self.each != 0 || self.inputs.is_none() {
             return;
