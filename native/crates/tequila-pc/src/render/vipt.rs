@@ -502,6 +502,9 @@ impl Here {
 
     /// Those scenes, if the card has them built and they are of these frames.
     pub(super) fn scenes(&self, rays: &Rays, frames: u64) -> Result<Scenes, String> {
+        if super::renewed::normals::vipt_waits() {
+            return Err("its rays need more of every triangle than is kept in this run. Leave it on in the menu and start the game again".into());
+        }
         let named = (*held(&self.named)).ok_or("the game has not said which structures its rays go through")?;
         choose(named, frames, |at| rays.built_instances(at).map(|place| rays.pool() + place))
     }
