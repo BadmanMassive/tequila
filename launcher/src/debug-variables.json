@@ -301,6 +301,7 @@
 {"name": "LARP_DSTORAGE_TWO_HIT", "in": "native+classic", "about": "(That rule and the stretches are from Tequila's crates/larp-hle/src/modules/dstorage/store.rs, GPL-3.0-or-later. LARP_DSTORAGE_TWO_HIT: 0 never, 1 always.)"},
 {"name": "LARP_DSTORAGE_WORKERS", "in": "classic"},
 {"name": "LARP_DSTORAGE_ZLIB_CAP_MB", "in": "classic", "about": "Plain zlib has a separate LARP_DSTORAGE_ZLIB_CAP_MB budget (up to 8192 MiB by default)."},
+{"name": "LARP_DS_BT_BUFFER", "in": "native+classic", "about": "LARP_DS_BT_BUFFER, 16 to 255 (64 by itself): raise it if a DualSense's haptics or speaker stutter over Bluetooth, lower it if they come late, 255 is how it was."},
 {"name": "LARP_DS_BT_SPEAKER", "in": "native+classic", "about": "SAFETY: the caller's promise."},
 {"name": "LARP_DS_BT_WAIT_OPT", "in": "native+classic", "about": "With feedback off nothing goes out, and it only sleeps. LARP_DS_BT_WAIT_OPT=0: 1 ms always, as before.", "value": "0"},
 {"name": "LARP_DS_CAR_FEEL_LOG", "in": "native", "about": "What is read of the car and what the triggers get of it, twice a second, in the log. Also with Better car feeling off.", "value": "1"},
