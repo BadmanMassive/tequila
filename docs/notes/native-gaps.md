@@ -39,7 +39,7 @@ What is there, but not the same by default:
 | The recording of the lighting cut in parts, `LARP_LIGHTING_SPLIT` | on | off: the longest job is first in line |
 | Rank of the mixer's threads, `LARP_AUDIO_MMCSS` | as others | "Pro Audio" |
 | Free room the unpacked textures leave on the disk, `LARP_KEEP_MIN_FREE_MB` | 4 GiB | 40 GiB |
-| A draw whose pipeline is not there, `LARP_PIPELINE_WAIT_MS` | effects are left out for a while | the draw waits: what is missing comes from the disk within milliseconds |
+| A draw whose pipeline is not there, `LARP_PIPELINE_WAIT_MS` | effects are left out for a while | in the world, graphics draws known to come again with the next frame share a wait budget of 8 ms per frame and are left out while their pipeline is still not there; other draws, compute and all before the world wait for it. `0` turns the budget off |
 
 ## settings.ini
 
@@ -165,7 +165,7 @@ of cores, small cards.
 
 | Name | What it does | Native | | Checked in |
 | --- | --- | --- | --- | --- |
-| `LARP_PIPELINE_RECOVERY`, `LARP_LAZY_PIPELINES`, `LARP_QUAD_PREWARM`, `LARP_WAIT_PIPELINES` and the others of `make.rs` | who compiles what, and when, while the game runs | not needed | P: all of it is made before play, and a draw waits for what is missing (shadows too: `LARP_SHADOW_WAIT`) | `render/pipelines.rs`, `prepare.rs` |
+| `LARP_PIPELINE_RECOVERY`, `LARP_LAZY_PIPELINES`, `LARP_QUAD_PREWARM`, `LARP_WAIT_PIPELINES` and the others of `make.rs` | who compiles what, and when, while the game runs | not needed | P: all of it is made before play, and a draw waits for what is missing (shadows too: `LARP_SHADOW_WAIT`), but for those the frame's budget may leave out (`LARP_PIPELINE_WAIT_MS`) | `render/pipelines.rs`, `prepare.rs` |
 | `LARP_PIPELINE_WORKERS`, `LARP_IN_PLAY_WORKERS` with their older names, `LARP_PIPELINE_BANNER` | with how many threads, and whether play says so | same | | `render/pipelines.rs`, `panels/building.rs` |
 | `LARP_MERGED_GROUPS`, `LARP_REPLACE_TSRV_BUNDLE` | which of our programs stand in for two of the game's | own way | settled when the pack is made; `LARP_SHADER_REPLACE=0` and `_SKIP` take ours out | `render/theirs.rs` |
 
