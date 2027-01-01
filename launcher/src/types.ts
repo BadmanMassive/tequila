@@ -218,6 +218,10 @@ export interface Bootstrap {
   notice: string | null
   playtime: Playtime
   autoPlay?: boolean
+  /** The player went back to this version. */
+  chosenVersion: boolean
+  /** Was switched to and did not start. */
+  failedVersion: string | null
 }
 
 export interface ReleaseEntry {

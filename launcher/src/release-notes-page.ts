@@ -5,7 +5,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { icons } from './controls'
 import { isGithubPage, noteForKey, noteTags, parseReleaseNotes, pickNote } from './release-notes.js'
-import type { InlineRun, ReleaseNote, ReleaseNoteBlock } from './release-notes.js'
+import type { InlineRun, ReleaseFiles, ReleaseNote, ReleaseNoteBlock } from './release-notes.js'
 
 interface ReleaseNotes {
   notes: ReleaseNote[]
@@ -16,6 +16,8 @@ export interface ReleaseNotesHost {
   /** The version whose notes were last seen, null when there is none yet. */
   seen(): string | null
   notice(text?: unknown, error?: boolean): void
+  /** Asks the player, and then changes to that release. Ends without a change if it did not go. */
+  switchTo(release: ReleaseFiles & Pick<ReleaseNote, 'version' | 'isCurrent' | 'isNewer' | 'candidate'>): Promise<void>
   /** To the section in the settings where another version can be installed. */
   showVersions(): void
 }
@@ -173,14 +175,28 @@ export function createReleaseNotesPage(host: ReleaseNotesHost): ReleaseNotesPage
     const name = make('h2')
     name.append(versionName(note.version))
     head.append(name, tagsOf(note), make('span', 'notes-date', note.date))
+    const actions = make('div', 'notes-actions')
     if (isGithubPage(note.url)) {
-      const open = make('button', 'btn sm ghost notes-open', 'Open on GitHub')
+      const open = make('button', 'btn sm ghost', 'Open on GitHub')
       open.type = 'button'
       open.title = note.url
       open.addEventListener('click', () => openLink(note.url))
-      head.append(open)
+      actions.append(open)
     }
+    const { files, version, isCurrent, isNewer, candidate } = note
+    if (files) {
+      const change = make('button', 'btn sm primary', isNewer ? 'Update to this version' : 'Go back to this version')
+      change.type = 'button'
+      change.addEventListener('click', async () => {
+        change.disabled = true
+        await host.switchTo({ ...files, version, isCurrent, isNewer, candidate })
+        change.disabled = false
+      })
+      actions.append(change)
+    }
+    head.append(actions)
     sheet.append(head)
+    if (note.isTooOld) sheet.append(make('p', 'notes-remark', 'This version is too old to change to from here.'))
 
     // The notes are written in English, whatever the launcher's language is.
     const body = make('div', 'notes-body')

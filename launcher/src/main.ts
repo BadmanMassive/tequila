@@ -4515,10 +4515,23 @@ async function showAllVersions(): Promise<void> {
   section?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true })
 }
 
-function askBeforeVersionSwitch(entry: ReleaseEntry): Promise<boolean> {
+/** What of a release is needed to change to it. */
+type SwitchTarget = Pick<ReleaseEntry, 'tag' | 'version' | 'source' | 'assetUrl' | 'checksumsUrl' | 'isCurrent' | 'isNewer' | 'candidate'>
+
+function askBeforeVersionSwitch(entry: SwitchTarget): Promise<boolean> {
   const dialog = document.createElement('dialog')
   dialog.className = 'ask-dialog'
   dialog.tabIndex = -1
+  const points = [
+    t('If v{0} does not start, this version comes back by itself.', entry.version),
+    t('Shaders may have to be prepared again.'),
+  ]
+  if (!entry.isNewer) {
+    points.push(
+      t('Options that v{0} does not know are at their defaults there. They are kept for when you come back.', entry.version),
+      t('To come back, install the update that v{0} offers.', entry.version),
+    )
+  }
   dialog.setAttribute('aria-labelledby', 'rollback-title')
   dialog.setAttribute('aria-describedby', entry.candidate ? 'rollback-body rollback-experimental' : 'rollback-body')
   dialog.innerHTML = `
@@ -4531,6 +4544,7 @@ function askBeforeVersionSwitch(entry: ReleaseEntry): Promise<boolean> {
       ),
     )}</p>
     ${entry.candidate ? `<p id="rollback-experimental" class="ask-experimental" data-no-i18n>${esc(t('This is an experimental test version, not a finished release. It can have bugs or crash.'))}</p>` : ''}
+    <ul class="ask-points" data-no-i18n>${points.map(point => `<li>${esc(point)}</li>`).join('')}</ul>
     <div class="ask-buttons">
       <button type="button" class="btn ghost" data-answer="cancel">Cancel</button>
       <button type="button" class="btn primary" data-answer="confirm">Switch &amp; Restart</button>
@@ -6067,6 +6081,7 @@ const notesPage = createReleaseNotesPage({
   },
   notice: setNotice,
   showVersions: openVersionRollback,
+  switchTo: release => switchRelease(release, false),
 })
 
 function markNotesSeen(): void {
@@ -8530,8 +8545,11 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
   }
 }
 
-/** Installs a listed release after a question. `fromMenu`: picked in the version menu, which offers dev builds to all. */
-async function switchRelease(entry: ReleaseEntry, fromMenu: boolean): Promise<void> {
+/**
+ * Installs another release after a question, from the version menu, the Release notes or the settings. `fromMenu`:
+ * picked in the version menu, which offers dev builds to all.
+ */
+async function switchRelease(entry: SwitchTarget, fromMenu: boolean): Promise<void> {
   if (updateInstalling) return
   if (isBusyProcess()) {
     setNotice('Stop TEQUILA before switching versions.', true)
@@ -8542,7 +8560,7 @@ async function switchRelease(entry: ReleaseEntry, fromMenu: boolean): Promise<vo
     return
   }
   if (entry.isCurrent) return
-  if (!(await askBeforeVersionSwitch(entry))) return
+  if (!(await askBeforeVersionSwitch(entry)) || updateInstalling) return
   updateInstalling = true
   updateDismissed = false
   updateProgress = { stage: 'checking', message: `Switching to TEQUILA v${entry.version}…`, bytes: 0, total: null }
@@ -8677,7 +8695,8 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     // An update tells of a release candidate only with "Allow dev updates" on. Without it the version menu does.
     if (!config.launch.allowDevUpdates) void versionMenu.look()
     if (info.updateAvailable) {
-      updateDismissed = false
+      // Who went back to this version is not asked at each start. The version at the bottom left still tells of it.
+      updateDismissed = !manual && boot.chosenVersion
     } else if (manual) {
       setNotice(`TEQUILA v${info.currentVersion} is up to date.`, false, [
         { label: 'Switch / Rollback version', action: 'open-version-rollback' },
@@ -9798,6 +9817,8 @@ async function main(): Promise<void> {
 
   if (boot.notice) {
     setNotice(boot.notice + '\n' + boot.configPath, true)
+  } else if (boot.failedVersion) {
+    setNotice(t('TEQUILA v{0} did not start, so v{1} is back with its settings.', boot.failedVersion, boot.appVersion), true)
   }
 
   void refreshReady()

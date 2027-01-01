@@ -12,7 +12,8 @@ use tauri::{State, async_runtime};
 
 use crate::{
     Launcher, Reply, allow_dev_updates, marketplace, reply,
-    updater::{self, CURRENT_VERSION, Look, OFFICIAL_REPO, SemVer, parse_semver},
+    updater::{self, CURRENT_VERSION, Look, OFFICIAL_REPO, ReleaseFiles, SemVer, parse_semver},
+    version_switch,
 };
 
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
@@ -34,6 +35,10 @@ pub struct ReleaseNote {
     is_current: bool,
     /// Newer than this launcher.
     is_newer: bool,
+    /// Its files, where this launcher can change to it.
+    files: Option<ReleaseFiles>,
+    /// From before the versions this launcher can change to.
+    is_too_old: bool,
     /// Came with this launcher and not yet with the version whose notes were last seen.
     is_new: bool,
 }
@@ -71,6 +76,7 @@ fn heading(text: &str) -> Option<(&str, &str, &str)> {
 fn note(version: &str, date: &str, title: &str, body: &str, url: String) -> Option<(SemVer, ReleaseNote)> {
     let parsed = parse_semver(version)?;
     let candidate = parsed.is_pre();
+    let is_too_old = version_switch::too_old(&parsed);
     Some((
         parsed,
         ReleaseNote {
@@ -82,6 +88,8 @@ fn note(version: &str, date: &str, title: &str, body: &str, url: String) -> Opti
             candidate,
             is_current: false,
             is_newer: false,
+            files: None,
+            is_too_old,
             is_new: false,
         },
     ))
@@ -176,7 +184,11 @@ fn notes(look: Look, allow_dev_updates: bool, seen: Option<&str>) -> ReleaseNote
     let (releases, complete) = updater::published_notes(allow_dev_updates || CURRENT_VERSION.contains('-'), look);
     // The offered update's text is here already: its notes open even if GitHub fails now.
     let releases = releases.into_iter().chain(updater::offered_notes()).filter_map(published).collect();
-    ReleaseNotes { notes: merge(sections(CHANGELOG), releases, CURRENT_VERSION, seen), complete }
+    let mut notes = merge(sections(CHANGELOG), releases, CURRENT_VERSION, seen);
+    for note in notes.iter_mut().filter(|note| !note.is_current) {
+        note.files = updater::release_files(&note.url, allow_dev_updates);
+    }
+    ReleaseNotes { notes, complete }
 }
 
 /// `online`: GitHub may be asked, if it was not lately. `again`: the player asks for it after it had failed.
@@ -266,6 +278,12 @@ mod tests {
         }
         assert!(notes.notes.windows(2).all(|w| parse_semver(&w[0].version) > parse_semver(&w[1].version)));
         assert!(notes.notes.iter().any(|n| n.is_current && n.is_new), "CHANGELOG.md has no section for {CURRENT_VERSION}");
+        // Every version but this one can be changed to, down to the oldest that knows today's files.
+        for note in notes.notes.iter().filter(|n| !n.candidate) {
+            assert_eq!(note.files.is_some(), !note.is_current && !note.is_too_old, "{}", note.version);
+        }
+        let oldest = notes.notes.iter().rfind(|n| n.files.is_some()).unwrap();
+        assert_eq!(oldest.version, version_switch::OLDEST);
     }
 
     #[test]

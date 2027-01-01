@@ -4,13 +4,14 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use reqwest::{
     StatusCode, Url,
     blocking::{Client, Response},
+    header::{CONTENT_RANGE, RANGE},
     redirect::Policy,
 };
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,7 @@ use tauri::{AppHandle, Emitter};
 use tempfile::NamedTempFile;
 use zip::ZipArchive;
 
-use crate::{config::Config, notes_cache::NotesCache, process, runtimes::file_error};
+use crate::{config::Config, native, notes_cache::NotesCache, process, runtimes::file_error, version_switch};
 
 /// Asked first, and the only one unless the player turned on "Allow dev updates".
 pub const OFFICIAL_REPO: &str = "recompdev/tequila";
@@ -581,7 +582,7 @@ fn filter_releases(
         .into_iter()
         .filter(|r| !r.draft && (experimental || !r.experimental()))
         .filter_map(|r| {
-            let parsed = parse_semver(&r.tag_name)?;
+            let parsed = parse_semver(&r.tag_name).filter(|version| !version_switch::too_old(version))?;
             let asset = r.asset(ASSET_NAME)?;
             let checksums = r.asset(CHECKSUMS_NAME)?;
             let asset_url = asset.browser_download_url.clone();
@@ -845,7 +846,12 @@ fn validate_release_request(
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
         "Invalid release tag"
     );
-    ensure!(parse_semver(tag).is_some(), "Unsupported release tag format");
+    let version = parse_semver(tag).context("Unsupported release tag format")?;
+    ensure!(
+        !version_switch::too_old(&version),
+        "TEQUILA {tag} is too old to change to from here: the oldest is v{}",
+        version_switch::OLDEST
+    );
     ensure!(
         allowed_update_url(asset_url),
         "Refusing download from an unknown host"
@@ -866,6 +872,36 @@ fn validate_release_request(
         })
         .context("Refusing release download outside trusted TEQUILA repositories or mismatched tag/checksum URLs")?;
     Ok((tag.trim_start_matches(['v', 'V']).to_owned(), matched_source))
+}
+
+/// Where the files of a release lie, for [`install_release`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseFiles {
+    tag: String,
+    asset_url: String,
+    checksums_url: String,
+    source: String,
+}
+
+/// The files of the release whose page is `page`, if it can be installed from here. Asks nothing of the internet: a
+/// release without them says so when they are downloaded.
+pub(crate) fn release_files(page: &str, allow_dev_updates: bool) -> Option<ReleaseFiles> {
+    let page = Url::parse(page).ok()?;
+    let source = [Some(MAIN), (allow_dev_updates && PINNED_REPO.is_none()).then_some(DEV)]
+        .into_iter()
+        .flatten()
+        .find(|source| github_release_tag(source.repo, &page).is_some())?;
+    let tag = github_release_tag(source.repo, &page)?;
+    let file = |name| format!("https://github.com/{}/releases/download/{tag}/{name}", source.repo);
+    let files = ReleaseFiles {
+        tag: tag.to_owned(),
+        asset_url: file(ASSET_NAME),
+        checksums_url: file(CHECKSUMS_NAME),
+        source: source.name.to_owned(),
+    };
+    validate_release_request(tag, &files.asset_url, &files.checksums_url, allow_dev_updates).ok()?;
+    Some(files)
 }
 
 fn release_info(source: Source, release: GitHubRelease, current: &str) -> UpdateInfo {
@@ -912,6 +948,93 @@ fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, bytes
     );
 }
 
+/// So many failures one after the other end a download.
+const DOWNLOAD_TRIES: u32 = 5;
+/// After this much more has come, the connection counts as a good one again.
+const DOWNLOAD_STEP: u64 = 1024 * 1024;
+
+/// Downloads `url` into `to`. A connection that breaks off or stalls is taken up again where it ended.
+/// `known`: the size, where it is known. `pause`: how long to wait after so many failures. `tell` gets what there is,
+/// how much there will be, and whether that was a failure. Returns the size and the SHA-256.
+fn download(
+    client: &Client,
+    url: &str,
+    to: &mut File,
+    known: Option<u64>,
+    pause: impl Fn(u32) -> Duration,
+    mut tell: impl FnMut(u64, Option<u64>, bool),
+) -> Result<(u64, String)> {
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut total = known;
+    let (mut downloaded, mut failures, mut good_from) = (0u64, 0, 0);
+    loop {
+        // None: all of it is here. Else what went wrong, if another try can help.
+        let failure = 'try_once: {
+            let mut request = client.get(url);
+            if downloaded > 0 {
+                request = request.header(RANGE, format!("bytes={downloaded}-"));
+            }
+            let mut response = match request.send() {
+                Ok(response) => response,
+                Err(error) if error.is_redirect() => return Err(error).context("Downloading tequila-win64.zip"),
+                Err(error) => break 'try_once Some(anyhow!(error)),
+            };
+            let status = response.status();
+            if status.is_server_error() || matches!(status, StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT) {
+                break 'try_once Some(anyhow!("HTTP {status}"));
+            }
+            ensure!(status.is_success(), "Update download returned HTTP {status}");
+            let goes_on = status == StatusCode::PARTIAL_CONTENT
+                && response
+                    .headers()
+                    .get(CONTENT_RANGE)
+                    .and_then(|range| range.to_str().ok())
+                    .is_some_and(|range| range.starts_with(&format!("bytes {downloaded}-")));
+            if !goes_on {
+                ensure!(status != StatusCode::PARTIAL_CONTENT, "The download went on at another place than asked for");
+                // The whole file again, from its beginning.
+                (downloaded, good_from) = (0, 0);
+                hasher = Sha256::new();
+                to.set_len(0)?;
+                to.seek(SeekFrom::Start(0))?;
+            }
+            total = response.content_length().map(|rest| downloaded + rest).or(total);
+            if let Some(len) = total {
+                ensure!(len <= MAX_RELEASE_ZIP, "Update archive exceeds size limit");
+            }
+            loop {
+                let n = match response.read(&mut buffer) {
+                    Ok(0) if total.is_some_and(|total| downloaded < total) => {
+                        break 'try_once Some(anyhow!("The connection was closed early"));
+                    }
+                    Ok(0) => break 'try_once None,
+                    Ok(n) => n,
+                    Err(error) => break 'try_once Some(anyhow!(error)),
+                };
+                downloaded += n as u64;
+                ensure!(downloaded <= MAX_RELEASE_ZIP, "Update archive exceeded size limit");
+                hasher.update(&buffer[..n]);
+                to.write_all(&buffer[..n]).context("Writing update archive")?;
+                if downloaded - good_from >= DOWNLOAD_STEP {
+                    (failures, good_from) = (0, downloaded);
+                }
+                tell(downloaded, total, false);
+            }
+        };
+        let Some(error) = failure else { break };
+        failures += 1;
+        if failures >= DOWNLOAD_TRIES {
+            return Err(error).context("The download broke off. Nothing was changed. Check the connection and try again");
+        }
+        eprintln!("updater: the download broke off at {downloaded} bytes: {error:#}");
+        tell(downloaded, total, true);
+        std::thread::sleep(pause(failures));
+    }
+    to.flush().context("Writing update archive")?;
+    Ok((downloaded, format!("{:x}", hasher.finalize())))
+}
+
 fn download_verified_zip(
     app: &AppHandle,
     client: &Client,
@@ -946,7 +1069,7 @@ fn download_verified_zip(
     let sums_resp = client
         .get(checksums_url)
         .send()
-        .context("Downloading SHA256SUMS.txt")?;
+        .context("GitHub could not be reached. Nothing was changed. Downloading SHA256SUMS.txt")?;
     ensure!(
         sums_resp.status().is_success(),
         "SHA256SUMS.txt download returned HTTP {}",
@@ -978,54 +1101,30 @@ fn download_verified_zip(
         0,
         info.asset_size,
     );
-    let mut response = client
-        .get(asset_url)
-        .send()
-        .context("Downloading tequila-win64.zip")?;
-    ensure!(
-        response.status().is_success(),
-        "Update download returned HTTP {}",
-        response.status()
-    );
-    let total = response.content_length().or(info.asset_size);
-    if let Some(len) = total {
-        ensure!(len <= MAX_RELEASE_ZIP, "Update archive exceeds size limit");
-    }
-
-    let mut temp = NamedTempFile::new_in(dir)
+    let mut temp = tempfile::Builder::new()
+        .prefix(UNFINISHED)
+        .tempfile_in(dir)
         .or_else(|_| NamedTempFile::new())
         .context("Creating temporary download file")?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    let mut downloaded = 0u64;
     let mut last_emit = Instant::now();
-    loop {
-        let n = response
-            .read(&mut buffer)
-            .context("Reading update archive")?;
-        if n == 0 {
-            break;
-        }
-        downloaded += n as u64;
-        ensure!(
-            downloaded <= MAX_RELEASE_ZIP,
-            "Update archive exceeded size limit"
-        );
-        hasher.update(&buffer[..n]);
-        temp.write_all(&buffer[..n])
-            .context("Writing update archive")?;
-        if last_emit.elapsed() >= Duration::from_millis(100) {
-            emit_progress(
-                app,
-                "downloading",
-                format!("Downloading TEQUILA v{}…", info.latest_version),
-                downloaded,
-                total,
-            );
-            last_emit = Instant::now();
-        }
-    }
-    temp.flush().context("Flushing update archive")?;
+    let (downloaded, actual_hash) = download(
+        client,
+        asset_url,
+        temp.as_file_mut(),
+        info.asset_size,
+        |failures| Duration::from_secs(1 << failures.min(4)),
+        |downloaded, total, again| {
+            if again || last_emit.elapsed() >= Duration::from_millis(100) {
+                let message = match again {
+                    true => "The connection was lost. Trying again…".to_owned(),
+                    false => format!("Downloading TEQUILA v{}…", info.latest_version),
+                };
+                emit_progress(app, "downloading", message, downloaded, total);
+                last_emit = Instant::now();
+            }
+        },
+    )?;
+    let total = Some(downloaded);
     temp.as_file_mut().seek(SeekFrom::Start(0))?;
 
     emit_progress(
@@ -1035,7 +1134,6 @@ fn download_verified_zip(
         downloaded,
         total,
     );
-    let actual_hash = format!("{:x}", hasher.finalize());
     ensure!(
         actual_hash.eq_ignore_ascii_case(&expected_hash),
         "SHA-256 mismatch for {ASSET_NAME}: expected {expected_hash}, got {actual_hash}"
@@ -1161,14 +1259,47 @@ fn ensure_no_symlink_components(root: &Path, rel: &Path) -> Result<()> {
     Ok(())
 }
 
-fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
+/// How the name of a file begins that is still being written.
+const UNFINISHED: &str = ".tequila-new-";
+
+/// Removes what an installation that was cut short had begun to write into `dir`.
+fn remove_unfinished(dir: &Path) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(UNFINISHED) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// At the start: downloads and copies of a while ago that a sudden end left in the folder. (Another launcher may be
+/// at work on newer ones.)
+fn sweep(root: &Path, now: SystemTime) {
+    const LEFT_OVER: Duration = Duration::from_secs(60 * 60);
+    for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let ours = [UNFINISHED, ".tequila-backup-", ".tequila-done-"]
+            .iter()
+            .any(|start| name.to_string_lossy().starts_with(start));
+        let changed = entry.metadata().and_then(|meta| meta.modified()).ok();
+        if ours && changed.is_some_and(|at| now.duration_since(at).is_ok_and(|age| age > LEFT_OVER)) {
+            let _ = match entry.path().is_dir() {
+                true => fs::remove_dir_all(entry.path()),
+                false => fs::remove_file(entry.path()),
+            };
+        }
+    }
+}
+
+pub(crate) fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
     let parent = dest
         .parent()
         .context("Missing destination parent directory")?;
     fs::create_dir_all(parent)
         .map_err(file_error(parent))
         .context("Creating a folder")?;
-    let mut temp = NamedTempFile::new_in(parent)
+    let mut temp = tempfile::Builder::new()
+        .prefix(UNFINISHED)
+        .tempfile_in(parent)
         .map_err(file_error(parent))
         .context("Creating a temp file")?;
     temp.write_all(bytes)
@@ -1196,7 +1327,7 @@ fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
 
 // Keep the previous package until the new launcher actually starts.
 // Publish the rollback directory with one rename, before the first live write.
-const JOURNAL: &str = ".tequila-rollback";
+pub(crate) const JOURNAL: &str = ".tequila-rollback";
 #[derive(Serialize, Deserialize)]
 struct Journal {
     launcher_sha: String,
@@ -1204,18 +1335,18 @@ struct Journal {
     files: Vec<(PathBuf, Option<String>)>,
 }
 
-fn install_lock(root: &Path) -> Result<File> {
+pub(crate) fn install_lock(root: &Path) -> Result<File> {
     let file = File::options().read(true).write(true).create(true).truncate(false)
         .open(root.join(".tequila-install.lock"))?;
     file.try_lock().context("Another TEQUILA installation is running")?;
     Ok(file)
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn plan_rollback(root: &Path, launcher_sha: &str, paths: &[PathBuf]) -> Result<()> {
+pub(crate) fn plan_rollback(root: &Path, launcher_sha: &str, paths: &[PathBuf]) -> Result<()> {
     let temp = tempfile::Builder::new().prefix(".tequila-backup-").tempdir_in(root)?;
     let mut files = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -1244,7 +1375,7 @@ fn plan_rollback(root: &Path, launcher_sha: &str, paths: &[PathBuf]) -> Result<(
     Ok(())
 }
 
-fn recover(root: &Path, launched: Option<&Path>) -> Result<()> {
+pub(crate) fn recover(root: &Path, launched: Option<&Path>) -> Result<()> {
     let dir = root.join(JOURNAL);
     if !dir.try_exists()? { return Ok(()); }
     let info: Journal = serde_json::from_slice(&fs::read(dir.join("index.json"))?)?;
@@ -1284,6 +1415,9 @@ fn recover(root: &Path, launched: Option<&Path>) -> Result<()> {
                 fs::remove_file(dest)?;
             }
         }
+        for dir in info.files.iter().filter_map(|(path, _)| path.parent()).collect::<std::collections::BTreeSet<_>>() {
+            remove_unfinished(&root.join(dir));
+        }
     }
     // A second interruption during cleanup can only leave an inert temp dir.
     let retired = tempfile::Builder::new().prefix(".tequila-done-").tempdir_in(root)?;
@@ -1298,8 +1432,24 @@ pub fn recover_installation() -> Result<()> {
         let _lock = install_lock(root)?;
         recover(root, Some(&exe)).context("Restoring an interrupted TEQUILA update")?;
     }
-    Ok(())
+    sweep(root, SystemTime::now());
+    version_switch::settle(root, &exe)
 }
+fn is_written(path: &Path, bytes: &[u8]) -> bool {
+    fs::read(path).is_ok_and(|there| there == bytes)
+}
+
+/// A virus scanner may hold a program that was just written for a moment.
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 0..10 {
+        if fs::rename(from, to).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fs::rename(from, to)
+}
+
 fn self_replace_executable(current_exe: &Path, new_bytes: &[u8]) -> Result<()> {
     let parent = current_exe
         .parent()
@@ -1316,12 +1466,25 @@ fn self_replace_executable(current_exe: &Path, new_bytes: &[u8]) -> Result<()> {
             .context("Writing the new launcher")?;
         f.sync_all()?;
     }
+    if !is_written(&staged, new_bytes) {
+        let _ = fs::remove_file(&staged);
+        bail!("{} was not written as it came", staged.display());
+    }
 
     if backup.exists() {
         let _ = fs::remove_file(&backup);
     }
 
-    // Windows allows renaming a running executable on the same volume.
+    // With a second name for the running program, Windows lets the new one take the first in one step: there is a
+    // launcher at every moment, also if the PC goes off now.
+    if fs::hard_link(current_exe, &backup).is_ok() {
+        if rename_patiently(&staged, current_exe).is_ok() {
+            return Ok(());
+        }
+        let _ = fs::remove_file(&backup);
+    }
+
+    // Where files cannot have two names (exFAT), in two steps: a running executable can be renamed.
     fs::rename(current_exe, &backup)
         .map_err(file_error(current_exe))
         .with_context(|| {
@@ -1331,8 +1494,8 @@ fn self_replace_executable(current_exe: &Path, new_bytes: &[u8]) -> Result<()> {
             )
         })?;
 
-    if let Err(err) = fs::rename(&staged, current_exe) {
-        let _ = fs::rename(&backup, current_exe);
+    if let Err(err) = rename_patiently(&staged, current_exe) {
+        let _ = rename_patiently(&backup, current_exe);
         let _ = fs::remove_file(&staged);
         return Err(file_error(current_exe)(err)).context("Installing the updated launcher");
     }
@@ -1389,6 +1552,17 @@ fn collect_retired_shaders(
         }
     }
     Ok(())
+}
+
+/// Whether another program keeps `path` from being replaced.
+fn is_in_use(path: &Path) -> bool {
+    const SHARING_VIOLATION: i32 = 32;
+    const LOCK_VIOLATION: i32 = 33;
+    cfg!(windows)
+        && File::options()
+            .write(true)
+            .open(path)
+            .is_err_and(|error| matches!(error.raw_os_error(), Some(SHARING_VIOLATION | LOCK_VIOLATION)))
 }
 
 /// Extract validated payload entries from `archive_file` into `install_dir`.
@@ -1501,6 +1675,11 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
         )?;
     }
 
+    // Found out now, nothing has to be undone.
+    if let Some(name) = destinations.iter().find(|rel| is_in_use(&install_dir.join(rel))) {
+        bail!("{} is in use. Close the game and other programs that use it, and try again", name.display());
+    }
+
     // The journal names the launcher that must start for the update to count: the new
     // one, or the running one when the archive carries none.
     let launcher_sha = match &launcher_bytes {
@@ -1508,13 +1687,17 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
         None => sha_hex(&fs::read(std::env::current_exe()?)?),
     };
     plan_rollback(install_dir, &launcher_sha, &destinations)?;
-    for (rel, bytes) in entries {
-        ensure_no_symlink_components(install_dir, &rel)?;
-        write_atomic_file(&install_dir.join(rel), &bytes)?;
+    for (rel, bytes) in &entries {
+        ensure_no_symlink_components(install_dir, rel)?;
+        write_atomic_file(&install_dir.join(rel), bytes)?;
     }
     for rel in &destinations[retained..] {
         let retired = install_dir.join(rel);
         fs::remove_file(&retired).map_err(file_error(&retired))?;
+    }
+    // Read once more from the folder: a scanner may have taken a file away, or the disk not have kept it.
+    for (rel, bytes) in &entries {
+        ensure!(is_written(&install_dir.join(rel), bytes), "{} is not as the release has it", rel.display());
     }
     File::create(install_dir.join(JOURNAL).join("complete"))?.sync_all()?;
     Ok((launcher_bytes, installed_tequila_exe))
@@ -1584,7 +1767,9 @@ fn install_verified_info(
             .context("Could not determine TEQUILA install directory")?
     };
 
-    let client = http_client(Duration::from_secs(300))?;
+    ensure_ready(&install_dir)?;
+    // (For one read, not for the whole download.)
+    let client = http_client(Duration::from_secs(30))?;
     let temp = download_verified_zip(app, &client, &info, &install_dir)?;
 
     emit_progress(
@@ -1595,44 +1780,8 @@ fn install_verified_info(
         None,
     );
     let archive_file = temp.reopen().context("Reopening downloaded update archive")?;
-    let lock = install_lock(&install_dir)?;
-    ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart to finish the previous update");
-    let applied = apply_archive(archive_file, &install_dir).and_then(|(launcher_bytes, installed)| {
-        if let Some(new_launcher) = &launcher_bytes {
-            self_replace_executable(&current_exe, new_launcher)?;
-        }
-        Ok((launcher_bytes, installed))
-    });
-    let (launcher_bytes, installed_tequila_exe) = match applied {
-        Ok(done) => done,
-        Err(error) => {
-            if let Err(rec_err) = recover(&install_dir, None) {
-                return Err(anyhow!(
-                    "Update failed ({error:#}); automatic rollback also failed ({rec_err:#}) — restart TEQUILA to recover"
-                ));
-            }
-            return Err(error);
-        }
-    };
+    let relaunch_target = install_archive(archive_file, &install_dir, &current_exe, base, &info.latest_version)?;
     drop(temp);
-    drop(lock);
-
-    if installed_tequila_exe {
-        if let Ok(mut cfg) = Config::load(base) {
-            if crate::config::migrate_core_exe(&mut cfg.paths, Some(&install_dir)) {
-                let _ = cfg.save(base);
-            }
-        }
-    }
-
-    let mut relaunch_target = current_exe.clone();
-    if let Some(new_launcher) = launcher_bytes {
-        let canonical_launcher = install_dir.join("tequila-launcher.exe");
-        if canonical_launcher != current_exe {
-            let _ = write_atomic_file(&canonical_launcher, &new_launcher);
-            relaunch_target = canonical_launcher;
-        }
-    }
 
     emit_progress(
         app,
@@ -1642,11 +1791,106 @@ fn install_verified_info(
         None,
     );
 
-    process::command(&relaunch_target)
-        .spawn()
-        .with_context(|| format!("Relaunching {}", relaunch_target.display()))?;
+    let replaced = append_suffix(&current_exe, ".old");
+    if let Err(error) =
+        version_switch::start_watched(&replaced, &install_dir, &relaunch_target, base, &info.latest_version)
+    {
+        eprintln!("updater: {error:#}");
+        process::command(&relaunch_target)
+            .spawn()
+            .with_context(|| format!("Relaunching {}", relaunch_target.display()))?;
+    }
     app.exit(0);
     Ok(info)
+}
+
+/// The ZIP, what is in it and the copies of what it replaces: about 500 MB for 1.0.0.
+const INSTALL_ROOM: u64 = 768 * 1024 * 1024;
+
+/// What would end an installation is found out before the download.
+fn ensure_ready(install_dir: &Path) -> Result<()> {
+    ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart to finish the previous update");
+    ensure!(
+        !version_switch::is_watched(install_dir),
+        "TEQUILA has just changed its version. Try again in half a minute"
+    );
+    NamedTempFile::new_in(install_dir)
+        .with_context(|| format!("TEQUILA cannot write to its folder {}", install_dir.display()))?;
+    ensure_room(install_dir, native::free(install_dir))
+}
+
+/// `free`: None where it is not known. Then a full disk shows while writing, and is undone.
+fn ensure_room(install_dir: &Path, free: Option<u64>) -> Result<()> {
+    if let Some(free) = free.filter(|free| *free < INSTALL_ROOM) {
+        bail!(
+            "Not enough free space in {}: {} MB are needed, {} MB are free",
+            install_dir.display(),
+            INSTALL_ROOM >> 20,
+            free >> 20
+        );
+    }
+    Ok(())
+}
+
+/// A release has both programs. One without them was not packed right, and is not begun with.
+fn ensure_whole_package(archive: &File) -> Result<()> {
+    let archive = ZipArchive::new(archive.try_clone()?).context("Opening downloaded ZIP archive")?;
+    for name in ["tequila.exe", "tequila-launcher.exe"] {
+        ensure!(archive.index_for_name(name).is_some(), "The release has no {name}");
+    }
+    Ok(())
+}
+
+/// Installs `archive` over the release in `install_dir`, whose launcher is this program at `current_exe`, or changes
+/// nothing. Returns the launcher to start.
+fn install_archive(
+    archive: File,
+    install_dir: &Path,
+    current_exe: &Path,
+    base: &Path,
+    version: &str,
+) -> Result<PathBuf> {
+    ensure_whole_package(&archive)?;
+    let _lock = install_lock(install_dir)?;
+    ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart to finish the previous update");
+    // The launcher that is started is the one in the release's folder. This one may run from another.
+    let launcher = install_dir.join("tequila-launcher.exe");
+    let is_there = matches!((fs::canonicalize(&launcher), fs::canonicalize(current_exe)), (Ok(a), Ok(b)) if a == b);
+    let before = if is_there { None } else { fs::read(&launcher).ok() };
+
+    let left = std::cell::Cell::new(false);
+    let applied = apply_archive(archive, install_dir).and_then(|(launcher_bytes, _)| {
+        let new_launcher = launcher_bytes.context("The release has no tequila-launcher.exe")?;
+        if let Ok(mut cfg) = Config::load(base)
+            && crate::config::migrate_core_exe(&mut cfg.paths, Some(install_dir))
+        {
+            let _ = cfg.save(base);
+        }
+        version_switch::keep_previous(install_dir, current_exe)?;
+        left.set(true);
+        version_switch::leave(base, version)?;
+        if !is_there {
+            write_atomic_file(&launcher, &new_launcher)?;
+        }
+        // Last of all: from here on the new launcher finishes the journal.
+        self_replace_executable(current_exe, &new_launcher)
+    });
+    let Err(error) = applied else { return Ok(launcher) };
+    if left.get() {
+        version_switch::undo_leave(base);
+    }
+    let undone = recover(install_dir, None).and_then(|()| match (is_there, before) {
+        (true, _) => Ok(()),
+        (false, Some(bytes)) => write_atomic_file(&launcher, &bytes),
+        (false, None) if launcher.is_file() => Ok(fs::remove_file(&launcher)?),
+        (false, None) => Ok(()),
+    });
+    match undone.and_then(|()| version_switch::settle(install_dir, current_exe)) {
+        Ok(()) => Err(error),
+        Err(undone) => Err(anyhow!(
+            "Update failed ({error:#}); automatic rollback also failed ({undone:#}) — restart TEQUILA to recover"
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -2171,6 +2415,424 @@ mod tests {
         assert!(!root.join(JOURNAL).exists());
         let _lock = install_lock(root).unwrap();
         assert!(install_lock(root).is_err());
+    }
+
+    /// A server for one file, which answers each request as `answer` says, given its number and what it asks for.
+    fn serve(answer: impl Fn(usize, Option<usize>, &mut std::net::TcpStream) + Send + 'static) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/file.zip", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for (number, stream) in listener.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                let mut request = Vec::new();
+                let mut byte = [0];
+                while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
+                    request.push(byte[0]);
+                }
+                let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+                let from = request.split("range: bytes=").nth(1).and_then(|r| r.split('-').next()?.parse().ok());
+                answer(number, from, &mut stream);
+            }
+        });
+        address
+    }
+
+    fn send(stream: &mut std::net::TcpStream, head: &str, length: usize, body: &[u8]) {
+        let head = format!("HTTP/1.1 {head}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
+        let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body));
+    }
+
+    fn some_file() -> Vec<u8> {
+        (0..300_000_u32).map(|i| (i * 7 % 251) as u8).collect()
+    }
+
+    fn fetched(url: &str) -> (Result<(u64, String)>, Vec<u8>, u32) {
+        let mut file = tempfile::tempfile().unwrap();
+        let mut failures = 0;
+        let client = http_client(Duration::from_millis(700)).unwrap();
+        let result = download(&client, url, &mut file, None, |_| Duration::ZERO, |_, _, again| failures += u32::from(again));
+        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+        (result, bytes, failures)
+    }
+
+    #[test]
+    fn a_download_goes_on_where_the_connection_broke_off() {
+        let url = serve(|number, from, stream| {
+            let all = some_file();
+            let rest = &all[from.unwrap_or(0)..];
+            let range = format!("206 Partial Content\r\nContent-Range: bytes {}-{}/{}", from.unwrap_or(0), all.len() - 1, all.len());
+            match number {
+                0 => send(stream, "200 OK", all.len(), &all[..100_000]),
+                1 => send(stream, "503 Service Unavailable", 0, b""),
+                // It stalls, for longer than is waited.
+                2 => {
+                    send(stream, &range, rest.len(), &rest[..50_000]);
+                    std::thread::sleep(Duration::from_millis(1000));
+                }
+                _ => send(stream, &range, rest.len(), rest),
+            }
+        });
+        let (result, bytes, failures) = fetched(&url);
+        assert_eq!(result.unwrap(), (300_000, sha_hex(&some_file())));
+        assert!(bytes == some_file());
+        assert_eq!(failures, 3);
+    }
+
+    #[test]
+    fn a_download_starts_anew_where_the_server_has_no_ranges() {
+        let url = serve(|number, _, stream| {
+            let all = some_file();
+            send(stream, "200 OK", all.len(), if number == 0 { &all[..200_000] } else { &all });
+        });
+        let (result, bytes, _) = fetched(&url);
+        assert_eq!(result.unwrap(), (300_000, sha_hex(&some_file())));
+        assert!(bytes == some_file());
+    }
+
+    #[test]
+    fn a_download_that_cannot_succeed_ends() {
+        let dead = serve(|_, _, stream| send(stream, "200 OK", 1000, b""));
+        let (result, _, failures) = fetched(&dead);
+        assert!(format!("{:#}", result.unwrap_err()).contains("Nothing was changed"));
+        assert_eq!(failures, DOWNLOAD_TRIES - 1);
+        // There is no such release: asked once.
+        let missing = serve(|_, _, stream| send(stream, "404 Not Found", 0, b""));
+        let (result, _, failures) = fetched(&missing);
+        assert!(result.unwrap_err().to_string().contains("404") && failures == 0);
+        let elsewhere = serve(|number, _, stream| match number {
+            0 => send(stream, "200 OK", 300_000, &some_file()[..100_000]),
+            _ => send(stream, "206 Partial Content\r\nContent-Range: bytes 5-299999/300000", 299_995, &some_file()[5..]),
+        });
+        assert!(fetched(&elsewhere).0.unwrap_err().to_string().contains("another place"));
+        let huge = serve(|_, _, stream| send(stream, "200 OK", MAX_RELEASE_ZIP as usize + 1, b"PK"));
+        assert!(fetched(&huge).0.unwrap_err().to_string().contains("size limit"));
+    }
+
+    #[test]
+    fn the_files_of_a_release_are_known_from_its_page() {
+        let page = |repo: &str, tag: &str| format!("https://github.com/{repo}/releases/tag/{tag}");
+        let files = release_files(&page("recompdev/tequila", "v0.8.2"), false).unwrap();
+        assert_eq!(files.tag, "v0.8.2");
+        assert_eq!(files.asset_url, "https://github.com/recompdev/tequila/releases/download/v0.8.2/tequila-win64.zip");
+        assert_eq!(files.checksums_url, "https://github.com/recompdev/tequila/releases/download/v0.8.2/SHA256SUMS.txt");
+        assert!(release_files(&page("Ememas07/tequila", "v1.0.1-rc2"), true).is_some());
+        for (page, allow) in [
+            (page("Ememas07/tequila", "v1.0.1-rc2"), false),
+            (page("recompdev/tequila", "v0.6.0"), true),
+            (page("someone/tequila", "v0.8.2"), true),
+            (page("recompdev/tequila", "v0.8.2?x=1").replace("github.com", "github.com.evil.example"), true),
+            (String::new(), true),
+        ] {
+            assert_eq!(release_files(&page, allow), None, "{page}");
+        }
+    }
+
+    /// A release of `version`, as a ZIP and as the files it installs.
+    fn package(version: &str) -> (File, Vec<(String, Vec<u8>)>) {
+        let mut files: Vec<(String, Vec<u8>)> = ["tequila.exe", "tequila-launcher.exe", "LICENSE"]
+            .into_iter()
+            .chain(native::SHIPPED)
+            .map(|name| (name.to_owned(), format!("{name} {version}").repeat(3000).into_bytes()))
+            .collect();
+        // Some shaders are in every release, and some in this one alone.
+        for n in 0..30 {
+            files.push((format!("shader-replace/{n:016x}.pixel.dxil"), format!("{version} {n}").into_bytes()));
+            let own = version.bytes().map(usize::from).sum::<usize>() * 100 + n;
+            files.push((format!("shader-replace/{own:016x}.compute.dxil"), b"own".to_vec()));
+        }
+        let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
+        for (name, bytes) in &files {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        files.sort();
+        (zip.finish().unwrap(), files)
+    }
+
+    /// What is in the folder of a release, without what is the player's or the updater's own.
+    fn installed_files(root: &Path) -> Vec<(String, Vec<u8>)> {
+        fn walk(root: &Path, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) {
+            for entry in fs::read_dir(dir).unwrap().flatten() {
+                let name = entry.path().strip_prefix(root).unwrap().to_str().unwrap().replace('\\', "/");
+                if entry.path().is_dir() && !name.starts_with('.') && name != "base" {
+                    walk(root, &entry.path(), found);
+                } else if entry.path().is_file() && !name.starts_with('.') && !name.ends_with(".old") && !name.ends_with(".new") {
+                    found.push((name, fs::read(entry.path()).unwrap()));
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(root, root, &mut found);
+        found.sort();
+        found
+    }
+
+    /// Installs a release into a folder, as the launcher at `launcher` would.
+    fn install(root: &Path, zip: &File, version: &str) -> Result<PathBuf> {
+        fs::create_dir_all(root.join("base")).unwrap();
+        install_archive(zip.try_clone().unwrap(), root, &root.join("tequila-launcher.exe"), &root.join("base"), version)
+    }
+
+    /// What the launcher in the folder does first when it is started.
+    fn start(root: &Path) {
+        let launcher = root.join("tequila-launcher.exe");
+        recover(root, Some(&launcher)).unwrap();
+        version_switch::settle(root, &launcher).unwrap();
+        assert!(!root.join(JOURNAL).exists());
+    }
+
+    fn fresh(version: &str) -> (tempfile::TempDir, Vec<(String, Vec<u8>)>) {
+        let dir = tempfile::tempdir().unwrap();
+        let files = package(version).1;
+        for (name, bytes) in &files {
+            write_atomic_file(&dir.path().join(name), bytes).unwrap();
+        }
+        (dir, files)
+    }
+
+    #[test]
+    fn jumps_between_releases_leave_each_as_if_it_were_new() {
+        let (dir, files) = fresh("1.0.0");
+        let root = dir.path();
+        assert!(installed_files(root) == files);
+        for version in ["0.7.0", "1.0.0", "0.8.2", "0.8.0", "999.0.0", "0.7.2", "0.7.1"] {
+            let (zip, files) = package(version);
+            assert_eq!(install(root, &zip, version).unwrap(), root.join("tequila-launcher.exe"));
+            start(root);
+            assert!(installed_files(root) == files, "{version}");
+            assert!(!version_switch::is_watched(root));
+        }
+        assert!(fs::read_dir(root).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".tequila-") || e.path().is_file()));
+    }
+
+    #[test]
+    fn a_release_that_cannot_be_installed_changes_nothing() {
+        let (dir, files) = fresh("1.0.0");
+        let root = dir.path();
+        let whole = package("0.8.2").0;
+        let unchanged = |what: &str| {
+            start(root);
+            assert!(installed_files(root) == files, "{what}");
+        };
+
+        // Cut off, or without one of the programs.
+        let mut cut = tempfile::tempfile().unwrap();
+        let mut bytes = Vec::new();
+        let mut reader = whole.try_clone().unwrap();
+        reader.seek(SeekFrom::Start(0)).unwrap();
+        reader.read_to_end(&mut bytes).unwrap();
+        cut.write_all(&bytes[..bytes.len() / 2]).unwrap();
+        assert!(install(root, &cut, "0.8.2").is_err());
+        unchanged("cut off");
+        for missing in ["tequila.exe", "tequila-launcher.exe"] {
+            let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
+            for name in ["tequila.exe", "tequila-launcher.exe"].into_iter().filter(|n| *n != missing) {
+                zip.start_file(name, SimpleFileOptions::default()).unwrap();
+                zip.write_all(b"MZ").unwrap();
+            }
+            let error = install(root, &zip.finish().unwrap(), "0.8.2").unwrap_err();
+            assert!(error.to_string().contains(missing));
+            unchanged(missing);
+        }
+
+        // A file another program has open, found out before the first write.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = File::options().read(true).share_mode(1).open(root.join("native/tequila_native.dll")).unwrap();
+            let error = install(root, &whole, "0.8.2").unwrap_err();
+            assert!(error.to_string().contains("is in use"), "{error:#}");
+            assert!(!root.join(JOURNAL).exists());
+            drop(held);
+            unchanged("in use");
+            // The launcher itself, which comes last.
+            let held = File::options().read(true).share_mode(1).open(root.join("tequila-launcher.exe")).unwrap();
+            assert!(install(root, &whole, "0.8.2").is_err());
+            drop(held);
+            unchanged("launcher in use");
+        }
+        // The settings cannot be kept: a file lies where their folder should be.
+        fs::remove_dir_all(root.join("base/version-switch")).unwrap();
+        fs::write(root.join("base/version-switch"), b"").unwrap();
+        fs::write(root.join("base/launcher-config.json"), b"{}").unwrap();
+        assert!(install(root, &whole, "0.8.2").is_err());
+        unchanged("settings");
+        fs::remove_file(root.join("base/version-switch")).unwrap();
+        install(root, &whole, "0.8.2").unwrap();
+        start(root);
+        assert!(installed_files(root) == package("0.8.2").1);
+    }
+
+    /// The process that installs is ended at any moment, as when the PC goes off. After the next start the folder has
+    /// the one release or the other, whole. With `TEQUILA_RELEASES` (folders named by tag with the ZIP of each), real ones.
+    #[test]
+    fn an_installation_can_be_cut_short_at_any_moment() {
+        const NAME: &str = "updater::tests::an_installation_can_be_cut_short_at_any_moment";
+        if let Some(root) = std::env::var_os("TEQUILA_CUT_ROOT") {
+            let root = PathBuf::from(root);
+            let zip = File::open(root.join(".next.zip")).unwrap();
+            install(&root, &zip, &std::env::var("TEQUILA_CUT_VERSION").unwrap()).unwrap();
+            return;
+        }
+        let real = std::env::var_os("TEQUILA_RELEASES").map(PathBuf::from);
+        let release = |version: &str| match &real {
+            None => package(version),
+            Some(folder) => {
+                let zip = folder.join(format!("v{version}")).join(ASSET_NAME);
+                let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+                let mut files = Vec::new();
+                for i in 0..archive.len() {
+                    let mut member = archive.by_index(i).unwrap();
+                    let mut bytes = Vec::new();
+                    member.read_to_end(&mut bytes).unwrap();
+                    files.push((member.name().to_owned(), bytes));
+                }
+                files.sort();
+                (File::open(zip).unwrap(), files)
+            }
+        };
+        let releases: Vec<_> = ["0.7.2", "1.1.0"].into_iter().map(|version| (version, release(version))).collect();
+        // (Texts of licences only the newer one has may stay.)
+        let same = |now: &[(String, Vec<u8>)], files: &[(String, Vec<u8>)]| {
+            now.iter().filter(|f| files.contains(f)).count() == files.len()
+                && now.iter().all(|f| files.contains(f) || f.0.starts_with("licenses/"))
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        install_first(root, &releases[1].1.1);
+        let run = |version: &str| {
+            let mut child = process::command(std::env::current_exe().unwrap());
+            child.args(["--exact", NAME]).env("TEQUILA_CUT_ROOT", root).env("TEQUILA_CUT_VERSION", version);
+            child.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            child.spawn().unwrap()
+        };
+        // How long a whole one takes.
+        let (mut at, mut results) = (1, [0; 2]);
+        let mut whole = Duration::ZERO;
+        let rounds = if real.is_some() { 40 } else { 25 };
+        for round in 0..rounds {
+            let next = 1 - at;
+            let (version, (zip, files)) = &releases[next];
+            let mut copy = File::create(root.join(".next.zip")).unwrap();
+            let mut zip = zip.try_clone().unwrap();
+            zip.seek(SeekFrom::Start(0)).unwrap();
+            std::io::copy(&mut zip, &mut copy).unwrap();
+            drop(copy);
+            let mut child = run(version);
+            let since = Instant::now();
+            if round < 2 {
+                assert!(child.wait().unwrap().success());
+                whole = since.elapsed();
+            } else {
+                std::thread::sleep(whole.mul_f64(f64::from(round - 1) / f64::from(rounds - 2)));
+                let _ = child.kill();
+                child.wait().unwrap();
+            }
+            assert!(root.join("tequila-launcher.exe").is_file(), "there is a launcher at every moment");
+            start(root);
+            let now = installed_files(root);
+            if same(&now, files) {
+                at = next;
+                results[0] += 1;
+            } else {
+                let old = &releases[at].1.1;
+                let odd = || now.iter().filter(|f| !old.contains(f)).map(|f| &f.0).collect::<Vec<_>>();
+                assert!(same(&now, old), "mixed after round {round}: {:?}", odd());
+                results[1] += 1;
+            }
+        }
+        println!("{} went through, {} were undone; a whole one takes {whole:?}", results[0], results[1]);
+        assert!(results[0] >= 2 && results[1] >= 1);
+    }
+
+    #[test]
+    fn what_would_end_an_installation_is_found_out_before_the_download() {
+        let (dir, _) = fresh("1.0.0");
+        let root = dir.path();
+        ensure_ready(root).unwrap();
+        assert!(ensure_room(root, Some(INSTALL_ROOM)).is_ok() && ensure_room(root, None).is_ok());
+        let error = ensure_room(root, Some(100 << 20)).unwrap_err().to_string();
+        assert!(error.contains("768 MB are needed, 100 MB are free"), "{error}");
+        assert!(ensure_ready(&root.join("none")).is_err());
+        fs::create_dir(root.join(JOURNAL)).unwrap();
+        assert!(ensure_ready(root).unwrap_err().to_string().contains("previous update"));
+        assert_eq!(fs::read_dir(root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".t")).count(), 1);
+    }
+
+    #[test]
+    fn what_a_sudden_end_left_behind_is_swept_up_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let there = |name: &str| dir.path().join(name).exists();
+        for name in [".tequila-backup-a", ".tequila-done-a", "mods"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+            fs::write(dir.path().join(name).join("0"), b"copy").unwrap();
+        }
+        for name in [".tequila-new-a", ".tequila-install.lock", "tequila.exe"] {
+            fs::write(dir.path().join(name), b"").unwrap();
+        }
+        sweep(dir.path(), SystemTime::now());
+        assert!(there(".tequila-backup-a") && there(".tequila-new-a"));
+        sweep(dir.path(), SystemTime::now() + Duration::from_secs(2 * 60 * 60));
+        assert!(!there(".tequila-backup-a") && !there(".tequila-done-a") && !there(".tequila-new-a"));
+        assert!(there("mods/0") && there(".tequila-install.lock") && there("tequila.exe"));
+    }
+
+    fn install_first(root: &Path, files: &[(String, Vec<u8>)]) {
+        for (name, bytes) in files {
+            write_atomic_file(&root.join(name), bytes).unwrap();
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the published releases (TEQUILA_RELEASES)"]
+    fn every_published_release_replaces_every_other() {
+        let folder = PathBuf::from(std::env::var_os("TEQUILA_RELEASES").expect("TEQUILA_RELEASES"));
+        let versions = ["0.7.0", "0.7.1", "0.7.2", "0.8.0", "0.8.1", "0.8.2", "1.0.0", "1.1.0"];
+        let digests = |files: Vec<(String, Vec<u8>)>| -> std::collections::BTreeMap<String, String> {
+            files.into_iter().map(|(name, bytes)| (name, sha_hex(&bytes))).collect()
+        };
+        let releases = versions.map(|version| {
+            let zip = folder.join(format!("v{version}")).join(ASSET_NAME);
+            let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+            let mut files = Vec::new();
+            for i in 0..archive.len() {
+                let mut member = archive.by_index(i).unwrap();
+                let mut bytes = Vec::new();
+                member.read_to_end(&mut bytes).unwrap();
+                files.push((member.name().to_owned(), bytes));
+            }
+            (zip, digests(files))
+        });
+        // Each version against those after it, in a folder of its own.
+        let pairs = &|a: usize| {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            fs::write(root.join("tequila-launcher.exe"), b"MZ").unwrap();
+            let (mut last, mut jumps) = (None, 0);
+            let mut go = |to: usize| {
+                install(root, &File::open(&releases[to].0).unwrap(), versions[to]).unwrap();
+                start(root);
+                let mut now = digests(installed_files(root));
+                now.retain(|name, sha| releases[to].1.get(name) == Some(sha) || !name.starts_with("licenses/"));
+                assert_eq!(now, releases[to].1, "{last:?} -> {}", versions[to]);
+                let ids = ["tequila.exe", "tequila-launcher.exe"].map(|name| installed_build_id(&root.join(name)));
+                assert!(ids[0].is_some() && ids[0] == ids[1]);
+                last = Some(versions[to]);
+                jumps += 1;
+            };
+            for b in a + 1..versions.len() {
+                go(a);
+                go(b);
+            }
+            jumps
+        };
+        let jumps: i32 = std::thread::scope(|scope| {
+            let running: Vec<_> = (0..versions.len()).map(|a| scope.spawn(move || pairs(a))).collect();
+            running.into_iter().map(|t| t.join().unwrap()).sum()
+        });
+        println!("{jumps} installations");
     }
 
     #[test]

@@ -21,6 +21,14 @@ export interface ParsedReleaseNotes {
   truncated: boolean
 }
 
+/** Where a release's files lie (src-tauri/src/updater.rs). */
+export interface ReleaseFiles {
+  tag: string
+  assetUrl: string
+  checksumsUrl: string
+  source: string
+}
+
 /** src-tauri/src/release_notes.rs */
 export interface ReleaseNote {
   version: string
@@ -32,6 +40,9 @@ export interface ReleaseNote {
   isCurrent: boolean
   isNewer: boolean
   isNew: boolean
+  /** Null: this launcher cannot change to it. */
+  files: ReleaseFiles | null
+  isTooOld: boolean
 }
 
 export type NoteTag = 'Installed' | 'Available' | 'New' | 'Experimental'

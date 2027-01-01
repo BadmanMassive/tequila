@@ -4655,6 +4655,16 @@ button.fact-item:hover {
   color: var(--warn);
 }
 
+.ask-points {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  color: var(--text-2);
+}
+
+.ask-points li + li {
+  margin-top: 6px;
+}
+
 .ask-never {
   display: flex;
   align-items: center;

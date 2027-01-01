@@ -51,6 +51,7 @@ mod support;
 mod test_lock;
 mod trophies;
 mod updater;
+mod version_switch;
 mod xemfg;
 
 use std::{
@@ -96,6 +97,10 @@ struct Bootstrap {
     notice: Option<String>,
     playtime: playtime::PlaytimeSnapshot,
     auto_play: bool,
+    /// The player went back to this version: a newer one is not announced at the start.
+    chosen_version: bool,
+    /// The version that was switched to and did not start, for which this one is back.
+    failed_version: Option<String>,
 }
 
 #[tauri::command]
@@ -139,6 +144,8 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         notice,
         playtime: state.playtime.snapshot(),
         auto_play: state.auto_play,
+        chosen_version: version_switch::is_chosen(&state.base),
+        failed_version: version_switch::failed_version(std::env::args_os()),
     }
 }
 
@@ -1446,6 +1453,9 @@ fn main() {
     #[cfg(windows)]
     platform::dll_search::restrict();
     std::hint::black_box(BUILD_ID);
+    if version_switch::watch(std::env::args_os()) {
+        return;
+    }
     let play = wants_play(std::env::args_os());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -1466,6 +1476,9 @@ fn main() {
             };
             let webview_data = base.join("webview");
             fs::create_dir_all(&webview_data)?;
+            if let Err(error) = version_switch::arrive(&base) {
+                eprintln!("launcher: the settings from before the switch could not be taken over: {error:#}");
+            }
             let config = Config::load(&base);
             let initial_discord = config
                 .as_ref()
