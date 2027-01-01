@@ -1,10 +1,10 @@
 /** Each size: what has to be free for it, what it is called, and how long it takes. (Full is called what the setting calls it. Measured, all of the
- *  game's textures take about 75 GB.) */
+ *  game's textures take about 88 GB.) */
 const SIZES: Record<string, { bytes: number; label: string; minutes: [number, number] }> = {
   '8gb': { bytes: 8 * 1024 ** 3, label: '8 GB', minutes: [2, 5] },
   '16gb': { bytes: 16 * 1024 ** 3, label: '16 GB', minutes: [3, 10] },
   '32gb': { bytes: 32 * 1024 ** 3, label: '32 GB', minutes: [5, 15] },
-  full: { bytes: 85e9, label: '~190 GB', minutes: [30, 60] },
+  full: { bytes: 98e9, label: '~90 GB', minutes: [30, 60] },
 }
 
 export interface PrebuildPlace {

@@ -29,9 +29,9 @@ use larp_formats::texture::Layout;
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
 use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
 
+use super::fast_codec::{Encoder, Format};
 use super::files_tiles::{self as tiles, Key, Read};
 use super::gdeflate_bridge as bridge;
-use super::gdeflate_encode::Codec;
 use super::gdeflate_loader::dstorage_dir;
 use super::gdeflate_store::{Mode, Reader, Refused, Store};
 use crate::system::pools::{self, Entry, Pool, Unpacker};
@@ -190,10 +190,11 @@ pub fn run(options: &Options, stop: impl Fn() -> bool, tell: impl FnMut(&Progres
             mods.join(", ")
         ));
     }
-    let codecs = dstorage_dir().filter(|dir| Codec::open(dir).is_some()).ok_or("DirectStorage's dstorage.dll and dstoragecore.dll are not there")?;
+    let format = Format::asked();
+    let codecs = dstorage_dir().filter(|dir| Encoder::open(format, dir).is_some()).ok_or("DirectStorage's dstorage.dll and dstoragecore.dll are not there")?;
     let threads = thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2).max(1));
-    fill(options, mode, &bridge::store_dir(&options.cache), threads, free, stop, tell, || {
-        let mut codec = Codec::open(&codecs)?;
+    fill(options, mode, format, &bridge::store_dir(&options.cache), threads, free, stop, tell, || {
+        let mut codec = Encoder::open(format, &codecs)?;
         // (As hard as in play.)
         Some(move |raw: &[u8]| codec.compress(raw, -1).map_err(|e| e.to_string()))
     })
@@ -206,6 +207,7 @@ fn free(dir: &Path) -> Option<u64> {
 fn fill<P: FnMut(&[u8]) -> Result<Vec<u8>, String>>(
     options: &Options,
     mode: Mode,
+    format: Format,
     dir: &Path,
     threads: usize,
     free: fn(&Path) -> Option<u64>,
@@ -263,7 +265,7 @@ fn fill<P: FnMut(&[u8]) -> Result<Vec<u8>, String>>(
             unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
         }
         let (Some(pack), Ok(by)) = (packer(), Unpacker::new()) else { return fail("the textures cannot be packed or unpacked".into()) };
-        let mut worker = Worker { store: &store, reader: store.reader(), counts: &counts, halt: &halt, cap: cap.as_ref(), pack, by, tiled: Vec::new(), laid: Vec::new() };
+        let mut worker = Worker { format, store: &store, reader: store.reader(), counts: &counts, halt: &halt, cap: cap.as_ref(), pack, by, tiled: Vec::new(), laid: Vec::new() };
         while !halt.load(Acquire) {
             let Some(texture) = textures.get(next.fetch_add(1, Relaxed)) else { break };
             let pool = &pools[texture.pool];
@@ -335,7 +337,7 @@ fn fill<P: FnMut(&[u8]) -> Result<Vec<u8>, String>>(
         let mut reader = store.reader();
         for t in textures.iter().rev() {
             for level in 0..t.image.desc.mips {
-                let _ = reader.find(&bridge::pool_key(&pools[t.pool].id, t.index, &t.key, level));
+                let _ = reader.find(&bridge::pool_key(format, &pools[t.pool].id, t.index, &t.key, level));
             }
         }
     }
@@ -394,6 +396,7 @@ struct Cap {
 
 /// What a thread works with.
 struct Worker<'a, P> {
+    format: Format,
     store: &'a Store,
     reader: Reader,
     counts: &'a Counts,
@@ -410,7 +413,7 @@ impl<P: FnMut(&[u8]) -> Result<Vec<u8>, String>> Worker<'_, P> {
     fn texture(&mut self, pool: &Pool, t: &Texture) -> Result<bool, String> {
         let image = &*t.image;
         let wanted = (0..image.desc.mips).filter(|&level| bridge::stored_len(image, level).is_some());
-        let keyed = wanted.map(|level| (level, bridge::pool_key(&pool.id, t.index, &t.key, level)));
+        let keyed = wanted.map(|level| (level, bridge::pool_key(self.format, &pool.id, t.index, &t.key, level)));
         let (there, missing): (Vec<_>, Vec<_>) = keyed.partition(|(_, key)| self.reader.find(key).is_some());
         self.counts.there.fetch_add(there.len() as u64, Relaxed);
         // The coarser levels lie before the finer ones.

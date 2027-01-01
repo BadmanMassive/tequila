@@ -863,6 +863,8 @@
 {"name": "LARP_PC_EH_REPAIRS", "in": "native", "about": "So jobs that wait for the same end go together (gathered): 64 textures that get finer twice at a time make two lists and not 65. LARP_PC_EH_REPAIRS=0: one list, with the barriers, as before.", "value": "0"},
 {"name": "LARP_PC_ENGINE_TEX_OPT", "in": "native", "about": "LARP_PC_FAST_TEX_UPGRADES=0 restores the previous tiers and thresholds, and LARP_PC_ENGINE_TEX_OPT=0 the 8 GB tier's single threshold (no GAP).", "value": "0"},
 {"name": "LARP_PC_ESTIMATE_CHECK_VIEW", "in": "native", "about": "SAFETY: as for seen, the caller holds the bound records."},
+{"name": "LARP_PC_FAST_CACHE_CODEC", "in": "native", "about": "How the Fast-Stream Cache packs textures. lz4 (default): DirectStorage reads from disk, the processor unpacks, and the card only copies (~90 GB Full, ~4x faster packing, zero GPU compute work). gdeflate: the card unpacks (~75 GB Full).", "value": "gdeflate"},
+{"name": "LARP_PC_FAST_CACHE_THREADS", "in": "native", "about": "With LARP_PC_FAST_CACHE_CODEC=lz4: how many threads unpack (1 to 16). Without it 2 to 4, by the processor's threads.", "value": "4"},
 {"name": "LARP_PC_FAST_TEX_UPGRADES", "in": "native", "about": "The renderer separately paces uploads (FINER_A_FRAME in render::files_card). LARP_PC_FAST_TEX_UPGRADES=0 restores the previous tiers and thresholds, and LARP_PC_ENGINE_TEX_OPT=0 the 8 GB tier's single threshold (no GAP).", "value": "0"},
 {"name": "LARP_PC_FG_BORDERLESS", "in": "native"},
 {"name": "LARP_PC_FG_FILL_GAPS", "in": "native", "about": "So only functions that are still Windows' own are caught, and none of those that overlays want. * LARP_PC_FG_FILL_GAPS=1: all of this.", "value": "1"},

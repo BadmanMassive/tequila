@@ -721,7 +721,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'gdeflateCacheMode',
     label: 'DirectStorage Fast-Stream Cache',
-    description: 'Off by default. Keeps textures on disk in a form the graphics card unpacks by itself, so they can load with less work for the processor. 8, 16 or 32 GB is the most it may use: what was not used for longest goes first. Full has no limit and can take about 190 GB.',
+    description: 'Off by default. Keeps textures on disk in a form the graphics card unpacks by itself, so they can load with less work for the processor. 8, 16 or 32 GB is the most it may use: what was not used for longest goes first. Full has no limit and can take about 90 GB.',
     control: 'segmented',
     choices: [['off', 'Off'], ['8gb', '8 GB'], ['16gb', '16 GB'], ['32gb', '32 GB'], ['full', 'Full']],
   },

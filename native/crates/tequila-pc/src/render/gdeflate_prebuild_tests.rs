@@ -82,7 +82,7 @@ impl Scene {
     fn fill_to(&self, mode: Mode, options: &Options, free: fn(&Path) -> Option<u64>, stop: impl Fn() -> bool) -> (Result<Ended, String>, Progress) {
         let mut last = Progress::default();
         let packer = || Some(|raw: &[u8]| -> Result<Vec<u8>, String> { Ok(raw.to_vec()) });
-        let ended = fill(options, mode, &self.store(), 2, free, stop, |p| last = *p, packer);
+        let ended = fill(options, mode, Format::default(), &self.store(), 2, free, stop, |p| last = *p, packer);
         (ended, last)
     }
 }
@@ -112,7 +112,7 @@ fn play_finds_every_level_that_was_made_before_it() {
         for (index, &t) in TEXTURES.iter().enumerate() {
             let key = described(&entry(words(t.0, t.1, t.2, t.3, t.4)));
             let image = tiles::layout(&key).unwrap();
-            let play = bridge::tests::play(&scene.store());
+            let play = bridge::tests::play(Format::default(), &scene.store());
             let ask = Ask { content: Content { path: hash, index: index as u32 }, key, first: 0 };
             let Found::Here(found) = play.find(&ask) else { panic!("texture {index} of {} is not there", path.display()) };
             let read = Read { bytes: &scene.bytes[file][index], offset: 0, image: &image, shift: 0 };
@@ -195,7 +195,7 @@ fn a_store_with_a_cap_is_filled_up_to_it_and_no_further() {
     };
     let has = |store: &Store, path: &PathBuf, index: u32| {
         let (pool, mut reader) = (Pool::open(&scene.options.game, path).unwrap(), store.reader());
-        (0..10).filter(|&level| reader.find(&bridge::pool_key(&pool.id, index, &key, level)).is_some()).count()
+        (0..10).filter(|&level| reader.find(&bridge::pool_key(Format::default(), &pool.id, index, &key, level)).is_some()).count()
     };
     let store = open(mode);
     assert_eq!((store.stats().evicted, store.stats().entries), (0, last.made));
@@ -283,23 +283,34 @@ fn game() -> Option<PathBuf> {
     game.join(r"data\ttdb\graphics\ttdb_graphics.ttpf").is_file().then_some(game)
 }
 
-/// One real file with DirectStorage's own codec (`LARP_PC_DSTORAGE_DIR`): made, found by play, unpacked to the same bytes, and passed over the next time.
+/// One real file with each codec (`LARP_PC_DSTORAGE_DIR`; LZ4 needs no library): made, found by play, unpacked to the same bytes, and passed over the next time.
 #[test]
 fn a_file_of_the_games_is_made_found_and_passed_over() {
-    let (Some(game), Some(codecs)) = (game(), dstorage_dir().filter(|dir| Codec::open(dir).is_some())) else {
-        eprintln!("passed over: the game's files or DirectStorage 1.4 are not here");
+    let Some(game) = game() else {
+        eprintln!("passed over: the game's files are not here");
         return;
     };
-    let root = std::env::temp_dir().join(format!("tequila-prebuild-real-{}", std::process::id()));
+    let codecs = dstorage_dir().unwrap_or_default();
+    for format in [Format::GDeflate, Format::Lz4] {
+        if Encoder::open(format, &codecs).is_none() {
+            eprintln!("passed over: {} without DirectStorage 1.4", format.name());
+            continue;
+        }
+        one_file(&game, &codecs, format);
+    }
+}
+
+fn one_file(game: &Path, codecs: &Path, format: Format) {
+    let root = std::env::temp_dir().join(format!("tequila-prebuild-real-{}-{}", format.name(), std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let options = Options { game: game.clone(), cache: root.clone(), only: Some("ttdb_graphics.ttpf".into()), most: Some(1) };
+    let options = Options { game: game.to_owned(), cache: root.clone(), only: Some("ttdb_graphics.ttpf".into()), most: Some(1) };
     let run = || {
         let mut last = Progress::default();
         let packer = || {
-            let mut codec = Codec::open(&codecs)?;
+            let mut codec = Encoder::open(format, codecs)?;
             Some(move |raw: &[u8]| codec.compress(raw, -1).map_err(|e| e.to_string()))
         };
-        assert_eq!(fill(&options, Mode::Full, &root, 4, PLENTY, || false, |p| last = *p, packer), Ok(Ended::Finished));
+        assert_eq!(fill(&options, Mode::Full, format, &root, 4, PLENTY, || false, |p| last = *p, packer), Ok(Ended::Finished));
         last
     };
     let first = run();
@@ -308,11 +319,11 @@ fn a_file_of_the_games_is_made_found_and_passed_over() {
     assert_eq!((second.made, second.there, second.failed), (0, first.made, 0));
 
     let path = game.join(r"data\ttdb\graphics\ttdb_graphics.ttpf");
-    let pool = Pool::open(&game, &path).unwrap();
+    let pool = Pool::open(game, &path).unwrap();
     assert!(pool.entries.is_sorted_by_key(|e| e.name), "the engine would number its textures otherwise");
     let hash = 0xD000_0000 ^ std::process::id();
     bridge::note_pool(hash, pools::tests::opened_by_the_engine(&path));
-    let (play, mut by, mut tiled) = (bridge::tests::play(&root), Unpacker::new().unwrap(), Vec::new());
+    let (play, mut by, mut tiled) = (bridge::tests::play(format, &root), Unpacker::new().unwrap(), Vec::new());
     let (all, _) = textures(std::slice::from_ref(&pool));
     assert!(all.len() > 200);
     for t in all.iter().step_by(all.len() / 40) {
@@ -325,7 +336,15 @@ fn a_file_of_the_games_is_made_found_and_passed_over() {
             let (region, mut laid) = (region.unwrap(), Vec::new());
             bridge::lay_mip(&read, level as u32, &mut laid).unwrap();
             let stored = play.stored(&found, &region).unwrap();
-            assert_eq!(super::super::gdeflate_encode::unpacked(&codecs, &stored, region.raw as usize), laid, "level {level} of texture {}", t.index);
+            let unpacked = match format {
+                Format::GDeflate => super::super::gdeflate_encode::unpacked(codecs, &stored, region.raw as usize),
+                Format::Lz4 => {
+                    let mut out = vec![0; region.raw as usize];
+                    super::super::lz4::unpack(&stored, &mut out).unwrap();
+                    out
+                }
+            };
+            assert_eq!(unpacked, laid, "level {level} of texture {}", t.index);
         }
     }
     drop(play);

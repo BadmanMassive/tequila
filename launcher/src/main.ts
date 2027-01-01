@@ -1590,7 +1590,7 @@ const PREPARE_SHADERS_HINT = 'Translate and cache the game\'s shaders ahead of p
 const CLEAR_SHADERS_HINT = 'Delete the compiled shaders and pipelines of both engines. Saves, settings and mods are kept.'
 const PREPARE_NATIVE_SHADERS_HINT = 'Convert the game\'s shaders and build native pipelines ahead of play'
 const FAST_STREAM_HINT =
-  'Streams textures straight from your SSD to the GPU with DirectStorage GDeflate as you play (Native PC). No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.'
+  'Streams textures straight from your SSD with DirectStorage + fast LZ4 unpacking as you play (Native PC), keeping the GPU free for rendering and path tracing. No upfront wait before Play — reduces driving stutters and speeds up texture loading. Pick a size cap and optional SSD drive; turns off automatically when texture mods are active.'
 const PREBUILD_HINT =
   'Fills the cache now instead of while you play. Optional: you can also play right away. Cancel and resume anytime.'
 
@@ -9495,7 +9495,7 @@ function mountShell(): void {
                       <option value="8gb">8 GB</option>
                       <option value="16gb">16 GB</option>
                       <option value="32gb">32 GB</option>
-                      <option value="full">Full (~190 GB)</option>
+                      <option value="full">Full (~90 GB)</option>
                     </select>
                     <button type="button" class="btn sm teq-fast-stream-folder" id="hero-fast-stream-folder" data-pick="fastStreamDir" title="Choose SSD folder for Fast-Stream Cache" hidden>
                       ${icons.folder}<span id="hero-fast-stream-folder-label">Default SSD</span>
