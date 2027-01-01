@@ -265,9 +265,14 @@ pub fn effects(title: [Effect; 2]) -> [Effect; 2] {
     styled(title, &now)
 }
 
-/// Whether the wheels are to be read: the Enhanced style is on and the player drives a car or a motorcycle.
+/// Whether anything here is asked for: the Enhanced style, or the road in the grips ([`road`]).
+pub fn asked() -> bool {
+    enhanced() || road::strength() > 0.0
+}
+
+/// Whether the wheels are to be read: something is asked for, and the player drives a car or a motorcycle.
 pub fn wants_wheels() -> bool {
-    enhanced() && matches!(drive().class, Some(CAR | MOTORCYCLE))
+    asked() && matches!(drive().class, Some(CAR | MOTORCYCLE))
 }
 
 /// How hard the wheels slip under the brakes, 0 to 1, with the brake pulled so far.
@@ -309,16 +314,21 @@ fn read<T: Copy>(at: usize) -> Option<T> {
 /// # Safety
 /// The image of `size` bytes at `base` stays mapped, and nothing of it runs yet.
 pub unsafe fn install(base: usize, size: usize, place: impl FnOnce(usize, &[u8; 5], usize) -> Result<(), String>) -> bool {
-    if !enhanced() {
+    if !asked() {
         return false;
     }
     if size < HANDLING + HANDLING_IS.len() || read(base + GROUP_OF) != Some(GROUP_OF_IS) || read(base + HANDLING) != Some(HANDLING_IS) {
-        tracing::warn!("trigger style: the PS5's, this is not the build the Enhanced one knows");
+        tracing::warn!("trigger style and road feel: none, this is not the build they know");
         return false;
     }
     BASE.store(base, Relaxed);
+    if road::strength() > 0.0 {
+        tracing::info!("road feel: on (LARP_DS_ROAD_FEEL)");
+    }
+    if !enhanced() {
+        return true;
+    }
     if let Err(why) = place(base + WEAPON_CALL, &WEAPON_CALL_IS, weapon as *const () as usize) {
-        BASE.store(0, Relaxed);
         tracing::warn!(why, "trigger style: the PS5's, the weapon in hand cannot be read");
         return false;
     }
@@ -359,6 +369,8 @@ pub unsafe fn vehicle(vehicle: usize) {
     });
     drives(class, gear);
 }
+
+pub mod road;
 
 #[cfg(test)]
 mod tests;

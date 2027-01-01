@@ -1658,6 +1658,7 @@ mod player {
             let mut speaker_frames = vec![[0f32; 2]; size as usize];
             let mut mixed = vec![0f32; size as usize * channels];
             let mut hum = Hum::default();
+            let mut road = larp_triggers::road::Road::default();
             let mut band = Band::new();
             let mut logged = Instant::now();
             let (mut played, mut starved) = (0u64, 0u64);
@@ -1736,7 +1737,7 @@ mod player {
                 };
                 let motors = motors();
                 let humming = motors != (0.0, 0.0);
-                let got = got_haptics.max(got_speaker).max(if humming { want } else { 0 });
+                let got = got_haptics.max(got_speaker).max(if humming || road.plays() { want } else { 0 });
                 // Nothing to play: let the endpoint run dry (it plays silence)
                 // rather than add latency ahead of the next haptic sound.
                 if got > 0 {
@@ -1748,6 +1749,7 @@ mod player {
                         0.0
                     };
                     frames[got_haptics..got].fill([0.0; 2]);
+                    road.add(&mut frames[..got], 1.0 / gain);
                     hum.add(&mut frames[..got], motors, 1.0 / gain);
                     if BAND.load(Ordering::Relaxed) {
                         for frame in &mut frames[..got] {
@@ -1853,6 +1855,7 @@ mod player {
 
         let mut band = Band::new();
         let mut hum = Hum::default();
+        let mut road = larp_triggers::road::Road::default();
         let mut resampler = SpeakerResampler::default();
         let mut frames = [[0f32; 2]; BT_BLOCK];
         let mut speaker_frames = [[0f32; 2]; BT_BLOCK];
@@ -1934,6 +1937,7 @@ mod player {
             };
             frames[got..].fill([0.0; 2]);
             let gain = f32::from_bits(GAIN.load(Ordering::Relaxed));
+            road.add(&mut frames, 1.0 / gain);
             hum.add(&mut frames, motors(), 1.0 / gain);
             let samples = bluetooth_samples(&mut band, &frames, gain);
 

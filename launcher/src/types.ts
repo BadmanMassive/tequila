@@ -107,6 +107,7 @@ export interface LaunchOptions {
   dsTriggers: boolean
   dsTriggerStrength: string
   dsTriggerStyle: string
+  dsRoadFeel: string
   dsLightbar: string
   xboxLed: string
   xboxTriggers: boolean

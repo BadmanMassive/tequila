@@ -390,6 +390,13 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'dsRoadFeel',
+    label: 'Road Feel',
+    description: 'Feel the road in the grips while you drive: asphalt, paving, dirt, gravel, grass, sand and mud each feel different, and more so the faster you go. Needs DualSense haptics. From the next start.',
+    control: 'select',
+    choices: [['off', 'Off'], ['normal', 'Normal'], ['strong', 'Strong']],
+  },
+  {
     key: 'dsTriggerStyle',
     label: 'Trigger Style',
     description: 'Enhanced gives each kind of gun its own trigger pull, makes the brake pulse when the wheels lock, and lets you feel gear changes. Made from the mod by lagman. From the next start.',
@@ -950,6 +957,7 @@ export const dualsenseFields: string[] = [
   'xboxLed',
   'xboxTriggers',
   'dsHaptics',
+  'dsRoadFeel',
   'dsHapticsGainDb',
   'dsSpeaker',
   'dsPhoneCalls',

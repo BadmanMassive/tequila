@@ -708,6 +708,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_PS5_FEEL",
     "LARP_DS_TRIGGER_STRENGTH",
     "LARP_DS_TRIGGER_STYLE",
+    "LARP_DS_ROAD_FEEL",
     "LARP_DS_LIGHTBAR",
     "LARP_XBOX_LED",
     "LARP_IMPULSE_TRIGGERS",
@@ -1606,6 +1607,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if matches!(launch.ds_trigger_strength.as_str(), "strong" | "medium" | "weak" | "off") {
         child.env("LARP_DS_TRIGGER_STRENGTH", &launch.ds_trigger_strength);
+    }
+    if matches!(launch.ds_road_feel.as_str(), "normal" | "strong") {
+        child.env("LARP_DS_ROAD_FEEL", &launch.ds_road_feel);
     }
     if launch.ds_trigger_style == "enhanced" {
         child.env("LARP_DS_TRIGGER_STYLE", "enhanced");
@@ -4903,6 +4907,7 @@ mod tests {
         launch.ds_haptics = false;
         launch.ds_trigger_strength = "weak".into();
         launch.ds_trigger_style = "enhanced".into();
+        launch.ds_road_feel = "strong".into();
         launch.ds_lightbar = "off".into();
         launch.xbox_led = "dynamic".into();
         launch.xbox_triggers = false;
@@ -4958,7 +4963,7 @@ mod tests {
     }
 
     #[test]
-    fn the_trigger_style_reaches_the_engine_only_when_enhanced() {
+    fn the_trigger_style_and_the_road_feel_reach_the_engine_only_when_chosen() {
         use std::ffi::OsStr;
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
@@ -4974,6 +4979,13 @@ mod tests {
             let child = prepare_command(&config, root, Kind::Play).unwrap();
             let set = child.get_envs().find(|(key, _)| *key == "LARP_DS_TRIGGER_STYLE").and_then(|(_, value)| value);
             assert_eq!(set, expected, "{style}");
+        }
+        assert_eq!(config.launch.ds_road_feel, "off");
+        for (feel, expected) in [("off", None), ("", None), ("normal", Some(OsStr::new("normal"))), ("strong", Some(OsStr::new("strong")))] {
+            config.launch.ds_road_feel = feel.into();
+            let child = prepare_command(&config, root, Kind::Play).unwrap();
+            let set = child.get_envs().find(|(key, _)| *key == "LARP_DS_ROAD_FEEL").and_then(|(_, value)| value);
+            assert_eq!(set, expected, "{feel}");
         }
     }
 

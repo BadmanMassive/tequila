@@ -17,7 +17,7 @@ const NATIVES: [Native; 6] =
 
 /// After [`scripthook::install`].
 pub(crate) fn install() {
-    if !impulse::enabled() && !larp_triggers::enhanced() {
+    if !impulse::enabled() && !larp_triggers::asked() {
         return;
     }
     if !scripthook::check(&NATIVES) {

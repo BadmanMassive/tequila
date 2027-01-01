@@ -8,6 +8,7 @@ elog — Tequila
 **Shaders are prepared again once (Native),** because the recipe for `render.pack` changed.
 
 ### New
+- **Road Feel for the DualSense (Classic and Native, off by default):** asphalt, paving, dirt, gravel, grass, sand and mud each feel different in the grips while driving, each hand for the wheels on its side. In the launcher under Controls (Normal or Strong), or `LARP_DS_ROAD_FEEL=normal` / `strong`.
 - **Fast-Stream Cache works now (Native, experimental, off by default):** textures are kept on the drive in a form that the graphics card unpacks itself (DirectStorage 1.4.0, which comes with Tequila). Choose 8, 16 or 32 GB or Full (about 190 GB) beside Play, and another SSD for it if you like. The game fills it while you play. It is skipped while texture mods are active. Size and Clear are under Advanced → Memory. By **thefrizzynero**, after **EngineHook**.
 - **Any frame cap from 10 to 1000 (Launcher):** both frame cap settings keep their buttons and have a field for a number of your own beside them.
 - **Streamline (Native, `Ememas07#156`):** when Tequila has turned NVIDIA Streamline off after two starts that ended early, F10 shows it under Frame generation and can turn it on again. By **kole07139**.

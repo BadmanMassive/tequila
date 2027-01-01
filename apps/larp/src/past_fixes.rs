@@ -72,6 +72,10 @@ const SWITCHED_ON: &[(&str, &str, &str)] = &[
     ("the Enhanced trigger style does nothing", "native/crates/tequila-input/src/playstation.rs", "in_style(lock_triggers(&HOOKED))"),
     ("the Enhanced trigger style does nothing", "native/crates/tequila-pc/src/impulse.rs", "impulse::for_trigger_style(scripthook::base())"),
     ("the Enhanced trigger style does nothing", "native/crates/larp-loader/src/vehicle_notch.rs", "larp_triggers::vehicle("),
+    ("the road is not felt in the grips", "crates/larp-hle/src/modules/gameinput/haptics.rs", "road.add(&mut frames"),
+    ("the road is not felt in the grips", "crates/larp-hle/src/modules/gameinput/impulse.rs", "larp_triggers::road::rolls("),
+    ("the road is not felt in the grips", "native/crates/tequila-input/src/haptics.rs", "road.add(&mut frames"),
+    ("the road is not felt in the grips", "native/crates/tequila-input/src/impulse/mod.rs", "larp_triggers::road::rolls("),
     ("new places stutter: likely shaders are not loaded ahead", "crates/larp-gpu/src/pipeline/make.rs", "super::kin::created("),
     ("new places stutter: likely shaders are not loaded ahead", "native/crates/tequila-pc/src/render/start.rs", "super::kin::wanted()"),
 ];

@@ -228,6 +228,7 @@ unsafe fn for_trigger_style(base: usize) {
     // SAFETY: the caller's promise.
     let slip = unsafe { WHEELS.lock().unwrap_or_else(PoisonError::into_inner).read(base, throttle, brake, now) };
     larp_triggers::wheels(slip.map_or(0.0, |slip| slip.brake), brake);
+    larp_triggers::road::rolls(slip.map_or([None; 2], |slip| slip.rolls));
 }
 
 /// Nothing of the vehicle in the triggers from `now` on.
@@ -280,7 +281,7 @@ const NATIVES: [Native; 6] =
 /// # Safety
 /// `base` is the mapped title image, and no title thread runs yet.
 pub(super) unsafe fn install(blake3_hex: &str, base: usize) {
-    let style = larp_triggers::enhanced();
+    let style = larp_triggers::asked();
     if !style && (!enabled() || mod_loaded()) {
         return;
     }
