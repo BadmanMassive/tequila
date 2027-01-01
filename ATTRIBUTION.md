@@ -343,3 +343,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Launcher options after EngineHook
+
+- **EngineHook** (`SavageCore/EngineHook`, `d20f72b`) and **EngineHook-Revamped** (`Volteone/EngineHook-Revamped`, `8246067`), both GPL-3.0-or-later, with **Gamerviciado** and **Darner**: the launcher's switches for the Fast-Stream Cache (its off, 8, 16, 32 GB and full sizes follow EngineHook-Revamped's rolling texture cache), script repairs, frame pacing before input and the AMD AGS library (`launcher/src-tauri/src/process.rs`, `launcher/src/controls.ts`). The launcher's code is Tequila's own; what the switches turn on is credited with its code.
