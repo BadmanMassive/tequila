@@ -20,6 +20,7 @@ import { allowsNative, parseResolution, recommendedPresetFor, upscalerModeChoice
 import { asyncComputeNote, withoutAsyncOn } from './async-compute'
 import { settleMultiplier, xemfgActive } from './xemfg-multiplier'
 import { MAX_PERCENT, MIN_PERCENT, RENDER_SCALE_PRESETS, customScale, drawnSize, modeOfPercent, percentOfMode, scaleOfMode } from './render-scale'
+import { logLevel } from './log-level'
 import { playSignatureSplash } from './splash'
 import { settingsExportName } from './settings-export'
 import { measureFigures, runTime, runTotals, shownRun, statusPill, type FlickerRun, type FlickerStop } from './flicker-summary'
@@ -4727,6 +4728,8 @@ function createLogRowElement(line: StoredLogLine): HTMLDivElement {
   const row = document.createElement('div')
   row.className = 'log-row'
   row.dataset.source = line.source
+  const level = logLevel(line.source, line.text)
+  if (level) row.dataset.level = level
 
   const time = document.createElement('span')
   time.className = 'log-time'
