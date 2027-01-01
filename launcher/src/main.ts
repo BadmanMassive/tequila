@@ -343,7 +343,7 @@ let shaderPipelineSum = 0
 let discordStatus: DiscordRpcStatus | undefined
 /** A game runs that this launcher did not start, or had started before it was closed and opened again. */
 let outsideGame = false
-/** Only a development build has a benchmark beside its launcher. */
+/** VIrage is bundled with test builds and can also be installed from Runtimes. */
 let benchmarkAvailable = false
 let benchmarkResult: string | null = null
 /** The newest runs of Benchmark V2 (Experimental), the newest first. */
@@ -5480,7 +5480,13 @@ function renderConsole(): string {
     </div>`
 }
 
-/** The benchmark of a development build: nothing at all where it is not installed. */
+function benchmarkButton(style: string): string {
+  return `<button type="button" class="${style}" id="hero-benchmark" data-action="start-benchmark" title="VIrage" disabled>
+    ${I('clock')}<span>Benchmark</span>
+  </button>`
+}
+
+/** The Console also shows the latest VIrage result when installed. */
 function renderBenchmark(): string {
   if (!benchmarkAvailable) return ''
   return `
@@ -5494,8 +5500,20 @@ function renderBenchmark(): string {
 }
 
 function updateBenchmark(): void {
+  const busy = isBusyProcess() || gameRuns() || runtimeBusy || updateInstalling
+  const hero = el<HTMLButtonElement>('hero-benchmark')
+  if (hero) {
+    hero.disabled = busy || (benchmarkAvailable ? !ready : !config?.paths.larpExe)
+    const action = benchmarkAvailable ? 'start-benchmark' : 'install-virage'
+    if (hero.dataset.action !== action) {
+      hero.dataset.action = action
+      hero.innerHTML = benchmarkAvailable
+        ? `${I('clock')}<span>Benchmark</span>`
+        : `${I('download')}<span>Install VIrage</span>`
+    }
+  }
   const start = el<HTMLButtonElement>('start-benchmark')
-  if (start) start.disabled = !ready || isBusyProcess() || gameRuns() || runtimeBusy || updateInstalling
+  if (start) start.disabled = !benchmarkAvailable || !ready || busy
   const status = el('benchmark-status')
   if (!status) return
   const text = benchmarkResult ?? 'No benchmark result yet'
@@ -8086,6 +8104,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       appendConsoleLines([], true)
       setNotice()
       break
+    case 'install-virage':
+      if (!benchmarkAvailable && !gameRuns() && !updateInstalling) await runRuntimeAction('virage')
+      break
     case 'start-benchmark':
       if (benchmarkAvailable && !gameRuns() && !updateInstalling) await launchProcess('play', true)
       break
@@ -9379,6 +9400,7 @@ function glassShell(): string {
                   <button type="button" class="start btn-launch" id="topbar-launch" data-action="topbar-launch">
                     ${icons.play}<span>Play</span>
                   </button>
+                  ${benchmarkButton('plain')}
                   <button type="button" class="plain" data-process="shaders" title="${PREPARE_SHADERS_HINT}">
                     ${I("shaders")}<span>Prepare shaders</span>
                   </button>
@@ -10863,6 +10885,7 @@ function classicShell(): string {
                   <button type="button" class="btn primary btn-launch teq-play-cta" id="topbar-launch" data-action="topbar-launch">
                     ${icons.play}<span>Play</span>
                   </button>
+                  ${benchmarkButton('btn teq-shaders-btn')}
                   <button type="button" class="btn teq-shaders-btn" data-process="shaders" title="${PREPARE_SHADERS_HINT}">
                     ${icons.shaders}<span>Prepare Shaders</span>
                   </button>

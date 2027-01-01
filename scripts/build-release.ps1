@@ -32,6 +32,8 @@ When omitted, build mode generates a fresh UTC timestamp and -SkipBuild accepts 
 A text file with the password of a closed test. The launcher of that package asks for it before it starts
 the game (launcher/src-tauri/src/test_lock.rs); only a key made from it goes into the program. Keep the
 file out of the checkout. Without it the package asks for nothing, and a launcher that does is refused.
+.PARAMETER IncludeVIrage
+Bundle the pinned headless VIrage benchmark, its routes and license. Enabled automatically for password-protected tests.
 .PARAMETER SkipBuild
 Packages existing builds. All must carry a build ID of the current commit, from the same run
 of this script.
@@ -51,6 +53,7 @@ param(
     [string]$PipelineList = $env:TEQUILA_NATIVE_LIST,
     [string]$BuildId = '',
     [string]$TestPasswordFile = '',
+    [switch]$IncludeVIrage,
     [switch]$SkipBuild,
     [switch]$SkipInstaller,
     [switch]$AllowDirty,
@@ -469,6 +472,12 @@ $copies = [ordered]@{
     'licenses/faster-startup-LICENSE.txt' = 'native\third-party\faster-startup\LICENSE'
 }
 
+$runtimeScript = Join-Path $repo 'scripts\get-runtimes.ps1'
+$benchmark = @{}
+foreach ($member in (& $runtimeScript -Components VIrage -FileManifest)) {
+    $benchmark[$member.Name] = $member.Sha256
+}
+
 # A release folder where someone installed runtimes or copied personal data is in use.
 if (Test-Path -LiteralPath $release) {
     $existing = Get-Item -LiteralPath $release -Force
@@ -479,6 +488,23 @@ if (Test-Path -LiteralPath $release) {
     foreach ($item in Get-ChildItem -LiteralPath $release -Force) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "Move '$($item.FullName)' out of the release folder before rebuilding."
+        }
+        if ($item.PSIsContainer -and $item.Name -eq 'benchmark') {
+            # Never replace player settings, extra routes, junctions or results in a used install.
+            $pending = [System.Collections.Generic.Queue[string]]::new()
+            $pending.Enqueue($item.FullName)
+            while ($pending.Count) {
+                foreach ($file in Get-ChildItem -LiteralPath $pending.Dequeue() -Force) {
+                    $name = $file.FullName.Substring($item.FullName.Length + 1).Replace('\', '/')
+                    if (-not ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                        if ($file.PSIsContainer -and $name -eq 'routes') { $pending.Enqueue($file.FullName); continue }
+                        if (-not $file.PSIsContainer -and $benchmark.ContainsKey($name) -and
+                            (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -eq $benchmark[$name]) { continue }
+                    }
+                    throw "Move '$($file.FullName)' out of the release folder before rebuilding."
+                }
+            }
+            continue
         }
         if ($item.PSIsContainer -and $subfolders.ContainsKey($item.Name)) {
             foreach ($file in Get-ChildItem -LiteralPath $item.FullName -Force) {
@@ -526,8 +552,13 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $stage $zipName
     $extraLicenses = if ($directStorageLicense) { @('licenses/D3D12-LICENSE.txt', 'licenses/DirectStorage-LICENSE.txt') } else { @('licenses/D3D12-LICENSE.txt') }
+    $benchmarkFiles = @()
+    if ($IncludeVIrage -or $TestPasswordFile) {
+        & $runtimeScript -Destination $payload -Components VIrage
+        $benchmarkFiles = @($benchmark.Keys | Sort-Object | ForEach-Object { "benchmark/$_" })
+    }
     $entryNames = @('tequila.exe', 'tequila-launcher.exe') + @($nativeFiles.Keys) + @($copies.Keys) +
-        $extraLicenses
+        $extraLicenses + $benchmarkFiles
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($entryName in $entryNames) {
@@ -582,6 +613,10 @@ try {
                 throw "Unexpected package name: $entryName"
             }
             'Delete "$INSTDIR\' + $entryName.Replace('/', '\') + '"'
+        }
+        if ($benchmarkFiles.Count) {
+            $deletes += 'RMDir "$INSTDIR\benchmark\routes"'
+            $deletes += 'RMDir "$INSTDIR\benchmark"'
         }
         # What native starts made from the player's game, gigabytes of it, is no use without
         # TEQUILA (the launcher's list: launcher/src-tauri/src/native.rs, MADE and WORK).

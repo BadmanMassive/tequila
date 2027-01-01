@@ -100,7 +100,7 @@ Kole (kole07139) also tested the Liquid Glass launcher. The DualSense car feedba
 - **D3D12 Memory Allocator (D3D12MA)** by **AMD** (MIT): GPU memory allocation backend (see `licenses/D3D12MA-LICENSE.txt` and `licenses/D3D12MA-NOTICES.txt`).
 - **Unbounded** (The Unbounded Project Authors), SIL Open Font License 1.1: launcher and in-game overlay display type (see `launcher/src/fonts/` and `crates/larp-gpu/src/overlay/fonts/`).
 - **VI-Ultrawide** by **outcome**: ultrawide aspect-ratio support (see `licenses/VI-Ultrawide-CREDITS.txt`).
-- **VIrage** (`VIrage-bench/VIrage`, GPL-3.0-or-later): headless benchmark harness and flight routes used for Tequila v0.7 performance, streaming, and soak verification.
+- [**VIrage 1.0.0**](https://github.com/VIrage-bench/VIrage/tree/v1.0.0) by VIrage-bench and the BenchFlight contributors (GPL-3.0-or-later). Test packages include the headless benchmark, its seven flight routes and `benchmark/LICENSE`. Earlier releases used VIrage for performance, streaming and soak tests.
 - **EngineHook** (`dfd0ad8`, GPL-3.0-or-later) informed the scheduling of independent reads in Native's fog resolve, heat haze and strand projection shaders. See `crates/enginehook-shader-tuning/src/early_reads.rs` (`samples-later-air`) and `EngineHook/NOTICE` for upstream credits, including **VK**.
 - **LarpCity** (`gamingwithhomie69/larpcity`), **deebsy**, **SASKOMANDO** & **wh0am-i**: warm pipeline manifest foundation and mod loader support.
 - **PadLights** (`WaterFB/PadLights`): light colours of third-party RGB controllers, used with **WaterFB**'s permission and adapted by **Marc Mas**.

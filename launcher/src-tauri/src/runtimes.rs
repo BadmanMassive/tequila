@@ -937,6 +937,12 @@ fn commit(dir: &Path, staged: Staged<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Reuse the runtime manifest for test packages. No other plug-ins or player results belong in an update.
+pub(crate) fn benchmark_hash(name: &str) -> Option<&'static str> {
+    let relative = name.strip_prefix("benchmark/")?;
+    lookup("virage").ok()?.members.iter().find(|file| file.name == relative).map(|file| file.sha256)
+}
+
 fn lookup(id: &str) -> Result<&'static Package> {
     PACKAGES
         .iter()

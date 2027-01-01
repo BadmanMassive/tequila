@@ -159,6 +159,10 @@ The native version comes from Hustler, Darner and LarpSandwich Native; see [ATTR
 
 ---
 
+### Running VIrage
+
+On the Play page, choose **Benchmark** to start a VIrage session. If the launcher shows **Install VIrage**, select it first. The default route is a 60-second city flight. VIrage closes the game after the run. Open **Console → Performance tools → Results** for the files. In the Classic launcher layout, **Results** is directly on Console. Normal Play leaves VIrage off.
+
 ## Building from Source (Windows x64)
 
 Requirements: Rust toolchain (`x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools, LLVM/Clang, Windows SDK (`dxc.exe`), WebView2 Runtime, and Node.js 22+ (with `npm` or `pnpm`).
@@ -213,3 +217,5 @@ Outputs `target\release\tequila.exe`. To package the host with the native runtim
 .\scripts\build-release.ps1 -Lto thin -SkipInstaller -AllowDirty   # fast local test build
 .\scripts\build-release.ps1 -Lto fat                               # full release build (clean tree)
 ```
+
+Test packages built with `-TestPasswordFile` include VIrage. Use `-IncludeVIrage` to bundle it in a build without a password.

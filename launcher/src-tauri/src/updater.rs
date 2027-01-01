@@ -1299,6 +1299,7 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
             || trimmed == "native/tequila-modhost.dll")
             .then_some(clean),
         ("tools", Some(_)) => (trimmed == "tools/tequila-modtool.exe").then_some(clean),
+        ("benchmark", Some(_)) => crate::runtimes::benchmark_hash(trimmed).map(|_| clean),
         _ => None,
     }
 }
@@ -1696,6 +1697,16 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
             total_extracted <= MAX_RELEASE_EXTRACTED,
             "Release archive total extracted size exceeded limit"
         );
+        if rel.starts_with("benchmark") {
+            let name = rel.to_string_lossy().replace('\\', "/");
+            let hash = crate::runtimes::benchmark_hash(&name).context("Unknown VIrage file")?;
+            ensure!(format!("{:x}", Sha256::digest(&bytes)) == hash, "Invalid VIrage file {name}");
+            // An existing benchmark may have custom routes or settings. Do not mix it with a new one.
+            ensure_no_symlink_components(install_dir, &rel)?;
+            if install_dir.join("benchmark/VIrage.asi").is_file() || install_dir.join(&rel).try_exists()? {
+                continue;
+            }
+        }
         if rel == Path::new("tequila-launcher.exe") {
             launcher_bytes = Some(bytes);
         } else {
@@ -3076,6 +3087,36 @@ mod tests {
         recover(root, None).unwrap();
         assert!(retired.iter().all(|name| fs::read(root.join(name)).unwrap() == b"old"));
         assert!(shipped.iter().all(|name| fs::read(root.join(name)).unwrap() == b"old"));
+        if archive.by_name("benchmark/VIrage.asi").is_ok() {
+            assert!(!root.join("benchmark/VIrage.asi").exists());
+            put("benchmark/VIrage.asi", b"custom build");
+            put("benchmark/VIrage.ini", b"custom settings");
+            put("benchmark/VIrage/results/run_01.txt", b"result");
+            apply_archive(File::open(&zip).unwrap(), root).unwrap();
+            assert_eq!(fs::read(root.join("benchmark/VIrage.asi")).unwrap(), b"custom build");
+            assert_eq!(fs::read(root.join("benchmark/VIrage.ini")).unwrap(), b"custom settings");
+            assert_eq!(fs::read(root.join("benchmark/VIrage/results/run_01.txt")).unwrap(), b"result");
+            assert!(!root.join("benchmark/routes/city_60s.flight").exists());
+            recover(root, None).unwrap();
+        }
+    }
+
+    #[test]
+    fn benchmark_updates_only_accept_the_pinned_runtime() {
+        for name in ["benchmark/VIrage.asi", "benchmark/VIrage.ini", "benchmark/LICENSE", "benchmark/routes/city_60s.flight"] {
+            assert!(allowed_release_entry(name).is_some(), "{name}");
+        }
+        for name in ["benchmark/Other.asi", "benchmark/results/run.txt", "benchmark/routes/other.flight", "benchmark/../VIrage.ini"] {
+            assert!(allowed_release_entry(name).is_none(), "{name}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = tempfile::tempfile().unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        zip.start_file("benchmark/VIrage.asi", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"unexpected").unwrap();
+        let err = apply_archive(zip.finish().unwrap(), dir.path()).unwrap_err();
+        assert!(err.to_string().contains("Invalid VIrage file"), "{err}");
+        assert!(!dir.path().join("benchmark").exists());
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! VIrage, the benchmark of a development build: `benchmark\VIrage.asi` beside the launcher. Without that file nothing
-//! here does anything, and the Console page shows nothing of it.
+//! VIrage lives in `benchmark\VIrage.asi` beside the launcher, bundled for tests or installed via Runtimes.
+//! Only a benchmark launch adds this directory to the game's mod search path.
 
 use std::{
     fs,
