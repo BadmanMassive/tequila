@@ -519,6 +519,17 @@ pub fn run(
     // textures, including the first water readback. Stop before spawn_main
     // with the original initialization error instead of aborting there.
     larp_gpu::require_gameplay_device().map_err(anyhow::Error::msg)?;
+    if larp_gpu::rayregen::asked() {
+        match larp_gpu::rayregen::prepare() {
+            Ok(line) => {
+                println!("dlss           FSR Ray Regeneration: {line}");
+                if !larp_hle::dlss::wanted() {
+                    println!("dlss           FSR Ray Regeneration: LARP_UPSCALER=off; jitter stays [0,0], inverted depth is assumed, and frame resets are not hooked");
+                }
+            }
+            Err(why) => println!("dlss           FSR Ray Regeneration not there: {why}"),
+        }
+    }
     apply_denoiser_patches(&hash, image.base(), rr_at_start);
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());

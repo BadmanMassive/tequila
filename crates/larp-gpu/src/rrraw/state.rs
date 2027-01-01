@@ -2113,9 +2113,14 @@ fn sibling_line(hash: u64, keep: u16, result: SiblingResult) -> String {
     }
 }
 
-/// Whether `LARP_RR_RAW` asks for an armed boot (`1` or `arm`).
+/// Whether `LARP_RR_RAW` asks for an armed boot (`1` or `arm`), or FSR Ray
+/// Regeneration (`LARP_RAYREGEN=1`) is ready and `LARP_RR_RAW` was not
+/// explicitly forced off.
 pub fn requested() -> bool {
     mode() != Mode::Off
+        || (crate::rayregen::ready()
+            && !std::env::var("LARP_RR_RAW")
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false")))
 }
 
 /// Whether this boot is armed: the flag asked for it and the title-state report was complete.
@@ -2170,15 +2175,19 @@ fn wanted_at_boot(mode: Mode, title: TitleMode) -> bool {
     match title {
         TitleMode::Hooks => mode == Mode::Wanted,
         TitleMode::Full => false,
-        TitleMode::Beer => mode != Mode::Off,
+        TitleMode::Beer => mode != Mode::Off || crate::rayregen::ready(),
     }
 }
 
 fn issue_with(issue: impl FnOnce(&mut Chain, Inputs) -> Option<Token>) -> bool {
     let inputs = Inputs {
         presents: crate::queue::presented(),
-        rr_denoising: crate::dlss::rr_denoising(),
-        rr_broken: crate::dlss::rr_broken(),
+        rr_denoising: crate::dlss::rr_denoising() || crate::rayregen::active(),
+        rr_broken: if crate::rayregen::armed() {
+            crate::rayregen::given_up()
+        } else {
+            crate::dlss::rr_broken()
+        },
     };
     let (token, judged, asked, compute_form, wanted) = {
         let mut chain = chain();

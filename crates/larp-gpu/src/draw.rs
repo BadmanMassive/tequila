@@ -11302,10 +11302,11 @@ impl State {
     }
 
     fn observe_rr_dispatch(&self, list: &HostList, p: &HostPipeline) {
-        if !crate::rr::ready() {
+        let rr_ready = crate::rr::ready();
+        if !rr_ready && !crate::rayregen::active() {
             return;
         }
-        if p.stages.iter().any(|s| s.shader.hash == crate::rrhit::RESOLVE) {
+        if rr_ready && p.stages.iter().any(|s| s.shader.hash == crate::rrhit::RESOLVE) {
             if crate::rrhit::wanted() {
                 let frame = crate::rrhit::current_frame();
                 if let Some((resource, cbv_refl_size)) = self.rr_resolve_lookup() {

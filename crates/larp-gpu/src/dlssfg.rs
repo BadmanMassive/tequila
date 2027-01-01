@@ -461,6 +461,11 @@ pub fn set_camera_source(source: fn() -> Option<Camera>) {
     let _ = CAMERA_SOURCE.set(source);
 }
 
+/// Reads the title's current camera from the installed camera source, if any.
+pub(crate) fn title_camera() -> Option<Camera> {
+    CAMERA_SOURCE.get().and_then(|read| read())
+}
+
 /// The title's viewport camera on the thread that records its upscaler dispatch, as Beer RR's
 /// fallback pose: world-to-view rotation (right-handed, `-Z` forward), position and lens scale.
 /// `None` where there is no record, or it is of another lens than the dispatch's.

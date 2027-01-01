@@ -70,6 +70,7 @@ pub use rrhit::set_full_res_reflections;
 // not wired in Tequila, so parts of the module stay unused.
 #[allow(dead_code)]
 pub mod rrraw;
+pub mod rayregen;
 mod pix;
 mod made;
 mod heaps;
