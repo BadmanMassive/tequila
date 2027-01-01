@@ -396,6 +396,8 @@ dependencies = [
  "blake3",
  "larp-archive",
  "larp-shader",
+ "tequila-ssa-decompiler",
+ "zlib-rs",
 ]
 
 [[package]]
