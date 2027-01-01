@@ -15,7 +15,7 @@ mod imports;
 mod layouts;
 pub(crate) mod memory;
 mod movies;
-mod naps;
+pub(crate) mod naps;
 mod network;
 mod opens;
 pub(crate) mod pieces;
