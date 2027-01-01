@@ -450,3 +450,7 @@ The optional encoder in `native/crates/tequila-pc/src/render/gdeflate_encode.rs`
 
 ## Lighting on two recording threads
 - **Xiaohu** (`larpxiaohu/xiaohu-launcher`, v4.2.3, v4.2.4 and v4.3.0 at `de0c9265`, GPL-3.0-or-later): Native's `engine/light_halves.rs` and its tests adapt Xiaohu's `engine/light_halves.rs`: the lighting's recording job queued twice and cut at one of three places, with the states, pictures and buffers the second half takes over, a copy of the view for each half, and the waits between them. The rules for two halves in `engine/order.rs` follow Xiaohu's `engine/order.rs`, and the switch that goes off after a bad end its `engine/threads_async.rs`. It is used only where Tequila's own `engine/split.rs` is not in place.
+
+## The gap between trees and their pictures
+- **Xiaohu** (`larpxiaohu/xiaohu-launcher` v4.3.0, `de0c9265`, GPL-3.0-or-later): mending the gap above Medium tree quality by itself, at the one instruction that reads the quality's factor (`native/crates/xiaohu-native-pc/src/engine/tree_quality.rs`, `XIAOHU_NATIVE_TREE_GAP`), with the code it is checked against. Adapted in `native/crates/tequila-pc/src/engine/tree_quality.rs` (`LARP_TREE_GAP`).
+- **EngineHook** 3.4.0 by SavageCore and the EngineHook contributors (GPL-3.0-or-later): the same place, in its title fix "Trees at every distance" (`sites/title-fixes.toml`, `tree_stand_in_factor`), which Xiaohu names as a source.

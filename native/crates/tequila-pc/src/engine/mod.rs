@@ -357,7 +357,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     hair::install(base, image::BYTES);
     // SAFETY: by contract.
     let trees = unsafe { tree_quality::install(crate::title::BUILD, base) }?;
-    if trees {
+    if tree_quality::gap_closed() {
         crate::settings::trees_mended();
     }
     // SAFETY: the image is still idle. Only a successful tree installation owns all three group slots.
