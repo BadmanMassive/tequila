@@ -49,7 +49,7 @@ test('every offered maker is what the choice then shows, and nothing else is mad
   for (const nvidia of [true, false]) {
     for (const mode of FG_MODES) {
       for (const fg of [undefined, '2x', '4x']) {
-        for (const gen of [undefined, 'dlss', 'fsr', 'xess']) {
+        for (const gen of [undefined, 'dlss', 'fsr', 'xess', 'anr']) {
           for (const xemfgStandalone of [false, true]) {
             for (const maker of fgMakers(mode, nvidia)) {
               const before = at({ ...modeChanges(mode), xemfgStandalone }, fg, gen, { nvidia, dlss: nvidia ? 4 : 0 })
@@ -89,6 +89,16 @@ test('the unlocker and OptiScaler say how many: 2x asked, 3x shown', () => {
   assert.equal(six('native', false), 4, "without it the game's own setting counts")
   const back = makerChanges('optiscaler', at({ ...modeChanges('optiscaler'), optiscalerXefgMultiplier: 3 }, 'off', 'dlss'))
   assert.equal(back.settings.frame_generation, '3x', 'on again with the number chosen before')
+})
+
+test('ANR makes up to 6x in Normal mode, with Native only', () => {
+  const normal = { useMfgUnlocker: false }
+  const six = expectedFrames(at({ ...normal, engine: 'native' }, '6x', 'anr', { nvidia: false, dlss: 0 }))
+  assert.deepEqual([six.maker, six.shows, six.most, six.owner], ['anr', 6, 6, 'tequila'])
+  assert.equal(fgMaker(at({ ...normal, engine: 'classic' }, '2x', 'anr')), 'auto')
+  assert.equal(fgConflict(at({ engine: 'native' }, '2x', 'anr')), 'generator')
+  assert.equal(makerChanges('dlss', at({ engine: 'native' }, '2x', 'anr')).settings.frame_generator, 'dlss')
+  for (const generator of ['dlss', 'fsr', 'xess']) assert.ok(expectedFrames(at(normal, '6x', generator)).shows <= 4)
 })
 
 test('no method is said to make more than it can', () => {

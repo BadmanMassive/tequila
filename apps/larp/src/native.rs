@@ -620,7 +620,7 @@ impl Native<'_> {
             .env("LARP_CACHE_DIR", &self.config.cache_dir);
         // (What the launcher names anyway; for a start without it.)
         let unset = |variable: &str| std::env::var_os(variable).is_none_or(|value| value.is_empty());
-        for (variable, name) in [("LARP_DLSS_PATH", "dlss"), ("LARP_FSR_PATH", "fsr"), ("LARP_XESS_PATH", "xess"), ("LARP_STREAMLINE_DIR", "streamline")] {
+        for (variable, name) in [("LARP_DLSS_PATH", "dlss"), ("LARP_FSR_PATH", "fsr"), ("LARP_XESS_PATH", "xess"), ("LARP_ANR_PATH", "anr"), ("LARP_STREAMLINE_DIR", "streamline")] {
             let models = self.beside.join(name);
             if unset(variable) && models.is_dir() {
                 run.env(variable, models);

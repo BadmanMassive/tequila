@@ -170,7 +170,7 @@ impl Placement {
         if pressure == Pressure::Normal || !self.spill {
             return false;
         }
-        self.beside(pressure, capacity(), b.local, super::rr::enabled() && super::dlss::has_dlss())
+        self.beside(pressure, capacity(), b.local, super::rr::enabled() && super::dlss::may_reconstruct())
     }
 
     fn guard(self, pressure: Pressure) -> bool {
@@ -273,9 +273,18 @@ impl LocalRoom {
 
     /// Whether one more heap leaves the card enough. What was made since the last look counts: hundreds of MiB can come in one frame.
     fn fits(&self, local: u64) -> bool {
+        self.leaves(local, self.margin(self.room.load(Relaxed)))
+    }
+
+    fn leaves(&self, local: u64, least: u64) -> bool {
         let room = self.room.load(Relaxed);
         let used = self.used.load(Relaxed).saturating_add(local.saturating_sub(self.local.load(Relaxed))).saturating_add(HEAP);
-        room != 0 && room.saturating_sub(used) >= self.margin(room)
+        room != 0 && room.saturating_sub(used) >= least
+    }
+
+    /// Whether one more heap stays on the card though it looks full, because the engine makes its pictures anew ([`limit::remaking`]).
+    fn stays_for_now(&self, local: u64) -> bool {
+        self.under.is_none() && self.leaves(local, limit::REMAKING_LEAST)
     }
 
     /// The pressure by which buffers are placed.
@@ -2074,7 +2083,11 @@ impl Space {
 
     /// The pressure as far as it says where new buffers go.
     fn pressure(&self) -> Pressure {
-        self.local_room.pressure(self.stock_pressure(), self.bytes_on_card())
+        let local = self.bytes_on_card();
+        if limit::remaking() && self.local_room.stays_for_now(local) {
+            return Pressure::Normal;
+        }
+        self.local_room.pressure(self.stock_pressure(), local)
     }
 
     /// A heap was made on the card: counts it if the pressure alone would have had it elsewhere.
@@ -3939,6 +3952,23 @@ mod tests {
             // Heaps that went since then are no room until Windows says so.
             assert!(it.fits(before - 200 * MIB) && !it.fits(before + 300 * MIB));
         }
+    }
+
+    #[test]
+    fn a_change_of_upscaler_leaves_the_buffers_on_a_card_that_is_full_for_a_moment() {
+        // As in a player's log: 7,151 of 7,616 MiB in use when 322 MiB of buffers were asked for.
+        let (card, room) = (7895 * MIB, 7616 * MIB);
+        let it = looked(true, card, 7151 * MIB, room);
+        let place = Placement { spill: true, rr_reserve: true, rr_local: RR_LOCAL, guard_ahead: true };
+        assert!(place.beside(it.pressure(Pressure::Tight, 0), card, 0, true), "without it they go beside the card");
+        assert!(it.stays_for_now(322 * MIB));
+        assert!(!it.stays_for_now(402 * MIB), "not to the last byte");
+        assert!(!place.beside(Pressure::Normal, card, RR_LOCAL, true));
+        // Nobody knows how much is left, a larger card, or the player said how much is to be: as ever.
+        assert!(!looked(true, 16 << 30, 0, 15 << 30).stays_for_now(0) && !looked(false, card, 0, room).stays_for_now(0));
+        let said = LocalRoom::new(true, Some(512 * MIB));
+        said.look(Instant::now(), card, 0, true, || Some([7151 * MIB, room]));
+        assert!(!said.stays_for_now(0));
     }
 
     #[test]

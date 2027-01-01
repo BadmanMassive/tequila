@@ -18,6 +18,7 @@
 use std::sync::{Condvar, Weak};
 use std::time::Duration;
 
+use super::super::anrfg;
 use super::super::dlssg::{self, Feature, Work};
 use super::super::fsrfg::{self, Context};
 use super::super::generate::{self, Copies, Generator, Lie, One, View};
@@ -45,7 +46,7 @@ fn unlocked() -> bool {
     *ON.get_or_init(|| !std::env::var("LARP_PRESENT_UNLOCKED").is_ok_and(|v| v.trim() == "0"))
 }
 
-/// Whether the last frame's own picture keeps its time when the next frame is here, where AMD's library makes them (`LARP_FRAME_GENERATION_OVERLAP=0`: it
+/// Whether the last frame's own picture keeps its time when the next frame is here, where AMD's library or ANR makes them (`LARP_FRAME_GENERATION_OVERLAP=0`: it
 /// is shown at once then).
 fn overlaps() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -105,6 +106,7 @@ struct Next {
 enum For {
     Dlss(dlssg::For),
     Fsr(fsrfg::For),
+    Anr(anrfg::For),
 }
 
 /// Who makes them, as made for the pictures of now.
@@ -112,6 +114,7 @@ enum For {
 enum Maker {
     Dlss(Arc<Feature>),
     Fsr(Arc<Mutex<Context>>),
+    Anr(Arc<Mutex<anrfg::Context>>),
 }
 
 impl Maker {
@@ -119,6 +122,7 @@ impl Maker {
         match of {
             For::Dlss(of) => Feature::new(list, of).map(|f| Maker::Dlss(Arc::new(f))),
             For::Fsr(of) => Context::new(device, of).map(|c| Maker::Fsr(Arc::new(Mutex::new(c)))),
+            For::Anr(of) => anrfg::Context::take(of).map(|c| Maker::Anr(Arc::new(Mutex::new(c)))),
         }
     }
 
@@ -126,6 +130,7 @@ impl Maker {
         match self {
             Maker::Dlss(feature) => For::Dlss(feature.of),
             Maker::Fsr(context) => For::Fsr(lock(context).of),
+            Maker::Anr(context) => For::Anr(lock(context).of),
         }
     }
 
@@ -137,6 +142,7 @@ impl Maker {
             match self {
                 Maker::Dlss(feature) => feature.record(list, work),
                 Maker::Fsr(context) => lock(context).record(list, work, since.as_secs_f32() * 1000.0),
+                Maker::Anr(context) => lock(context).record(list, work),
             }
         }
     }
@@ -169,6 +175,8 @@ pub(super) struct Generated {
     /// The camera of the frame before, if pictures can be made between it and the next.
     earlier: Option<View>,
     pace: generate::Pace,
+    /// The engine's queue comes to this number when the last frame's pictures are made, where they are made there.
+    makes: u64,
     frame: Option<Frame>,
     /// The engine was at its next frame before all of the last were shown.
     next: Option<Next>,
@@ -494,9 +502,18 @@ impl State {
         self.begins_to_show(next)
     }
 
+    /// What the engine's next frame waits for, if anything: that the card has made the last one's pictures. With several to a frame they have to be there within
+    /// a frame, or those of one frame are still to be shown when the next but one is here, and are left out. Where the ticks are held
+    /// ([`super::super::tickhold`]) the card is done by then; without Reflex, as on cards of other makers, nothing else keeps the engine from being further ahead.
+    pub(super) fn waits_for_the_card(&self) -> Option<(ID3D12Fence, u64)> {
+        let g = &self.generated;
+        let late = g.each > 1 && matches!(g.maker, Some(Maker::Anr(_))) && self.presents.is_some() && self.air.done(By::Engine) < g.makes;
+        late.then(|| (self.air.fences[By::Engine as usize].clone(), g.makes))
+    }
+
     /// Whether that is so for `request`: the pictures lie in a set of their own then, and the window has its own queue, which waits for no later frame.
     pub(super) fn overlaps(&self, request: (u32, Generator)) -> bool {
-        overlaps() && request.1 == Generator::Fsr && request.0 > 0 && self.generated.on() && self.presents.is_some()
+        overlaps() && matches!(request.1, Generator::Fsr | Generator::Anr) && request.0 > 0 && self.generated.on() && self.presents.is_some()
     }
 
     /// The first of its pictures is shown, now or a little later, and the others wait.
@@ -528,13 +545,13 @@ impl State {
     /// Whether what is made of the engine's frames for `request` is made beside the next one, as far as is known.
     pub(super) fn makes_beside(&self, request: (u32, Generator)) -> bool {
         let who = (request.0 > 0).then_some(request.1);
-        beside() && self.presents.is_some() && who != Some(Generator::Fsr) && !self.generated.no_queue
+        beside() && self.presents.is_some() && !matches!(who, Some(Generator::Fsr | Generator::Anr)) && !self.generated.no_queue
     }
 
     /// Whether what `who` makes, and neural rendering, go to a queue of their own, which there is then.
     fn has_beside(&mut self, who: Option<Generator>) -> bool {
-        // (AMD's library has its own way with queues.)
-        if !beside() || self.presents.is_none() || who == Some(Generator::Fsr) || self.generated.no_queue {
+        // (AMD's library has its own way with queues, and so has ANR's.)
+        if !beside() || self.presents.is_none() || matches!(who, Some(Generator::Fsr | Generator::Anr)) || self.generated.no_queue {
             return false;
         }
         if self.beside.is_none() {
@@ -560,10 +577,24 @@ impl State {
         let bright = of.format == DXGI_FORMAT_R16G16B16A16_FLOAT || of.bright;
         let made_for = match who {
             Generator::Fsr => For::Fsr(fsrfg::For::of(of.size, of.format, &inputs.said, bright)),
+            Generator::Anr => For::Anr(anrfg::For { size: of.size, format: of.format, bright }),
             _ => For::Dlss(dlssg::For { size: of.size, format: of.format, render: inputs.said.render }),
         };
         if self.generated.refused == Some(made_for) {
             return Ok(false);
+        }
+        // (It takes a while to be made: until then the frames are shown as they are.)
+        if let For::Anr(wanted) = made_for
+            && self.generated.maker.as_ref().is_none_or(|m| m.of() != made_for)
+        {
+            match anrfg::ready(wanted) {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(why) => {
+                    generate::give_up(who, why);
+                    return Ok(false);
+                }
+            }
         }
         let beside = self.has_beside(Some(who));
         let overlaps = self.generated.pace.patient;
@@ -603,7 +634,7 @@ impl State {
             let work = Work { picture: &pictures.real, into: &pictures.generated, inputs: &inputs, view: &view, earlier, reset, bright, field };
             // (AMD's library turns them itself.)
             // SAFETY: an open list of ours; all of them are kept with it.
-            let ours = |textures, from, to| if matches!(maker, Maker::Dlss(_)) { unsafe { generate::turn(&list, textures, from, to) } };
+            let ours = |textures, from, to| if matches!(maker, Maker::Dlss(_) | Maker::Anr(_)) { unsafe { generate::turn(&list, textures, from, to) } };
             ours(&reads, Lie::Home, Lie::Read);
             ours(&writes, Lie::Home, Lie::Written);
             // SAFETY: as above; the maker is kept with the list too.
@@ -628,6 +659,7 @@ impl State {
             self.air.fly(n, &self.queue, By::Engine)?;
             if self.presents.is_some() {
                 let n = self.air.signal(&self.queue, By::Engine)?;
+                self.generated.makes = n;
                 self.generated.behind.push((By::Engine, n));
             }
             number = tickhold::sent(&self.queue, now);

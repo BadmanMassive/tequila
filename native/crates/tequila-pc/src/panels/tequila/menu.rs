@@ -388,9 +388,17 @@ pub(crate) fn menu_key_name() -> String {
     choices.iter().find(|c| c.value == vk).map_or_else(|| "F10".into(), |c| key_name(c.text))
 }
 
-/// Whether somebody else has the key of this choice, so that the menu passes it over. (After VK v0.9.1's `shortcut_conflict`, GPL-3.0-or-later. The
+/// Whether only ANR makes so many pictures to a frame (5x and 6x).
+fn only_by_anr(def: &Setting, to: Pick) -> bool {
+    to.is_some_and(|i| def.choices[i].value > 3.0)
+}
+
+/// Whether somebody else has the key of this choice (or no generator but ANR so many pictures), so that the menu passes it over. (After VK v0.9.1's `shortcut_conflict`, GPL-3.0-or-later. The
 /// default is always to be had, so that there is a way back.)
 fn taken(def: &Setting, to: Pick) -> bool {
+    if def.target == Target::FrameGeneration {
+        return only_by_anr(def, to) && !render::generate::anr_is_chosen();
+    }
     let vk = to.map_or(0, |i| def.choices[i].value as u8);
     if def.target == Target::MenuKey {
         return vk != 0 && crate::panels::not_for_menu(vk);
@@ -436,6 +444,14 @@ fn text(o: &Shown, pick: Pick) -> String {
         let part = pick.map_or(o.usual.as_str(), |i| o.def.choices[i].text);
         return larp_game::settings::nr_scale_name(part).map_or_else(|| part.into(), |name| format!("{part} {name}"));
     }
+    // (What was chosen, and what is shown where the generator makes fewer.)
+    if target == Target::FrameGeneration
+        && pick == o.pick
+        && let Some(i) = pick
+        && let Some(less) = render::generate::fewer_than(o.def.choices[i].value as u32)
+    {
+        return format!("{} ({less})", o.def.choices[i].text);
+    }
     match pick {
         Some(i) if o.def.key == "depth_of_field" && o.def.choices[i].text == "cutscenes" => "Cutscenes only".into(),
         // A render scale between the steps, from the launcher's slider.
@@ -447,6 +463,7 @@ fn text(o: &Shown, pick: Pick) -> String {
         None if matches!(target, Target::FirstPersonFov | Target::ThirdPersonFov) => "Game default".into(),
         Some(i) if matches!(target, Target::FirstPersonFov | Target::ThirdPersonFov) => format!("{} deg", o.def.choices[i].text),
         Some(i) if target == Target::Upscaler && o.def.choices[i].text == "off" => "Game Default (TAAU)".into(),
+        Some(i) if is_anr(o.def, i) => if render::upscaler::anr_may_come() { "ANR (Experimental)" } else { "ANR (not installed)" }.into(),
         Some(i) if target == Target::Reno4(0) => ["Vanilla", "Vanilla+", "PhotopicDRT", "PsychoV-37", "SDR"][i].into(),
         Some(i) if target == Target::Reno4(12) => ["Auto", "DCI-P3", "BT.2020"][i].into(),
         None if target == Target::Reno4(0) => "Vanilla".into(),
@@ -462,6 +479,24 @@ fn text(o: &Shown, pick: Pick) -> String {
         None if o.usual.is_empty() => "title".into(),
         None if target.in_block() => format!("title ({})", o.usual),
         None => format!("default ({})", o.usual),
+    }
+}
+
+/// Whether this choice is Apex Neural Rendering.
+fn is_anr(def: &Setting, choice: usize) -> bool {
+    matches!(def.target, Target::Upscaler | Target::FrameGenerator) && def.choices[choice].text == "anr"
+}
+
+/// Why an option does nothing while ANR is the upscaler: it is dimmed then, and stays as it is.
+fn not_with_anr(o: &Shown, anr: bool) -> Option<&'static str> {
+    if !anr {
+        return None;
+    }
+    match o.def.target {
+        Target::DlssPreset | Target::RrPreset => Some("ANR has one model of its own. This counts again with DLSS."),
+        // (One that is on can still be switched off.)
+        Target::PathTracing if o.pick.is_none_or(|i| o.def.choices[i].value == 0.0) => Some("Path Tracing works with DLSS only for now. Choose DLSS as the upscaler first."),
+        _ => None,
     }
 }
 
@@ -595,7 +630,11 @@ fn upscaler(o: &Shown) -> String {
         Who::Dlss => "DLSS",
         Who::Fsr => "FSR",
         Who::Xess => "XeSS",
+        Who::Anr => "ANR",
     };
+    if render::upscaler::wants_anr() && is != "ANR" {
+        return format!("Runs now: {is}. {}", render::upscaler::anr_stands());
+    }
     let wants = o.pick.map(|i| o.def.choices[i].text);
     let same = wants.is_none_or(|w| w.eq_ignore_ascii_case(is) || (w == "off" && is == "the game's own"));
     if same { format!("Runs now: {is}.") } else { format!("Runs now: {is}. Another one counts from the next reset, if this PC has it.") }
@@ -870,9 +909,10 @@ impl Menu {
             return self.adjust(o, e, act);
         }
         if act & CONFIRM != 0 {
-            match &o.fixed {
-                Some((_, by)) => self.note = Some(larp_core::i18n::format("menu.note.fixed_by_env", &[by])),
-                None => self.edit = Some(begins_at(o)),
+            match (&o.fixed, not_with_anr(o, render::upscaler::wants_anr())) {
+                (Some((_, by)), _) => self.note = Some(larp_core::i18n::format("menu.note.fixed_by_env", &[by])),
+                (None, Some(why)) => self.note = Some(why.into()),
+                (None, None) => self.edit = Some(begins_at(o)),
             }
         } else if act & BACK != 0 {
             self.close(BACK);
@@ -1101,6 +1141,7 @@ impl Menu {
         let exit = self.page == INTERFACE_PAGE && at == list.len();
         let paused = self.rr_paused || raw_status == render::raw::LOW_VRAM;
         let top = self.top[self.page].min(at);
+        let anr = render::upscaler::wants_anr();
         let about = match self.page {
             DISPLAY_PAGE => larp_core::i18n::text("menu.f10.about.display"),
             UPSCALING_PAGE => larp_core::i18n::text("menu.f10.about.upscaling"),
@@ -1156,6 +1197,8 @@ impl Menu {
             } else if let Some((value, _)) = &o.fixed {
                 spans.push(span(VALUE_AT, value.clone(), Tone::Fixed));
                 spans.push(span(WHEN_AT, "environment", Tone::Fixed));
+            } else if not_with_anr(o, anr).is_some() {
+                spans = vec![span(LABEL_AT, label(o.def), if selected { Tone::Heading } else { Tone::Dim }), span(VALUE_AT, text(o, o.pick), Tone::Dim), span(WHEN_AT, "not with ANR", Tone::Dim)];
             } else {
                 let rt = (o.def.target == Target::BeerRr).then(|| MaxRt::of(o, raw_status));
                 let (when, tone) = rt.map_or_else(|| when_text(when_of(o.def)), MaxRt::badge);
@@ -1183,6 +1226,7 @@ impl Menu {
         };
         rows.extend(wrapped(about, ABOUT_ROWS, Tone::Text));
         let (effect, tone, state) = match selected {
+            Some(o) if o.fixed.is_none() && not_with_anr(o, anr).is_some() => (not_with_anr(o, anr).unwrap_or_default().to_owned(), Tone::Dim, String::new()),
             Some(o) if matches!(o.def.target, Target::PathTracing | Target::StandaloneRtao) => {
                 let reason = if o.def.target == Target::PathTracing {
                     render::pt::suspended().map(|(_, why)| why)
@@ -1272,4 +1316,40 @@ fn track(o: &Shown, selected: bool, edit: Option<usize>) -> Row {
         span(WHEN_AT + 10, "now", Tone::Now),
     ];
     row(Band::Slider { selected, start: START, end: END, mark }, spans)
+}
+
+#[cfg(test)]
+mod anr_tests {
+    use super::*;
+
+    fn shown(key: &str, word: Option<&str>) -> Shown {
+        let def = larp_game::settings::SETTINGS.iter().find(|s| s.key == key).unwrap();
+        let pick = word.map(|w| def.choices.iter().position(|c| c.text == w).unwrap());
+        Shown { def, pick, running: pick, usual: String::new(), fixed: None }
+    }
+
+    #[test]
+    fn what_does_nothing_beside_anr_is_dimmed_with_a_reason() {
+        for (key, word) in [("dlss_preset", None), ("rr_preset", None), ("path_tracing", None), ("path_tracing", Some("off"))] {
+            assert!(not_with_anr(&shown(key, word), true).is_some(), "{key}");
+            assert!(not_with_anr(&shown(key, word), false).is_none(), "{key}: nothing changes for the others");
+        }
+        // (One that is on can be switched off.)
+        assert!(not_with_anr(&shown("path_tracing", Some("full")), true).is_none());
+        for key in ["upscaler", "upscaler_mode", "upscaler_sharpening", "upscaler_sharpener", "ray_reconstruction", "beer_rr", "frame_generation", "frame_generator"] {
+            assert!(not_with_anr(&shown(key, None), true).is_none(), "{key}");
+        }
+    }
+
+    #[test]
+    fn five_and_six_times_are_anr_s_alone_and_it_is_marked_as_experimental() {
+        let frames = shown("frame_generation", None);
+        let words: Vec<_> = (0..frames.def.choices.len()).filter(|&i| only_by_anr(frames.def, Some(i))).map(|i| frames.def.choices[i].text).collect();
+        assert_eq!(words, ["5x", "6x"]);
+        assert!(!only_by_anr(frames.def, None));
+        for key in ["upscaler", "frame_generator"] {
+            let row = shown(key, Some("anr"));
+            assert!(["ANR (Experimental)", "ANR (not installed)"].contains(&text(&row, row.pick).as_str()), "{key}");
+        }
+    }
 }

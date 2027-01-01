@@ -2825,6 +2825,9 @@ mod gbuffer_fast;
 #[path = "hooks_tests.rs"]
 mod hooks;
 
+#[path = "anr_recorder_tests.rs"]
+mod anr;
+
 #[path = "sheet_tests.rs"]
 mod sheet;
 

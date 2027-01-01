@@ -11,7 +11,7 @@ import { xemfgActive } from './xemfg-multiplier.js'
 export const FG_MODES = ['normal', 'optiscaler', 'mfg']
 
 const isOff = value => ['', 'off', 'default'].includes(value ?? '')
-const isOther = generator => ['fsr', 'xess'].includes(generator ?? '')
+const isOther = generator => ['fsr', 'xess', 'anr'].includes(generator ?? '')
 
 /** How many times the frames a choice such as "3x" stands for. */
 export function timesOf(value) {
@@ -32,14 +32,15 @@ export function modeChanges(mode) {
 export function fgMakers(mode, nvidia) {
   if (mode === 'optiscaler') return nvidia ? ['off', 'optiscaler'] : ['optiscaler']
   if (mode === 'mfg') return nvidia ? ['off', 'dlss', 'xemfg'] : ['off', 'xemfg']
-  return ['off', 'auto', ...(nvidia ? ['dlss'] : []), 'fsr', 'xess']
+  return ['off', 'auto', ...(nvidia ? ['dlss'] : []), 'fsr', 'xess', 'anr']
 }
 
 /** What makes the frames with the choices made now, wanted in this mode or not (`fgConflict`). */
 export function fgMaker({ launch, frameGeneration, generator, nvidia }) {
   const mode = fgMode(launch)
-  const own = isOff(frameGeneration) ? 'off' : ['dlss', 'fsr', 'xess'].includes(generator) ? generator : 'auto'
-  if (own !== 'off' && isOther(generator) && mode !== 'normal') return own
+  // (Classic has no ANR: it does as with Auto.)
+  const own = isOff(frameGeneration) ? 'off' : ['dlss', 'fsr', 'xess', ...(launch.engine === 'classic' ? [] : ['anr'])].includes(generator) ? generator : 'auto'
+  if (own !== 'off' && isOther(generator) && mode !== 'normal') return generator
   // On a GeForce card both take the place of DLSS's pictures, so the game has to make some. Elsewhere it must not.
   if (mode === 'optiscaler') return nvidia && own === 'off' ? 'off' : 'optiscaler'
   if (mode === 'mfg' && xemfgActive(launch, frameGeneration, generator)) return nvidia && own === 'off' ? 'off' : 'xemfg'
@@ -81,6 +82,7 @@ export function mostFrames(maker, { nvidia, intel, dlss }) {
     case 'auto': return nvidia && dlss ? dlss : 2
     case 'xess': return intel ? 4 : 2
     case 'fsr': return 2
+    // (ANR, and the add-ons.)
     default: return 6
   }
 }

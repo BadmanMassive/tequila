@@ -1,5 +1,5 @@
 export type FgMode = 'normal' | 'optiscaler' | 'mfg'
-export type FgMaker = 'off' | 'auto' | 'dlss' | 'fsr' | 'xess' | 'xemfg' | 'optiscaler'
+export type FgMaker = 'off' | 'auto' | 'dlss' | 'fsr' | 'xess' | 'anr' | 'xemfg' | 'optiscaler'
 export const FG_MODES: readonly FgMode[]
 
 export interface FgLaunch {

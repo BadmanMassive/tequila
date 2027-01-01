@@ -77,7 +77,7 @@ fn parse_resolution(resolution: &str) -> Option<(u32, u32)> {
 fn is_upscaler_name(upscaler: &str) -> bool {
     matches!(
         upscaler.trim().to_ascii_lowercase().as_str(),
-        "dlss" | "fsr" | "xess" | "dittosr" | "auto" | "default"
+        "dlss" | "fsr" | "xess" | "anr" | "dittosr" | "auto" | "default"
     )
 }
 

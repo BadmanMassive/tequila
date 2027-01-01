@@ -10,6 +10,7 @@ pub(crate) fn now(output: [u32; 2], window: Option<(u32, u32)>) -> Now {
         upscaler::Who::Dlss => tequila_overlay::DLSS,
         upscaler::Who::Fsr => tequila_overlay::FSR,
         upscaler::Who::Xess => tequila_overlay::XESS,
+        upscaler::Who::Anr => tequila_overlay::ANR,
         upscaler::Who::Own => 0,
     };
     let drawn = upscaler::draws_for(output);
@@ -24,9 +25,14 @@ pub(crate) fn now(output: [u32; 2], window: Option<(u32, u32)>) -> Now {
         upscaler_version: match who {
             upscaler::Who::Fsr => super::fsr::version(),
             upscaler::Who::Xess => super::xess::version(),
+            upscaler::Who::Anr => super::anr::version(),
             _ => None,
         },
-        ray_reconstruction: who == upscaler::Who::Dlss && dlss::last_was_rays(),
+        ray_reconstruction: match who {
+            upscaler::Who::Dlss => dlss::last_was_rays(),
+            upscaler::Who::Anr => super::anr::last_was_rays(),
+            _ => false,
+        },
         neural_asked: neural::asked(),
         neural: neural::works(),
         generated_each: count,

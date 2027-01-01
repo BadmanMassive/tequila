@@ -339,7 +339,7 @@ impl Session {
         }
         put("windows_build", first(rule!(r"tequila_pc::start: the PC: .*?Windows build (\d+)"), text).and_then(|n| n.parse::<u64>().ok()).map(Into::into));
         put("ram_gib", first(rule!(r"tequila_pc::start: the PC: .*?([\d.]+) GiB of memory"), text).and_then(|n| n.parse::<f64>().ok()).map(Into::into));
-        put("upscaler", first(rule!(r"(?:tequila_pc::render::upscaler: upscaler: |upscaler=)\x22?(DLSS|FSR|XeSS)"), text).map(|name| name.to_ascii_lowercase().into()));
+        put("upscaler", first(rule!(r"(?:tequila_pc::render::upscaler: upscaler: |upscaler=)\x22?(DLSS|FSR|XeSS|ANR)"), text).map(|name| name.to_ascii_lowercase().into()));
         let rays = if text.contains("ray tracing is off: nothing is built for rays") {
             Some(false)
         } else if text.contains("host ray tracing: on") || (self.renderer() == Some("native") && text.contains("everything is in place; the game begins")) {
@@ -396,7 +396,7 @@ pub fn setting_facts<'a>(settings: impl Iterator<Item = (&'a str, &'a str)>) -> 
                 _ => switch.map(Value::from),
             },
             "beer_rr" => switch.map(Value::from),
-            "upscaler" => matches!(value.as_str(), "dlss" | "fsr" | "xess").then(|| json!(value)),
+            "upscaler" => matches!(value.as_str(), "dlss" | "fsr" | "xess" | "anr").then(|| json!(value)),
             "frame_generation" => match value.as_str() {
                 "off" => Some(json!(1)),
                 times => times.strip_suffix('x').and_then(|n| n.parse::<u64>().ok()).map(Value::from),

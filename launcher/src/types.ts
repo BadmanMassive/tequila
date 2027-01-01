@@ -343,6 +343,10 @@ export interface Package {
   detail: string
   folder: string
   status: 'Verified' | 'Installed' | 'Missing'
+  /** Tequila never downloads it: the player brings it. */
+  by_hand: boolean
+  /** How many files the package needs. */
+  files: number
   missing: string[]
   mismatched: string[]
   /** Files only an option of the package needs that are not there. */

@@ -241,6 +241,12 @@ impl Screen {
     /// As [`Self::show`].
     pub(crate) unsafe fn show_behind(&self, count: u32, first: *const Plane, lists: Option<&Submission>) {
         let asked = Instant::now();
+        let behind = lock(&self.0).waits_for_the_card();
+        if let Some((fence, n)) = behind {
+            // (Without the window's lock: the last frame's pictures are shown meanwhile. Without an event the call itself waits, and a card that is gone ends it.)
+            // SAFETY: a fence of ours.
+            let _ = unsafe { fence.SetEventOnCompletion(n, Default::default()) };
+        }
         let mut s = lock(&self.0);
         let began = Instant::now();
         slow::spent(On::Window, began - asked);

@@ -30,6 +30,10 @@ import { externalFields, externalUsed, xemfgOwnChain } from './external-settings
 import type { ExternalField, ExternalSettings, ExternalTool } from './external-settings'
 import { MODEL_PAIRS, modelChange, modelNow } from './model-choice'
 import { foldSection, settingsLayout, tabKeys } from './settings-layout'
+import {
+  ANR_GET, ANR_NATIVE_ONLY, ANR_NOT_INT8, ANR_ONE_MODEL, ANR_ONLY_ABOVE_4X,
+  anrBlock, anrNotes, anrWanted, anrWithoutOptiscaler, runtimeNotes, settingCoupling,
+} from './anr'
 import { MAX_PERCENT, MIN_PERCENT, RENDER_SCALE_PRESETS, customScale, drawnSize, modeOfPercent, percentOfMode, scaleOfMode } from './render-scale'
 import { playSignatureSplash } from './splash'
 import { settingsExportName } from './settings-export'
@@ -125,7 +129,6 @@ import type {
   Tab,
   UpdateInfo,
   UpdateProgress,
-  PathTracing,
   Values,
   VkImportOptions,
   VkImportReport as BaseImportReport,
@@ -179,6 +182,7 @@ const TITLE_CASE: Values = {
   dlss: 'DLSS',
   fsr: 'FSR',
   xess: 'XeSS',
+  anr: 'ANR',
   rcas: 'RCAS',
   cas: 'CAS',
   off: 'Off',
@@ -444,7 +448,7 @@ const nativeMfgTexts: Record<NativeMfg, string> = {
 function nativeMfg(): NativeMfg | undefined {
   if (config.launch.engine !== 'native' || !mfgStatus) return undefined
   if (!isNvidiaGpu() || isRtx50Gpu()) return undefined
-  if (['fsr', 'xess'].includes(settingValue('frame_generator'))) return undefined
+  if (['fsr', 'xess', 'anr'].includes(settingValue('frame_generator'))) return undefined
   if (!mfgStatus.found) return 'missing'
   if (mfgStatus.streamline === false) return 'streamline'
   return config.launch.useMfgUnlocker ? 'found' : 'off'
@@ -605,9 +609,42 @@ function frameGenerationOptions(): SegmentedOption[] {
     : maker === 'fsr' ? 'FSR Frame Generation supports 2× only.'
     : maker === 'xess' ? 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'
     : 'Not in this mode on your card. Choose another mode under Settings, Frame generation.'
-  return segmentedTitleControls.frame_generation.map(opt =>
-    timesOf(opt.value) > Math.max(most, 2) ? { ...opt, disabled: true, title } : opt,
-  )
+  // Past 4× only ANR goes.
+  const past4 = ['auto', 'dlss'].includes(maker) ? (state.generator === 'anr' ? ANR_NATIVE_ONLY : ANR_ONLY_ABOVE_4X) : title
+  return segmentedTitleControls.frame_generation.map(opt => {
+    const times = timesOf(opt.value)
+    return times > Math.max(most, 2) ? { ...opt, disabled: true, title: times > 4 ? past4 : title } : opt
+  })
+}
+
+/** Why ANR cannot be chosen now, or ''. */
+function anrBlocked(): string {
+  return anrBlock(config.launch.engine, runtimesChecked ? packages.find(pkg => pkg.id === 'anr')?.status : undefined)
+}
+
+/** Why the next start leaves OptiScaler out because of ANR, or ''. */
+function optiscalerLeftOut(): string {
+  return anrWithoutOptiscaler({
+    engine: config.launch.engine,
+    nvidia: isNvidiaGpu(),
+    upscaler: settingValue('upscaler'),
+    generator: settingValue('frame_generator'),
+    frameGeneration: settingValue('frame_generation'),
+  })
+}
+
+/** The choices of Upscaler and Frame generator, with ANR as it can be taken now. */
+function anrChoices(options: SegmentedOption[]): SegmentedOption[] {
+  const block = anrBlocked()
+  return options.map(opt => opt.value === 'anr' ? { ...opt, disabled: !!block, title: block || 'Experimental' } : opt)
+}
+
+/** Whether a row shows ANR as chosen: it then carries the Experimental mark. */
+function rowHasAnr(key: string): boolean {
+  const fg = settingValue('frame_generation')
+  if (key === 'upscaler') return settingValue('upscaler') === 'anr'
+  if (key === 'frame_generator') return settingValue('frame_generator') === 'anr'
+  return key === 'frame_generation' && settingValue('frame_generator') === 'anr' && fg !== 'default' && fg !== 'off'
 }
 
 function larpRootDir(): string {
@@ -715,7 +752,14 @@ function getFieldDimState(key: string): DimState {
   const fg = settingValue('frame_generation')
   const fgOff = fg === 'default' || fg === 'off'
   const gen = settingValue('frame_generator')
+  const anr = config.launch.engine === 'native' && up === 'anr'
 
+  if (anr) {
+    if (['dlssPreset', 'dlss_preset', 'rrPreset', 'rr_preset'].includes(key)) return { disabled: true, offHint: ANR_ONE_MODEL }
+    // (One that is on can still be switched off: OptiScaler and XeMFG wait for that.)
+    if (key === 'dlssInt8' && config.launch.dlssInt8 === 'off') return { disabled: true, offHint: 'Only with DLSS.' }
+    if (key === 'path_tracing' || key.startsWith('vipt')) return { disabled: true, offHint: 'Path Tracing works with DLSS only for now.' }
+  }
   if (key === 'upscaler_mode' || key === 'upscaler_sharpening') {
     if (up === 'off') return { disabled: true, offHint: 'Only when Upscaler is enabled.' }
   }
@@ -735,7 +779,7 @@ function getFieldDimState(key: string): DimState {
   if (key === 'frame_warp_reach' && settingValue('frame_warp') !== 'on') {
     return { disabled: true, offHint: 'Turn on Frame Warp to adjust its reach.' }
   }
-  if (key === 'fineHair' && (!isNvidiaGpu() || ['off', 'fsr', 'xess'].includes(up))) {
+  if (key === 'fineHair' && (!isNvidiaGpu() || anr || ['off', 'fsr', 'xess'].includes(up))) {
     return { disabled: true, offHint: 'Only with DLSS or DLAA on a GeForce RTX card.' }
   }
   if (key === 'dlss_preset' || key === 'rr_preset') return getFieldDimState(MODEL_PAIRS[key])
@@ -747,13 +791,13 @@ function getFieldDimState(key: string): DimState {
       return { disabled: true, offHint: 'Only when Upscaler is set to DLSS or Auto.' }
     }
   }
-  if (key === 'fgFillGaps' && (!isNvidiaGpu() || fgOff || ['fsr', 'xess'].includes(gen) || config.launch.optiscalerXefg || xemfgCounts())) {
+  if (key === 'fgFillGaps' && (!isNvidiaGpu() || fgOff || ['fsr', 'xess', 'anr'].includes(gen) || config.launch.optiscalerXefg || xemfgCounts())) {
     return { disabled: true, offHint: 'Only with DLSS Frame Generation on a GeForce RTX card.' }
   }
   if (key === 'fsrFgMotion' && !(fgMode(config.launch) === 'normal' ? ['fsr', ...(isNvidiaGpu() ? [] : ['auto'])] : ['fsr']).includes(fgMaker(fgState()))) {
     return { disabled: true, offHint: 'Only used with AMD FSR frame generation.' }
   }
-  if (key === 'rrWater' && (!isNvidiaGpu() || ['off', 'fsr', 'xess'].includes(up) || !isRayReconstructionOn(settingValue('ray_reconstruction')))) {
+  if (key === 'rrWater' && (!isNvidiaGpu() || anr || ['off', 'fsr', 'xess'].includes(up) || !isRayReconstructionOn(settingValue('ray_reconstruction')))) {
     return { disabled: true, offHint: 'Only with DLSS Ray Reconstruction on a GeForce RTX card.' }
   }
   if ((key === 'path_tracing' || key === 'standalone_rtao') && config.launch.engine !== 'native') {
@@ -783,7 +827,7 @@ function getFieldDimState(key: string): DimState {
   if (key === 'path_tracing' && !isNvidiaGpu()) {
     return { disabled: true, offHint: 'Requires DLSS Ray Reconstruction and DXR 1.1 hardware.' }
   }
-  if ((key === 'beer_rr' || isVipt) && !isNvidiaGpu()) {
+  if (((key === 'beer_rr' && !anr) || isVipt) && !isNvidiaGpu()) {
     return { disabled: true, offHint: 'Needs a GeForce RTX card: it runs on DLSS Ray Reconstruction.' }
   }
   if (notForThisGpu(key)) {
@@ -820,20 +864,26 @@ function getFieldDimState(key: string): DimState {
     const int8 = getFieldDimState('dlssInt8')
     if (int8.disabled) return int8
     if (config.launch.dlssInt8 === 'off') return { disabled: true, offHint: 'Turn on DLSS INT8 Acceleration above to choose its engine.' }
-    if (fgOff || gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
+    if (fgOff || gen === 'fsr' || gen === 'xess' || gen === 'anr') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
   if (key === 'optiscalerXefg') {
+    // (As with INT8: one that is on can still be switched off.)
+    const leftOut = optiscalerLeftOut()
+    if (leftOut && !config.launch.optiscalerXefg) return { disabled: true, offHint: leftOut }
     if (config.launch.dlssInt8 !== 'off') return { disabled: true, offHint: 'Disabled while DLSS INT8 Acceleration is active.' }
     if (optiscalerXefgVendor() === 'unknown') return { disabled: true, offHint: 'Requires an NVIDIA, AMD, or Intel GPU with compatible Streamline runtimes.' }
   }
   if (key === 'optiscalerXefgMultiplier') {
     const opti = getFieldDimState('optiscalerXefg')
     if (opti.disabled) return opti
+    const leftOut = optiscalerLeftOut()
+    if (leftOut) return { disabled: true, offHint: leftOut }
     if (!config.launch.optiscalerXefg) return { disabled: true, offHint: 'Turn on OptiScaler + dlssg-to-xefg MFG above to choose the multiplier.' }
   }
   if (key === 'xemfgStandalone') {
     if (config.launch.optiscalerXefg) return { disabled: true, offHint: 'Disabled while OptiScaler + dlssg-to-xefg MFG is active.' }
     if (config.launch.dlssInt8 !== 'off') return { disabled: true, offHint: 'Not together with DLSS INT8. Choose XeSS as its frame generation engine instead.' }
+    if (!fgOff && gen === 'anr') return { disabled: true, offHint: 'Turn off ANR Frame Generation to use XeMFG.' }
     if (!fgOff && (gen === 'fsr' || gen === 'xess')) return { disabled: true, offHint: 'Turn off FSR or XeSS Frame Generation to use XeMFG.' }
   }
   if (key === 'useMfgUnlocker') {
@@ -841,11 +891,11 @@ function getFieldDimState(key: string): DimState {
     // (XeMFG needs no Frame Generation of the game's.)
     if (fgOff && config.launch.xemfgStandalone) return { disabled: false }
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to use MFG-Unlocker.' }
-    if (gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
+    if (gen === 'fsr' || gen === 'xess' || gen === 'anr') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
   if (key === 'fgCamera') {
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to change its camera.' }
-    if (gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
+    if (gen === 'fsr' || gen === 'xess' || gen === 'anr') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
   return { disabled: false }
 }
@@ -1260,45 +1310,17 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
     config.launch.rrForce = false
     void saveConfig().catch(() => undefined)
   }
+  // (Worked out from what was saved before this change.)
+  const coupled = settingCoupling(key, nextValue, settingValue, {
+    native: config.launch.engine === 'native',
+    nvidia: isNvidiaGpu(),
+    intel: isIntelGpu(),
+  })
   if (nextValue === 'default') delete values[key]
   else values[key] = nextValue
   pendingSettingWrites[key] = nextValue
-
-  // VIPT 0.4.2 by noasden replaces legacy Native Path Tracing in v1.2.
-  const enableVipt = key === 'vipt' && nextValue === 'on'
-  if (enableVipt) {
-    values.path_tracing = pendingSettingWrites.path_tracing = 'off'
-  }
-  const ptMode: PathTracing = nextValue === 'lite' || nextValue === 'full' ? nextValue : 'off'
-  const enablePT = key === 'path_tracing' && ptMode !== 'off'
-  if (enablePT) values.standalone_rtao = pendingSettingWrites.standalone_rtao = 'off'
-  const losesRR = (key === 'ray_reconstruction' && !isRayReconstructionOn(nextValue)) ||
-    (key === 'upscaler' && nextValue !== 'default' && nextValue !== 'dlss')
-  if ((key === 'standalone_rtao' && nextValue === 'on') ||
-      (config.launch.engine === 'native' && losesRR && ['lite', 'full'].includes(settingValue('path_tracing')))) {
-    values.path_tracing = pendingSettingWrites.path_tracing = 'off'
-  }
-  if (config.launch.engine === 'native' && losesRR && settingValue('vipt') === 'on') {
-    values.vipt = pendingSettingWrites.vipt = 'off'
-  }
-  if (enableVipt || enablePT || (key === 'beer_rr' && nextValue === 'on')) {
-    const up = settingValue('upscaler')
-    if (up !== 'default' && up !== 'dlss') values.upscaler = pendingSettingWrites.upscaler = 'dlss'
-    if (!isRayReconstructionOn(settingValue('ray_reconstruction'))) {
-      values.ray_reconstruction = pendingSettingWrites.ray_reconstruction = 'on'
-    }
-  } else if (settingValue('beer_rr') === 'on' && losesRR) {
-    values.beer_rr = pendingSettingWrites.beer_rr = 'off'
-  }
-
-  // Clamp 3x/4x down to 2x when switching to a generator that caps this GPU at 2x.
-  if (key === 'frame_generator' && (nextValue === 'fsr' || (nextValue === 'xess' && !isIntelGpu()))) {
-    const fg = settingValue('frame_generation')
-    if (fg === '3x' || fg === '4x') {
-      values.frame_generation = '2x'
-      pendingSettingWrites.frame_generation = '2x'
-    }
-  }
+  // Adapted from larp-more-better v0.9.0, GPL-3.0-or-later
+  for (const [other, value] of Object.entries(coupled)) values[other] = pendingSettingWrites[other] = value
 
   const readable = label ?? definitions.get(key)?.label ?? key
   const valLabel = key === 'audio_device'
@@ -2395,16 +2417,19 @@ function renderMfgBannerOnPlay(): string {
   if (config.launch.optiscalerXefg) {
     const opti = optiscalerXefgStackState()
     if (!opti.checked) return ''
+    const leftOut = optiscalerLeftOut()
     const ready = opti.optiscalerReady && opti.pluginReady && opti.xessReady && opti.streamlineReady
     const mult = config.launch.optiscalerXefgMultiplier || 2
     return `
-      <div class="mfg-inline-bar${ready ? '' : ' is-missing'}">
+      <div class="mfg-inline-bar${ready || leftOut ? '' : ' is-missing'}">
         <div class="mfg-inline-info">
-          <span class="dot ${ready ? 'ok' : 'warn'}"></span>
+          <span class="dot ${leftOut ? 'hollow' : ready ? 'ok' : 'warn'}"></span>
           <span>
             <strong>OptiScaler + dlssg-to-xefg (${mult}×)</strong>
             <span class="mfg-inline-sub">${
-              ready
+              leftOut
+                ? leftOut
+                : ready
                 ? 'Active · MFG-Unlocker disabled to avoid conflicts'
                 : 'Install OptiScaler, dlssg-to-xefg, Intel XeSS, and the complete Streamline runtime for AMD/Intel.'
             }</span>
@@ -2412,7 +2437,7 @@ function renderMfgBannerOnPlay(): string {
         </div>
         <div class="mfg-inline-actions">
           ${
-            ready
+            ready || leftOut
               ? ''
               : `<button type="button" class="btn sm primary" data-action="install-optiscaler-xefg">${icons.download}<span>Install OptiScaler XeFG</span></button>`
           }
@@ -2427,7 +2452,7 @@ function renderMfgBannerOnPlay(): string {
   const fgVal = settingValue('frame_generation')
   const fgActive = fgVal !== 'default' && fgVal !== 'off'
   const genVal = settingValue('frame_generator')
-  const usingDlssFg = fgActive && genVal !== 'fsr' && genVal !== 'xess'
+  const usingDlssFg = fgActive && genVal !== 'fsr' && genVal !== 'xess' && genVal !== 'anr'
 
   if (!stack.checked) return ''
 
@@ -2528,6 +2553,34 @@ function renderXessBannerOnPlay(): string {
     </div>`
 }
 
+/** ANR is chosen and not there: it is not installed from here, so the button leads to Runtimes. */
+function renderAnrMissing(kind: 'banner' | 'callout'): string {
+  if (!runtimesChecked || !packages.some(pkg => pkg.id === 'anr' && pkg.status === 'Missing')) return ''
+  const fg = settingValue('frame_generation')
+  if (!anrWanted(config.launch.engine, settingValue('upscaler'), settingValue('frame_generator'), fg)) return ''
+  const button = '<button type="button" class="btn sm primary" data-tab="Runtimes"><span>Open Runtimes</span></button>'
+  return kind === 'banner'
+    ? `
+    <div class="mfg-inline-bar is-missing">
+      <div class="mfg-inline-info">
+        <span class="dot warn"></span>
+        <span>
+          <strong>ANR is chosen but not there</strong>
+          <span class="mfg-inline-sub">${ANR_GET}</span>
+        </span>
+      </div>
+      <div class="mfg-inline-actions">${button}</div>
+    </div>`
+    : `
+      <div class="callout" role="note">
+        <div class="callout-body">
+          <span class="callout-icon">${icons.info}</span>
+          <p class="callout-text">${ANR_GET}</p>
+        </div>
+        <div class="callout-actions">${button}</div>
+      </div>`
+}
+
 function renderQuickGraphicsInner(): string {
   const up = settingValue('upscaler')
   const fg = settingValue('frame_generation')
@@ -2536,10 +2589,12 @@ function renderQuickGraphicsInner(): string {
   const native = config.launch.engine === 'native'
   const mfg = fg === '3x' || fg === '4x' ? nativeMfg() : undefined
 
-  const row = (label: string, hint: string, control: string): string => `
+  const experimental = (key: string): string => rowHasAnr(key) ? ' <span class="exp-badge">Experimental</span>' : ''
+
+  const row = (label: string, hint: string, control: string, badge = ''): string => `
       <div class="quick-item">
         <div class="quick-copy">
-          <span class="quick-label">${label}</span>
+          <span class="quick-label">${label}</span>${badge}
           <small class="quick-hint">${hint}</small>
         </div>
         <div class="quick-pair">${control}</div>
@@ -2572,12 +2627,15 @@ function renderQuickGraphicsInner(): string {
       ${row(
         'Upscaler',
         'Draws at a lower resolution and upscales the picture.',
-        renderSegmentedHtml('setting', 'upscaler', up, segmentedTitleControls.upscaler) +
+        renderSegmentedHtml('setting', 'upscaler', up, anrChoices(segmentedTitleControls.upscaler)) +
           renderUpscalerModeSelectHtml('quick-upscaler-mode', up === 'off'),
+        experimental('upscaler'),
       )}
       ${row(
         'Frame generation',
-        !fgOff && gen === 'xess' && !isIntelGpu()
+        !fgOff && gen === 'anr' && native
+          ? 'ANR generates the extra frames, 2× to 6×.'
+          : !fgOff && gen === 'xess' && !isIntelGpu()
           ? 'Intel XeSS runs at 2× on NVIDIA/AMD (3×/4× require Intel Arc).'
           : !fgOff && gen === 'fsr'
             ? 'AMD FSR inserts 1 generated frame (2×) on any GPU.'
@@ -2587,7 +2645,8 @@ function renderQuickGraphicsInner(): string {
                 ? nativeMfgTexts[mfg]
                 : 'Inserts generated frames between rendered ones.',
         renderSegmentedHtml('setting', 'frame_generation', fg, frameGenerationOptions()) +
-          renderSegmentedHtml('setting', 'frame_generator', gen, segmentedTitleControls.frame_generator, fgOff),
+          renderSegmentedHtml('setting', 'frame_generator', gen, anrChoices(segmentedTitleControls.frame_generator), fgOff),
+        experimental('frame_generation') || experimental('frame_generator'),
       )}
       ${row(
         'FPS cap',
@@ -2606,6 +2665,7 @@ function renderQuickGraphicsInner(): string {
       </div>
     </div>
     ${renderXessBannerOnPlay()}
+    ${renderAnrMissing('banner')}
     ${renderMfgBannerOnPlay()}`
 }
 
@@ -2817,6 +2877,8 @@ function renderTitleSettingRow(def: Definition): string {
     const segOptions = def.key === 'frame_generation' ? frameGenerationOptions()
       : def.key === 'depth_of_field' && config.launch.engine !== 'native'
         ? segmentedTitleControls[def.key].map(o => o.value === 'cutscenes' ? { ...o, disabled: true, title: 'Only with the native engine.' } : o)
+        : def.key === 'upscaler' || def.key === 'frame_generator'
+        ? anrChoices(segmentedTitleControls[def.key])
         : segmentedTitleControls[def.key]
     controlHtml = renderSegmentedHtml('setting', def.key, current, segOptions, dim.disabled)
   } else if (!isRes && isBinarySwitchDef(def)) {
@@ -2862,9 +2924,12 @@ function renderTitleSettingRow(def: Definition): string {
           <label class="setting-label" for="${id}">${esc(def.label)}</label>
           ${nativeBadgeKeys.has(def.key) ? '<span class="native-badge">Native</span>' : ''}
           ${def.key === 'vipt' ? '<span class="exp-badge">VIPT 0.4.2 by noasden</span>' : ''}
+          ${rowHasAnr(def.key) ? '<span class="exp-badge">Experimental</span>' : ''}
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>
+        ${anrNotes[def.key] ? `<p class="setting-desc">${esc(anrNotes[def.key])}</p>` : ''}
+        ${(def.key === 'upscaler' || def.key === 'frame_generator') && rowHasAnr(def.key) && anrBlocked() ? `<p class="setting-desc mfg-status" data-state="missing">${esc(anrBlocked())}</p>` : ''}
       </div>
       <div class="${cellClass}">
         <button type="button" class="btn sm icon-only ghost revert-btn"
@@ -2992,6 +3057,8 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
       desc = 'Auto picks 6–7 recording workers on discrete GPUs with async compute lending, or up to 8 when async compute is off. Manual choices 6–8 keep async compute active in Native on discrete GPUs.'
     }
   }
+  if (field.key === 'dlssInt8' && !dim.disabled && config.launch.engine === 'native' && settingValue('upscaler') === 'anr') desc = ANR_NOT_INT8
+
   if (field.key === 'asyncCompute' && !dim.disabled && !isNative && config.launch.asyncCompute && config.launch.subrenderWorkers > 5) {
     desc = 'Inactive with the selected worker count. Select Auto or 5 in Subrender Workers to enable game async compute.'
   }
@@ -3082,6 +3149,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
           <span class="mod-dot" title="Modified from default"></span>
         </div>
         <p class="setting-desc">${esc(desc)}</p>
+        ${anrNotes[field.key] && !dim.disabled ? `<p class="setting-desc">${esc(anrNotes[field.key])}</p>` : ''}
         ${field.notes?.map(note => `<p class="setting-desc engine-note">${esc(note)}</p>`).join('') ?? ''}
         ${field.key === 'cpuProfile' ? cpuProfileNotes() : ''}
       </div>
@@ -3236,7 +3304,7 @@ function renderUpscalingCallout(): string {
       </div>`
   }
 
-  if (config.launch.optiscalerXefg) {
+  if (config.launch.optiscalerXefg && !optiscalerLeftOut()) {
     const opti = optiscalerXefgStackState()
     const needsInstall = opti.checked && opti.missingIds.length > 0
     return `
@@ -3304,10 +3372,11 @@ function renderUpscalingCallout(): string {
 function renderDlssRuntimeCallouts(): string {
   if (!runtimesChecked) return ''
   const dlssAvailable = !getFieldDimState('dlssInt8').disabled
+  const anrUpscales = config.launch.engine === 'native' && settingValue('upscaler') === 'anr'
   const fg = settingValue('frame_generation')
   const fgActive = fg !== 'default' && fg !== 'off'
   const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
-  const optiActive = config.launch.optiscalerXefg && !getFieldDimState('optiscalerXefg').disabled
+  const optiActive = config.launch.optiscalerXefg && !getFieldDimState('optiscalerXefg').disabled && !optiscalerLeftOut()
   const xemfg = !optiActive && config.launch.xemfgStandalone && !getFieldDimState('xemfgStandalone').disabled
   const xessEngine = config.launch.dlssInt8FgEngine === 'xess' && !getFieldDimState('dlssInt8FgEngine').disabled
   const f5 = optiActive && f5Counts()
@@ -3322,12 +3391,13 @@ function renderDlssRuntimeCallouts(): string {
     { enabled: optiActive, id: 'dlssg-to-xefg', label: 'dlssg-to-xefg' },
     { enabled: wantsXess || xemfg || optiActive, id: 'xess', label: 'Intel XeSS 3.0.2' },
     { enabled: xemfg, id: 'mfg', label: 'MFG-Unlocker 1.8.2' },
-    { enabled: dlssAvailable && isRayReconstructionOn(settingValue('ray_reconstruction')), id: 'dlss-rr', label: 'DLSS Ray Reconstruction' },
+    // (ANR's own Ray Reconstruction needs no DLSS file.)
+    { enabled: dlssAvailable && !anrUpscales && isRayReconstructionOn(settingValue('ray_reconstruction')), id: 'dlss-rr', label: 'DLSS Ray Reconstruction' },
     { enabled: dlssAvailable && config.launch.dlssInt8 !== 'off', id: 'dlss-int8', label: 'DLSS INT8 Accelerator', extras: xessEngine },
   ]
   const unavailable = !config.paths.larpExe
   const disabled = unavailable || runtimeBusy || isBusyProcess() || updateInstalling
-  return features
+  return renderAnrMissing('callout') + features
     .filter(({ enabled, id, extras }) => enabled && packages.some(pkg => pkg.id === id && (pkg.status === 'Missing' || (extras && pkg.extras.length > 0))))
     .map(({ id, label }) => `
       <div class="callout" role="note">
@@ -4576,7 +4646,7 @@ const FG_MODE_TEXT: Record<FgMode, { name: string; about: string }> = {
 }
 
 const FG_NAMES: Record<FgMaker, string> = {
-  off: 'Off', auto: 'Auto', dlss: 'DLSS', fsr: 'AMD FSR', xess: 'Intel XeSS', xemfg: 'XeMFG', optiscaler: 'Intel XeSS',
+  off: 'Off', auto: 'Auto', dlss: 'DLSS', fsr: 'AMD FSR', xess: 'Intel XeSS', anr: 'ANR', xemfg: 'XeMFG', optiscaler: 'Intel XeSS',
 }
 
 function fgModeBlocked(mode: FgMode): string {
@@ -4622,6 +4692,7 @@ function renderFgModes(): string {
 function fgMakerBlocked(maker: FgMaker): string {
   if (maker === 'xemfg' && config.launch.dlssInt8 !== 'off') return 'Not together with DLSS INT8. Choose XeSS as its frame generation engine instead.'
   if (maker === 'dlss' && !dlssMost()) return 'DLSS makes no frames on this card in this mode.'
+  if (maker === 'anr') return anrBlocked()
   return ''
 }
 
@@ -4641,8 +4712,10 @@ function renderFgMakerRow(): string {
   return `
     <div class="setting-row" data-row-key="fgMaker">
       <div class="setting-info">
-        <div class="setting-label-row"><span class="setting-label">Frames made by</span></div>
+        <div class="setting-label-row"><span class="setting-label">Frames made by</span>${now === 'anr' ? '<span class="exp-badge">Experimental</span>' : ''}</div>
         <p class="setting-desc">${about}</p>
+        ${mode === 'normal' ? `<p class="setting-desc">${esc(anrNotes.frame_generator)}</p>` : ''}
+        ${now === 'anr' && anrBlocked() ? `<p class="setting-desc mfg-status" data-state="missing">${esc(anrBlocked())}</p>` : ''}
       </div>
       <div class="setting-control-cell"><div class="segmented" role="group" aria-label="Frames made by">${buttons}</div></div>
     </div>`
@@ -4704,6 +4777,7 @@ function renderFgStatus(): string {
   } else if (conflict === 'twice') {
     notes.push({ warn: true, text: t('The game’s own frame generation is on as well. Only one may make frames.'), action: act('fg-game-off', 'Turn it off') })
   }
+  if (mode === 'optiscaler' && conflict !== 'generator' && optiscalerLeftOut()) notes.push({ warn: true, text: t(optiscalerLeftOut()) })
   if (shows === null) {
     if (now.target) notes.push({ text: t('{0} changes the multiplier by itself to reach {1} FPS.', now.owner === 'unlocker' ? 'MFG-Unlocker' : 'OptiScaler', now.target) })
   } else if (maker === 'xemfg' && nvidia && shows && shows !== asked) {
@@ -4737,6 +4811,7 @@ function renderFgStatus(): string {
     : maker === 'xemfg' ? ['mfg', 'xess']
     : maker === 'fsr' ? ['fsr']
     : maker === 'xess' ? ['xess']
+    : maker === 'anr' ? ['anr']
     : !off && nvidia ? ['dlss', 'streamline', ...(mode === 'mfg' && !isRtx50Gpu() ? ['mfg'] : [])]
     : []
   const missing = runtimesChecked ? packages.filter(pkg => needs.includes(pkg.id) && pkg.status === 'Missing') : []
@@ -4966,7 +5041,7 @@ const settingsSearch = createSettingsSearch({
     const def = definitions.get(key)
     const field = launchFields.find(f => f.key === key) ?? pathFields.find(f => f.key === key)
     const text = field && ('help' in field ? field.help : field.description)
-    return [friendlyDescriptions[key], def?.description, text].filter(part => part != null)
+    return [friendlyDescriptions[key], anrNotes[key], def?.description, text].filter(part => part != null)
   },
   go: openSetting,
 })
@@ -5093,9 +5168,9 @@ function renderRuntimeBadgeHtml(status: string): string {
   return `<span class="dot hollow"></span><span>Missing</span>`
 }
 
-// Both NR variants and VIrage (plus MFG-Unlocker on RTX 50 when not using XeMFG) are optional installs.
+// Both NR variants, VIrage and what the player brings (plus MFG-Unlocker on RTX 50 when not using XeMFG) are optional installs.
 function isOptionalRuntime(pkg: Package): boolean {
-  if (pkg.id === 'dlss-nr' || pkg.id === 'dlss-nr-compat' || pkg.id === 'virage') return true
+  if (pkg.id === 'dlss-nr' || pkg.id === 'dlss-nr-compat' || pkg.id === 'virage' || pkg.by_hand) return true
   if (pkg.id === 'mfg' && isRtx50Gpu() && !config.launch.xemfgStandalone) return true
   return false
 }
@@ -5134,9 +5209,18 @@ function renderRuntimes(): string {
             ? 'warn'
             : 'hollow'
     const unrequestedOptional = optional && pkg.status === 'Missing'
-    const missingNote = !unrequestedOptional && pkg.missing.length ? `Missing: ${pkg.missing.join(', ')}` : ''
-    const mismatchNote = pkg.mismatched.length ? `SHA-256 differs: ${pkg.mismatched.join(', ')}` : ''
+    const notes = runtimeNotes(pkg)
+    const missingNote = !unrequestedOptional || pkg.by_hand ? notes.missing : ''
     const installBtnCls = unrequestedOptional ? 'btn sm' : 'btn sm primary'
+
+    const byHandSteps = pkg.by_hand && pkg.status !== 'Verified'
+      ? `<ol class="runtime-steps">
+            <li>Open GitHub and download anr-sdk-windows-x64-0.2.0.zip.</li>
+            <li>Press Import and choose that zip, or unpack what is in its bin folder into anr beside tequila.exe yourself.</li>
+            <li>Press Recheck.</li>
+          </ol>
+          <p class="runtime-detail">ANR does not come with Tequila. Apex Compute makes it and does not allow others to pass it on.</p>`
+      : ''
 
     return `
       <article class="runtime-row">
@@ -5145,18 +5229,23 @@ function renderRuntimes(): string {
             <span class="dot ${dotCls}" id="rt-dot-${esc(pkg.id)}"></span>
             <h2 class="runtime-title">${esc(pkg.title)}</h2>
             ${highlight ? `<span class="runtime-tag">${esc(highlight)}</span>` : ''}
+            ${pkg.by_hand ? '<span class="exp-badge">Experimental</span><span class="runtime-tag">Optional</span>' : ''}
             <span class="runtime-folder-tag">${esc(folderDisp)}</span>
           </div>
           <p class="runtime-detail">${esc(pkg.detail)}</p>
+          ${notes.version ? `<p class="runtime-files-note">${esc(notes.version)}</p>` : ''}
           ${missingNote ? `<p class="runtime-files-note">${esc(missingNote)}</p>` : ''}
-          ${mismatchNote ? `<p class="runtime-files-note">${esc(mismatchNote)}</p>` : ''}
+          ${notes.mismatched ? `<p class="runtime-files-note">${esc(notes.mismatched)}</p>` : ''}
+          ${byHandSteps}
         </div>
         <div class="runtime-actions">
           <span class="verify-badge" id="badge-${esc(pkg.id)}" data-status="${esc(status)}">${renderRuntimeBadgeHtml(status)}</span>
           ${
-            pkg.status !== 'Verified'
-              ? `<button type="button" class="${installBtnCls}" data-runtime="${esc(pkg.id)}" data-unavailable="${!config.paths.larpExe}">${icons.download}<span>${installLabel}</span></button>`
-              : ''
+            pkg.status === 'Verified'
+              ? ''
+              : pkg.by_hand
+              ? `<button type="button" class="btn sm primary" data-action="open-link" data-link="${esc(pkg.id)}" title="Opens in your browser">${icons.arrowRight}<span>Open GitHub</span></button>`
+              : `<button type="button" class="${installBtnCls}" data-runtime="${esc(pkg.id)}" data-unavailable="${!config.paths.larpExe}">${icons.download}<span>${installLabel}</span></button>`
           }
           <button type="button" class="btn sm" data-runtime="import" data-package="${esc(pkg.id)}" data-unavailable="${!config.paths.larpExe}" title="Import local verified files">
             ${icons.upload}<span>Import</span>
@@ -6787,6 +6876,9 @@ function applyBestPreset(unlock = false): void {
     values.reflex = 'on'
     void flushSettingWrites('DLSS Quality + DLSS FG 2× + Reflex')
   } else {
+    if (settingValue('upscaler') === 'anr' && settingValue('beer_rr') === 'on') {
+      values.beer_rr = pendingSettingWrites.beer_rr = 'off'
+    }
     pendingSettingWrites.upscaler = 'fsr'
     pendingSettingWrites.upscaler_mode = 'quality'
     pendingSettingWrites.frame_generation = '2x'

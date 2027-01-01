@@ -809,6 +809,8 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("discord-dev", "https://discord.com/developers/applications"),
     // Shown on the Mods page in Chinese only (src/mods/community.js).
     ("vre-zh", "https://vreone.cn/"),
+    // Runtimes: ANR is the player's own download (runtimes.rs, `Source::ByHand`).
+    ("anr", "https://github.com/apex-compute/ANR/releases/tag/v0.2.0"),
 ];
 
 /// The folder `tequila.exe` runs from (its runtimes, the MFG ini), or the

@@ -320,12 +320,14 @@ impl Model {
         }
         // An imported DLSS preference resolves to Auto (FSR) at most 2x.
         let imported_dlss = !nvidia && s.frame_generator == "dlss";
-        let alternate = imported_dlss || matches!(s.frame_generator.as_str(), "fsr" | "xess");
+        let alternate = imported_dlss || matches!(s.frame_generator.as_str(), "fsr" | "xess" | "anr");
         if enabled
-            && let Some(i) = ["2x", "3x", "4x"]
+            && let Some(i) = ["2x", "3x", "4x", "5x", "6x"]
                 .iter()
                 .position(|&mode| mode == s.frame_generation)
         {
+            // (Nothing is measured beyond 4x, which only ANR has: it counts as 4x.)
+            let i = i.min(2);
             c.fg = self.fg[if imported_dlss { 0 } else { i }]
                 + extra
                 + if alternate {

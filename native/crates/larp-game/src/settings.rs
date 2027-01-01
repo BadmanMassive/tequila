@@ -1159,9 +1159,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
+        about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR, XeSS or ANR (experimental, get it in the launcher's Runtimes) to change the render scale.",
         target: Target::Upscaler,
-        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0), c("anr", 4.0)],
         when: When::Reset,
         env: Some("LARP_UPSCALER"),
     },
@@ -1228,7 +1228,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "ray_reconstruction",
         page: Page::Picture,
         label: "Ray Reconstruction",
-        about: "DLSS cleans up ray tracing. Force on: not paused at low VRAM, also for Max RT (next start). Can overfill VRAM and stutter.",
+        about: "DLSS or ANR cleans up ray tracing. Force on: not paused at low VRAM, also for Max RT (next start). Can overfill VRAM and stutter.",
         target: Target::RayReconstruction,
         choices: &[c("off", 0.0), c("on", 1.0), c(RR_FORCE, 2.0)],
         when: When::Now,
@@ -1238,7 +1238,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "beer_rr",
         page: Page::Picture,
         label: "Max Ray Tracing",
-        about: "Beer RR reflections: sharper on water, wet roads, glass and cars. Needs an RTX card, DLSS and Ray Reconstruction.",
+        about: "Beer RR reflections: sharper on water, wet roads, glass and cars. Needs an RTX card with DLSS, or ANR on any card, and Ray Reconstruction.",
         target: Target::BeerRr,
         choices: SWITCH,
         when: When::Start("the title's code is patched for it once, before it runs"),
@@ -1268,9 +1268,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generation",
         page: Page::Picture,
         label: "Frame generation",
-        about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
+        about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc; ANR up to 6x). Needs DLSS, FSR, XeSS or ANR upscaling.",
         target: Target::FrameGeneration,
-        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
+        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
         when: When::Now,
         env: Some("LARP_FRAME_GENERATION"),
     },
@@ -1278,9 +1278,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (nvngx_dlssg.dll; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside the program).",
+        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (nvngx_dlssg.dll; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside the program), or Apex Neural Rendering, ANR (experimental; 2x to 6x on any card; its files in anr\\ beside the program).",
         target: Target::FrameGenerator,
-        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0), c("anr", 4.0)],
         when: When::Now,
         env: Some("LARP_FRAME_GENERATOR"),
     },
@@ -2670,8 +2670,9 @@ mod tests {
     fn tequilas_rows_come_first_and_are_the_truth() {
         // Its renderer reads these once, at the start; here they count at once, and say so.
         let live = ["depth_of_field", "vignette", "dark_edges", "heat_haze", "hud_placement"];
-        // Which files are wanted (Frame Warp needs none here), and that it is changed at once.
-        let said_otherwise = ["upscaler_mode", "frame_generator", "frame_warp", "frame_warp_reach"];
+        // Which files are wanted (Frame Warp needs none here), that it is changed at once, and what ANR does.
+        let said_otherwise =
+            ["upscaler_mode", "frame_generator", "frame_warp", "frame_warp_reach", "upscaler", "ray_reconstruction", "beer_rr", "frame_generation"];
         assert!(SETTINGS.len() > tequila::SETTINGS.len());
         assert_eq!(TEQUILAS, tequila::SETTINGS.len());
         for (ours, theirs) in SETTINGS.iter().zip(tequila::SETTINGS) {
@@ -2686,6 +2687,12 @@ mod tests {
             let mut mine: Vec<_> = ours.choices.iter().map(|c| (c.text, c.value)).collect();
             if key == "depth_of_field" {
                 assert_eq!(mine.remove(1), ("cutscenes", 2.0));
+            }
+            // Nor does Classic have ANR, which alone makes four and five pictures between two.
+            match key {
+                "upscaler" | "frame_generator" => assert_eq!(mine.pop(), Some(("anr", 4.0))),
+                "frame_generation" => assert_eq!(mine.split_off(mine.len() - 2), [("5x", 4.0), ("6x", 5.0)]),
+                _ => {}
             }
             assert_eq!(mine, values, "{key}");
             if live.contains(&key) {
