@@ -5,6 +5,16 @@
 **Shaders are prepared again once (Classic and Native),** because the recipe for `render.pack` changed. **The Fast-Stream Cache fills again from the start,** see below.
 
 ### New
+- **A new look for the launcher (Launcher, `Ememas07#174`):** a Home page, glass cards, a tree for the settings and rows you can star for Quick settings. Settings can be kept as profiles and the size goes from 75 to 150%. By **zadyma**, tested by **Kole**.
+- **Full press of the triggers (Classic and Native, every controller, `Ememas07#173`):** a worn trigger that no longer reaches its end can count as fully pressed from 20 to 90% on. In the launcher under Controls, or `LARP_TRIGGER_FULL_AT=100,70` (left, right). By **freshdyn0**.
+- **DualSense beside DS4Windows or Steam Input (Classic and Native, `Ememas07#173`):** triggers and haptics are sent again every quarter of a second while a remapper shows the same controller as an Xbox one, and the motors stay with the DualSense. The log says when another program hides the controller. By **freshdyn0**.
+- **Controller speaker with vibration at 0 (Classic and Native, `Ememas07#173`):** the in-game Vibration & Haptics Strength at 0 no longer silences the DualSense's speaker. By **freshdyn0**.
+- **Trigger Style for the DualSense (Classic and Native, on by default, `Ememas07#173`):** Enhanced gives each kind of gun its own trigger pull, makes the brake pulse while the wheels lock, and lets a change of gear be felt on the gas. `PS5 (game)` in the launcher under Controls, or `LARP_DS_TRIGGER_STYLE=ps5`, brings the game's own back. Adapted from Enhanced DualSense by **lagman**, without needing a mod. By **freshdyn0**.
+- **Hits and the car's door in the grips of a DualSense (Classic and Native, on by default, `Ememas07#173`):** a hit taken on foot is a blow, harder the more it hurts, and the door of the car just left is felt as it falls shut. The game has no vibration for that door. Beside a strong effect of the game's own they step back. Hits and Doors in the launcher under Controls, or `LARP_DS_KNOCKS=0`, turns it off. By **freshdyn0**.
+- **Road Feel for the DualSense (Classic and Native, on by default, `Ememas07#173`):** asphalt, paving, dirt, gravel, grass, sand and mud each feel different in the grips while driving, each hand for the wheels on its side. Off, Normal or Strong in the launcher under Controls, or `LARP_DS_ROAD_FEEL=off` / `strong`. By **freshdyn0**.
+- **Opt-in tests for Native, all by thefrizzynero:**
+  - `LARP_PREINPUT_GPU_WAIT=1` waits for the graphics card before the controls are read, for less input lag without Reflex, Anti-Lag 2 or frame generation (`dev#399`).
+  - `LARP_PACK_STEADY_HALOS=1` for steadier halos and `LARP_PACK_MOVING_LIGHT=1`. Both prepare the shaders again (`dev#402`).
 - **"Better car feeling" for the DualSense (Native, off by default):** a new switch in the launcher under Controls. L2 shakes when the brakes lock or the anti-lock works, and R2 when the wheels spin or the gear changes. Rough ground and crashes are felt too. Needs DualSense Adaptive Triggers. From **LarpSandwich Native** by **MochaMishu**, sent in by **BailufanSy**.
 - **Release notes in the launcher (`recompdev#544`, `recompdev#548`):** a page with the notes of every version, which also installs an earlier one, back to 0.7.0. Your settings, controls and OptiScaler's own settings are kept over the change. By **ranyery**.
 - **Pre-build Cache (Native, `dev#384`):** a button beside Play fills the Fast-Stream Cache from the game's files before you play, for every cache size. You can cancel it and go on later. By **thefrizzynero**.
@@ -36,6 +46,12 @@
   - Hair memory that is only taken where it is needed (`LARP_HAIR_TILED=1`, `recompdev#634`, with **motixo**).
 
 ### Changed
+- **Fast-Stream Cache with LZ4 (Native, `dev#406`):** LZ4 is the default now, unpacked by the processor in place of the graphics card. Full takes about 90 GB in place of 190 GB. What the cache had is not used again, and Clear gives its space back. `LARP_PC_FAST_CACHE_CODEC=gdeflate` goes back. By **thefrizzynero**.
+- **VIPT is faster (Native, `dev#393` to `dev#396`):** smaller programs for long light paths, less waiting between its passes and less reading behind writes. Measured on an RTX 4080 with made-up scenes, not in the game. By **thefrizzynero**.
+- **Less work for the processor (Native):** animation trees and lamp lists (`dev#397`, `LARP_ANIM_WALK=0` and `LARP_LAMP_SORT=0` go back) and the list of objects for ray tracing (`dev#398`, `LARP_RT_GATHER_SIMD=0`). Not measured in the game. By **thefrizzynero**, after **EngineHook**.
+- **Streamed textures take at most about 1 ms of a frame (Native, `dev#399`):** the rest waits for the next one. `LARP_TEX_PREP_BUDGET_MS=0` goes back. By **thefrizzynero**, after **EngineHook**.
+- **Vibration up to 200% (Native, `recompdev#672`).** By **ranyery**.
+- **Errors stand out in the console (Launcher, `recompdev#677`).** By **ranyery**.
 - **Clearer message without Resizable BAR (Launcher):** when Native cannot start for that reason, the launcher shows short steps that fit your graphics card, in your language. The technical part is in the log only. By **Marc Mas**.
 - **Less video memory used (Native, `dev#375`):** on by default on NVIDIA cards with 12 GB or less. Texture detail stays as it is. `LARP_PC_VRAM_PACK=0` turns it off and `=1` turns it on for any card. By **thefrizzynero**, after **Xiaohu**.
 - **Less video memory for ray tracing (Native, `Ememas07#160`):** up to 265 MiB on NVIDIA cards while VIPT is off. By **aa-stdioh**.
@@ -53,6 +69,18 @@
 - **A shorter Mods page (Launcher, `Ememas07#134`):** it has a button for Tequila Mod Tool, which now does all the work with mods, and one row for VISE Runner. It opens without holding up the window. By **albiiced**.
 
 ### Fixes
+- **High frame rates (Native, `dev#400`):** shallow water, ropes, rain drops, timed fades and the flash of the phone's camera go by the clock, and so do the timers of 32 more script functions. Not seen in the game yet. By **thefrizzynero**, after **EngineHook**.
+- **Seven faults of the game (Native, `dev#401`):** among them lamps that shared one shadow, things that seemed to move as they appeared, and a save that was cut off when the game was put aside. Each has its own `LARP_FIX_...=0`. By **thefrizzynero**, after **EngineHook**.
+- **Corrections to the game's shaders (`dev#402`).** `LARP_PACK_CORRECTIONS=0` turns them off. By **thefrizzynero**, after **EngineHook**.
+- **Power cables are as thin as they should be (Native, `dev#403`).** `LARP_PC_CABLE_WIDTH=0` goes back. By **thefrizzynero**, after **EngineHook**.
+- **Files of the Fast-Stream Cache stay open until the last read is over (Native, `dev#405`).** By **thefrizzynero**.
+- **The log names the place where a graphics card stopped (Native, `dev#404`),** in long lists too, and says whether DirectStorage was still working. By **thefrizzynero**.
+- **Textures the game writes as raw numbers (Native, `Ememas07#172`)** are bound as such. `LARP_PC_RAW_UAV_TWIN=0` goes back. By **albiiced**.
+- **Frame generation, pacing and NVIDIA driver settings (Native, part of `Ememas07#167`):** settings that were being tried when the game crashed are taken back at the next start. `LARP_NV_CLEAR_FORCED_FG=1` clears a frame generation multiplier forced in the driver. By **albiiced**.
+- **DualSense over Bluetooth comes less late (Classic and Native, `recompdev#669`):** less is stored before it plays. If haptics or the speaker stutter, raise `LARP_DS_BT_BUFFER` (16 to 255, 64 by itself). By **ranyery**.
+- **The on-foot keys (F5) end with the ride they were for (Classic and Native, `recompdev#671`).** `LARP_ON_FOOT_KEYS_STAY=1` goes back. By **ranyery**.
+- **PS5 Pro stays chosen with another upscaler mode (Launcher, `recompdev#674`).** By **ranyery**.
+- **Wrong advice is gone:** nothing about the Windows pagefile under Wine (`recompdev#675`), and nothing about Resizable BAR on cards above 64 GB (Native, `recompdev#676`). By **ranyery**.
 - **The map's video memory comes back every time (Native, `recompdev#667`):** after the second opening it stayed taken much longer, partly for good. By **napfkuchen1**.
 - **`LARP_D3D12_DRED=0` is really off (Native, `recompdev#663`):** any unknown value turned the slow, full crash record on. By **napfkuchen1**.
 - **The shadow of an open gate no longer flickers (Native, `Ememas07#168`):** with ray tracing, an open gate could throw the shadow of a closed one in every second frame when another gate of the same kind stood down the road. `LARP_RT_POSES=0` restores the previous behaviour. By **PETETHEGREEK516**.
@@ -102,12 +130,6 @@
 **Shaders are prepared again once (Native),** because the recipe for `render.pack` changed.
 
 ### New
-- **Full press of the triggers (Classic and Native, every controller):** a worn trigger that no longer reaches its end can count as fully pressed from 20 to 90% on. In the launcher under Controls, or `LARP_TRIGGER_FULL_AT=100,70` (left, right).
-- **DualSense beside DS4Windows or Steam Input (Classic and Native):** triggers and haptics are sent again every quarter of a second while a remapper shows the same controller as an Xbox one, and the motors stay with the DualSense. The log says when another program hides the controller.
-- **Controller speaker with vibration at 0 (Classic and Native):** the in-game Vibration & Haptics Strength at 0 no longer silences the DualSense's speaker.
-- **Trigger Style for the DualSense (Classic and Native, on by default):** Enhanced gives each kind of gun its own trigger pull, makes the brake pulse while the wheels lock, and lets a change of gear be felt on the gas. `PS5 (game)` in the launcher under Controls, or `LARP_DS_TRIGGER_STYLE=ps5`, brings the game's own back. Adapted from Enhanced DualSense by **lagman**, without needing a mod.
-- **Hits and the car's door in the grips of a DualSense (Classic and Native, on by default):** a hit taken on foot is a blow, harder the more it hurts, and the door of the car just left is felt as it falls shut. The game has no vibration for that door. Beside a strong effect of the game's own they step back. Hits and Doors in the launcher under Controls, or `LARP_DS_KNOCKS=0`, turns it off.
-- **Road Feel for the DualSense (Classic and Native, on by default):** asphalt, paving, dirt, gravel, grass, sand and mud each feel different in the grips while driving, each hand for the wheels on its side. Off, Normal or Strong in the launcher under Controls, or `LARP_DS_ROAD_FEEL=off` / `strong`.
 - **Fast-Stream Cache works now (Native, experimental, off by default):** textures are kept on the drive in a form that the graphics card unpacks itself (DirectStorage 1.4.0, which comes with Tequila). Choose 8, 16 or 32 GB or Full (about 190 GB) beside Play, and another SSD for it if you like. The game fills it while you play. It is skipped while texture mods are active. Size and Clear are under Advanced → Memory. By **thefrizzynero**, after **EngineHook**.
 - **Any frame cap from 10 to 1000 (Launcher):** both frame cap settings keep their buttons and have a field for a number of your own beside them.
 - **Streamline (Native, `Ememas07#156`):** when Tequila has turned NVIDIA Streamline off after two starts that ended early, F10 shows it under Frame generation and can turn it on again. By **kole07139**.
