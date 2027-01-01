@@ -689,6 +689,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tequila-ssa-decompiler"
+version = "1.1.0"
+dependencies = [
+ "thiserror",
+ "windows",
+ "zlib-rs",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
