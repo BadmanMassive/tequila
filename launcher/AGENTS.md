@@ -2,6 +2,11 @@
 
 These instructions apply to the launcher and its subdirectories. Keep this file when merging or updating the launcher.
 
+## Two looks
+
+- `src/look.ts` holds the choice between Liquid Glass and Classic. Both share the logic in `src/main.ts`; only what draws the page asks for `GLASS`. `src/glass.css` is loaded in Liquid Glass only.
+- A new setting or action has to be reachable in both. Classic keeps the look it had before Liquid Glass.
+
 ## Before editing
 
 - Treat the current Liquid Glass launcher as the visual reference. Read the local rendering code in `src/main.ts` and the relevant styles in `src/glass.css` before resolving conflicts. Check the existing UI at the window size you will use for verification.

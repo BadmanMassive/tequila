@@ -5,7 +5,7 @@
 **Shaders are prepared again once (Classic and Native),** because the recipe for `render.pack` changed. **The Fast-Stream Cache fills again from the start,** see below.
 
 ### New
-- **A new look for the launcher (Launcher, `Ememas07#174`):** a Home page, glass cards, a tree for the settings and rows you can star for Quick settings. Settings can be kept as profiles and the size goes from 75 to 150%. By **zadyma**, tested by **Kole**.
+- **A new look for the launcher (Launcher, `Ememas07#174`):** a Home page, glass cards, a tree for the settings and rows you can star for Quick settings. Settings can be kept as profiles and the size goes from 75 to 150%. By **zadyma**, tested by **Kole**. **Launcher look** in the launcher's settings brings the Classic look back.
 - **Full press of the triggers (Classic and Native, every controller, `Ememas07#173`):** a worn trigger that no longer reaches its end can count as fully pressed from 20 to 90% on. In the launcher under Controls, or `LARP_TRIGGER_FULL_AT=100,70` (left, right). By **freshdyn0**.
 - **DualSense beside DS4Windows or Steam Input (Classic and Native, `Ememas07#173`):** triggers and haptics are sent again every quarter of a second while a remapper shows the same controller as an Xbox one, and the motors stay with the DualSense. The log says when another program hides the controller. By **freshdyn0**.
 - **Controller speaker with vibration at 0 (Classic and Native, `Ememas07#173`):** the in-game Vibration & Haptics Strength at 0 no longer silences the DualSense's speaker. By **freshdyn0**.

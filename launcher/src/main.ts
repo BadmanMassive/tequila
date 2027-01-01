@@ -5,9 +5,11 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import tequilaLogoUrl from './assets/tequila-logo.png'
-import cinemaStageUrl from './assets/cinema-stage.jpg'
+import glassStageUrl from './assets/cinema-stage.jpg'
+import classicStageUrl from './assets/cinema-stage-classic.jpg'
 import { version as packageVersion } from '../package.json'
-
+import { initLiquidGlass } from './liquid-glass'
+import { GLASS, LOOKS, chooseLook, keptFromOtherLook, look, wearLook } from './look'
 import { LAUNCHER_LANGUAGES, getLanguagePreference, readLanguagePreference, setLanguage, t, watchDom } from './i18n'
 import { initPicker } from './picker/picker'
 import { maxRtLoss } from './max-rt'
@@ -26,7 +28,7 @@ import { agreeMultiplier, optiscalerFollows } from './optiscaler-multiplier'
 import { settleMultiplier, xemfgActive } from './xemfg-multiplier'
 import { FG_MODES, expectedFrames, fgConflict, fgMaker, fgMakers, fgMode, makerChanges, modeChanges, mostFrames, optiscalerInput, optiscalerInputBlock, optiscalerMost, optiscalerNeeds, optiscalerOutput, optiscalerOutputBlock, takesGameFrames, timesOf } from './frame-gen'
 import { nameOf, scrollFor } from './hold-place.js'
-import { UI_SCALE_DEFAULT, UI_SCALE_KEY, uiScaleOf } from './ui-scale'
+import { UI_SCALE_CHOICES, UI_SCALE_DEFAULT, UI_SCALE_KEY, uiScaleOf } from './ui-scale'
 import type { FgMaker, FgMode, OptiCard, OptiInput, OptiOutput } from './frame-gen'
 import { externalFields, externalUsed, xemfgOwnChain } from './external-settings'
 import type { ExternalField, ExternalSettings, ExternalTool } from './external-settings'
@@ -159,7 +161,7 @@ import './picker/picker.css'
 import { createTrophiesPage } from './trophies/trophies'
 import { createSettingsSearch, SETTING_ROWS } from './settings-search'
 import './debug-tab.css'
-import './glass.css'
+import glassCss from './glass.css?inline'
 import changelog from '../../CHANGELOG.md?raw'
 import { createDebugTab } from './debug-tab'
 import { createVersionMenu, STALE_VERSIONS, versionMenuHtml } from './version-menu'
@@ -169,15 +171,20 @@ type Bootstrap = Omit<BaseBootstrap, 'config' | 'defaultLaunch'> & { config: Con
 type VkImportReport = Omit<BaseImportReport, 'config'> & { config: Config }
 type TequilaImportReport = Omit<BaseTequilaImportReport, 'config'> & { config: Config }
 
+wearLook(glassCss)
+const cinemaStageUrl = GLASS ? glassStageUrl : classicStageUrl
+/** Where the versions, the updates and the launcher's own rows are. */
+const VERSIONS_TAB: SettingsTab = GLASS ? 'launcher' : 'game'
+const tabIcon = (name: 'play' | 'mods' | 'setup' | 'settings' | 'runtimes' | 'market' | 'trophies' | 'console') => GLASS ? I(name) : icons[name]
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'Play', label: 'Play', icon: I('play') },
-  { id: 'Mods', label: 'Mods', icon: I('mods') },
-  { id: 'Setup', label: 'PC Setup', icon: I('setup') },
-  { id: 'Settings', label: 'Settings', icon: I('settings') },
-  { id: 'Runtimes', label: 'Runtimes', icon: I('runtimes') },
-  { id: 'Marketplace', label: 'Marketplace', icon: I('market') },
-  { id: 'Trophies', label: 'Trophies', icon: I('trophies') },
-  { id: 'Console', label: 'Console', icon: I('console') },
+  { id: 'Play', label: 'Play', icon: tabIcon('play') },
+  { id: 'Mods', label: 'Mods', icon: tabIcon('mods') },
+  { id: 'Setup', label: 'PC Setup', icon: tabIcon('setup') },
+  { id: 'Settings', label: 'Settings', icon: tabIcon('settings') },
+  { id: 'Runtimes', label: 'Runtimes', icon: tabIcon('runtimes') },
+  { id: 'Marketplace', label: 'Marketplace', icon: tabIcon('market') },
+  { id: 'Trophies', label: 'Trophies', icon: tabIcon('trophies') },
+  { id: 'Console', label: 'Console', icon: tabIcon('console') },
 ]
 
 const TITLE_CASE: Values = {
@@ -231,7 +238,7 @@ let playtime: Playtime = {
   sessionStartedAtMs: null,
 }
 let playtimeTimer: number | undefined
-let tab: Tab = 'Home'
+let tab: Tab = GLASS ? 'Home' : 'Play'
 let hardware: Hardware | undefined
 let values: Values = {}
 /** The Resolution settings.ini has, which the game's menu writes; it counts while the launcher's is on Auto. */
@@ -1073,7 +1080,7 @@ async function lookForGame(): Promise<void> {
 
 let noticeTimer: number | undefined
 function isTransientNotice(): boolean {
-  return !!notice && !notice.error && !notice.actions?.length
+  return GLASS && !!notice && !notice.error && !notice.actions?.length
 }
 
 function setNotice(text?: unknown, error = false, actions?: NoticeAction[]): void {
@@ -1202,9 +1209,10 @@ function refineFailureNotice(raw: string): { text: string; actions: NoticeAction
 function renderNotice(): void {
   const banner = el('notice')
   const toast = el('status-toast')
-  if (!banner || !toast) return
-  const host = isTransientNotice() ? toast : banner
+  if (!banner) return
+  const host = isTransientNotice() && toast ? toast : banner
   for (const node of [banner, toast]) {
+    if (!node) continue
     node.hidden = !notice || node !== host
     if (node.hidden) node.replaceChildren()
   }
@@ -1714,7 +1722,7 @@ function updateChrome(): void {
   el('app-frame')?.setAttribute('data-tab', tab)
   updateBenchmark()
   updateFlickerTest()
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('.preview-header [data-tab]')) {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(GLASS ? '.preview-header [data-tab]' : '[data-tab]')) {
     const selected = btn.dataset.tab === tab
     btn.setAttribute('aria-selected', String(selected))
     // (The Release notes have no tab of their own: the first one is the way into the row then.)
@@ -1913,7 +1921,6 @@ function renderCapHtml(
 }
 
 const SLIDER_KEYS = new Set([
-  'darkening_strength',
   'upscaler_sharpening',
   'gamma',
   'audio_volume',
@@ -1929,17 +1936,22 @@ const SLIDER_KEYS = new Set([
   'neural_rendering_scale',
 ])
 
+/** A slider: the part before its handle is as long as `pct` says. */
+function rangeHtml(pct: number, attributes: string): string {
+  return GLASS
+    ? `<span class="rangeTrack" style="--p:${pct}%"><input type="range" ${attributes}><i aria-hidden="true"></i></span>`
+    : `<input type="range" ${attributes} style="--fill:${pct}%">`
+}
+
+function fillRange(slider: HTMLInputElement, pct: number): void {
+  if (GLASS) slider.parentElement?.style.setProperty('--p', `${pct}%`)
+  else slider.style.setProperty('--fill', `${pct}%`)
+}
+
 function formatSliderReadout(
   key: string,
   val: string,
 ): { text: string; isDefault: boolean; index: number; min: number; max: number; pct: number } {
-  if (key === 'darkening_strength') {
-    // The first stop restores the individual overlay and edge switches.
-    const parsed = Number.parseInt(val, 10)
-    const index = Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : -1
-    return { text: index < 0 ? 'Custom' : index + '%', isDefault: index < 0,
-      index, min: -1, max: 100, pct: (index + 1) * 100 / 101 }
-  }
   if (key === 'upscaler_sharpening') {
     const steps = ['off', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1']
     if (val === 'default') return { text: 'Auto (0.2)', isDefault: true, index: 2, min: 0, max: 10, pct: 20 }
@@ -2210,13 +2222,16 @@ function renderRenderScaleRow(dim: DimState): string {
         <button type="button" class="btn sm icon-only ghost revert-btn" data-revert-kind="setting" data-revert-key="upscaler_mode"
           title="Reset Render scale" aria-label="Reset Render scale"${disabled}>${icons.revert}</button>
         <div class="render-scale">
-          <span class="rangeTrack" style="--p:${at(percent) * 100}%">
-          <input type="range" id="setting-render-scale" class="slider-input ${mode === 'default' ? 'is-default' : ''}" data-render-scale
+          ${GLASS ? '' : `<div class="render-scale-readout" data-no-i18n>
+            <strong id="render-scale-share">${esc(view.share)}</strong>
+            <span id="render-scale-name">${esc(view.name)}</span>
+            <span class="render-scale-sizes" id="render-scale-sizes">${esc(view.sizes)}</span>
+          </div>`}
+          ${rangeHtml(at(percent) * 100, `id="setting-render-scale" class="slider-input ${mode === 'default' ? 'is-default' : ''}" data-render-scale
             min="${MIN_PERCENT}" max="${MAX_PERCENT}" step="1" value="${percent}"
-            aria-valuetext="${esc([view.share, view.name, view.sizes].filter(Boolean).join(', '))}"${disabled}>
-          <i aria-hidden="true"></i></span>
-          <input type="text" id="render-scale-share" data-no-i18n data-range-value inputmode="numeric" maxlength="8"
-            aria-label="Render scale value" value="${esc(view.share)}"${disabled}>
+            aria-valuetext="${esc([view.share, view.name, view.sizes].filter(Boolean).join(', '))}"${disabled}`)}
+          ${GLASS ? `<input type="text" id="render-scale-share" data-no-i18n data-range-value inputmode="numeric" maxlength="8"
+            aria-label="Render scale value" value="${esc(view.share)}"${disabled}>` : ''}
           <div class="scale-ticks" data-no-i18n>${ticks}</div>
           <p class="render-scale-note" id="render-scale-note" data-no-i18n>${esc(view.note)}</p>
         </div>
@@ -2229,11 +2244,12 @@ function previewRenderScale(slider: HTMLInputElement): void {
   const mode = modeOfPercent(Number(slider.value))
   previewScaleCaption(mode)
   const view = renderScaleReadout(mode)
-  const share = el<HTMLInputElement>('render-scale-share')
-  if (share) share.value = view.share
-  const note = el('render-scale-note')
-  if (note) note.textContent = view.note
-  slider.parentElement?.style.setProperty('--p', `${((Number(slider.value) - MIN_PERCENT) / (MAX_PERCENT - MIN_PERCENT)) * 100}%`)
+  for (const part of ['share', 'name', 'sizes', 'note'] as const) {
+    const node = el(`render-scale-${part}`)
+    if (node instanceof HTMLInputElement) node.value = view[part]
+    else if (node) node.textContent = view[part]
+  }
+  fillRange(slider, ((Number(slider.value) - MIN_PERCENT) / (MAX_PERCENT - MIN_PERCENT)) * 100)
   slider.classList.remove('is-default')
   slider.setAttribute('aria-valuetext', [view.share, view.name, view.sizes].filter(Boolean).join(', '))
 }
@@ -2736,13 +2752,14 @@ function renderAnrMissing(kind: 'banner' | 'callout'): string {
 }
 
 function renderQuickGraphicsInner():string {
+  if(!GLASS)return classicQuickGraphics()
   const rows=[...favorites].map(quickField).filter(Boolean).join('')
-  return '<div class="pinned-grid">'+(rows||'<p class="empty-state">Star a setting to add it here.</p>')+'</div>'+renderXessBannerOnPlay()+renderAnrMissing('banner')
+  return '<div class="pinned-grid">'+(rows||'<p class="empty-state">Star a setting to add it here.</p>')+'</div>'+renderXessBannerOnPlay()+renderAnrMissing('banner')+renderMfgBannerOnPlay()
 }
 
 function updateQuickGraphics(): void {
   const host = el('quick-graphics-body')
-  if (host) {host.innerHTML=renderQuickGraphicsInner();addStars(host)}
+  if (host) {host.innerHTML=renderQuickGraphicsInner();if(GLASS)addStars(host)}
   updateChrome()
 }
 
@@ -2791,34 +2808,10 @@ function renderPlay(): string {
       </div>`
   }
 
+  if (!GLASS) return classicPlay()
   return `
-
     <div class="play-stack">
-
-      <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
-        <div class="live-stat">
-          <span class="live-stat-label">Frame rate</span>
-          <span class="live-stat-val" id="telemetry-fps">—</span>
-        </div>
-        <div class="live-stat">
-          <span class="live-stat-label">Frame time</span>
-          <span class="live-stat-val" id="telemetry-ms">—</span>
-        </div>
-        <div class="live-stat">
-          <span class="live-stat-label">Playing since</span>
-          <span class="live-stat-val" id="telemetry-since">—</span>
-        </div>
-        <div class="live-stat"${isPlaytimeVisible() ? '' : ' hidden'}>
-          <span class="live-stat-label">Session</span>
-          <span class="live-stat-val" id="telemetry-session" data-no-i18n>—</span>
-        </div>
-        <div class="live-stat"${isPlaytimeVisible() ? '' : ' hidden'}>
-          <span class="live-stat-label">Total played</span>
-          <span class="live-stat-val" id="telemetry-total-playtime" data-no-i18n>—</span>
-        </div>
-        <div class="live-runtime" id="telemetry-runtime" hidden></div>
-      </section>
-      <div class="dashboard">
+${livePanelHtml()}      <div class="dashboard">
         <section><div class="sectionbar"><h3>Quick settings</h3>
           <button type="button" class="link-btn" data-jump-settings="graphics">All settings ${I('arrowRight')}</button>
         </div><div class="panel quickList flat-rows" id="quick-graphics-body">${renderQuickGraphicsInner()}</div></section>
@@ -2891,13 +2884,12 @@ function renderTitleSettingRow(def: Definition): string {
     const sl = formatSliderReadout(def.key, current)
     controlHtml = `
       <div class="slider-control">
-        <span class="rangeTrack" style="--p:${sl.pct}%">
-        <input type="range" id="${id}" class="slider-input ${sl.isDefault ? 'is-default' : ''}"
+        ${rangeHtml(sl.pct, `id="${id}" class="slider-input ${sl.isDefault ? 'is-default' : ''}"
           data-slider="${esc(def.key)}" min="${sl.min}" max="${sl.max}" step="1" value="${sl.index}"
-          aria-valuetext="${esc(sl.text)}" aria-label="${esc(def.label)}"${dim.disabled ? ' disabled' : ''}>
-        <i aria-hidden="true"></i></span>
-        <input type="text" data-range-value inputmode="decimal" maxlength="24" aria-label="${esc(def.label)} value"
-          class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(def.key)}" value="${esc(sl.text)}"${dim.disabled ? ' disabled' : ''}>
+          aria-valuetext="${esc(sl.text)}" aria-label="${esc(def.label)}"${dim.disabled ? ' disabled' : ''}`)}
+        ${GLASS ? `<input type="text" data-range-value inputmode="decimal" maxlength="24" aria-label="${esc(def.label)} value"
+          class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(def.key)}" value="${esc(sl.text)}"${dim.disabled ? ' disabled' : ''}>`
+          : `<span class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(def.key)}">${esc(sl.text)}</span>`}
       </div>`
   } else if (def.key === 'frame_rate') {
     controlHtml = renderCapHtml('setting', def.key, current, segmentedTitleControls.frame_rate, id, def.label, dim.disabled)
@@ -3870,7 +3862,8 @@ function renderAppearanceSection(): string {
           </div>
           <div class="setting-control-cell">${renderUiScaleControl()}</div>
         </div>
-        ${glassPreferences(true)}
+        ${renderLookRow()}
+        ${GLASS ? glassPreferences(true) : ''}
         <div class="setting-row">
           <div class="setting-info">
             <div class="setting-label-row">
@@ -4194,11 +4187,8 @@ function renderKeybindsTab(): string {
           </div>
           <div class="setting-control-cell">
             <div class="kb-sens-control">
-              <span class="rangeTrack" style="--p:${aimSliderPct}%">
-                <input type="range" class="range" data-kb-range="aimSensitivity" min="0.0001" max="0.01" step="0.0001"
-                value="${Math.min(0.01, Math.max(0.0001, b.aimSensitivity))}">
-                <i aria-hidden="true"></i>
-              </span>
+              ${rangeHtml(aimSliderPct, `class="range" data-kb-range="aimSensitivity" min="0.0001" max="0.01" step="0.0001"
+                value="${Math.min(0.01, Math.max(0.0001, b.aimSensitivity))}"`)}
               <input type="number" class="input num" data-kb-num="aimSensitivity" min="0.00005" max="0.05" step="0.0001"
                 value="${b.aimSensitivity}">
             </div>
@@ -4212,11 +4202,8 @@ function renderKeybindsTab(): string {
           </div>
           <div class="setting-control-cell">
             <div class="kb-sens-control">
-              <span class="rangeTrack" style="--p:${stickSliderPct}%">
-                <input type="range" class="range" data-kb-range="sensitivity" min="0.01" max="0.5" step="0.005"
-                value="${Math.min(0.5, Math.max(0.01, b.sensitivity))}">
-                <i aria-hidden="true"></i>
-              </span>
+              ${rangeHtml(stickSliderPct, `class="range" data-kb-range="sensitivity" min="0.01" max="0.5" step="0.005"
+                value="${Math.min(0.5, Math.max(0.01, b.sensitivity))}"`)}
               <input type="number" class="input num" data-kb-num="sensitivity" min="0.005" max="5" step="0.005"
                 value="${b.sensitivity}">
             </div>
@@ -4422,7 +4409,7 @@ function renderVersionRollbackSection(): string {
               ${bodyControls}
             </div>
           </div>
-          ${renderFieldByKey('allowDevUpdates')}
+          ${GLASS ? renderFieldByKey('allowDevUpdates') : ''}
         </div>
       </div>`
 }
@@ -4433,13 +4420,13 @@ async function showAllVersions(): Promise<void> {
   search = ''
   const box = el<HTMLInputElement>('setting-search')
   if (box) box.value = ''
-  settingsTab = 'launcher'
+  settingsTab = VERSIONS_TAB
   if (tab === 'Settings') drawSettingsTabContent()
   else selectTab('Settings')
   const show = () => el('version-rollback-section')?.scrollIntoView({ block: 'center' })
   show()
   if (!releasesList) await runAction('load-releases')
-  if (tab !== 'Settings' || settingsTab !== 'launcher') return
+  if (tab !== 'Settings' || settingsTab !== VERSIONS_TAB) return
   show()
   const section = el('version-rollback-section')
   section?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true })
@@ -4515,7 +4502,7 @@ const settingsPlaces = new Map<SettingsTab, number>()
 
 /** Notes where the page and the control in use are. What it returns puts both back once the tab is drawn anew. */
 function holdPlace(host: HTMLElement): () => void {
-  const canvas = el('glass-scroll')
+  const canvas = el(GLASS ? 'glass-scroll' : 'canvas')
   const same = drawnSettingsTab === settingsTab && host.childElementCount > 0
   if (drawnSettingsTab && !same && canvas && host.childElementCount) settingsPlaces.set(drawnSettingsTab, canvas.scrollTop)
   drawnSettingsTab = settingsTab
@@ -4574,17 +4561,17 @@ function drawSettingsTabContent(): void {
   if (settingsTab === 'keybinds' && controllerStatus === undefined) void refreshControllerStatus()
   if (settingsTab === 'sound') void refreshAudioOutputs()
   if (settingsTab === 'advanced') void measureFastStream()
-  if (settingsTab === 'launcher' && !releasesList && !releasesLoading && !releasesAutoLoaded) {
+  if (settingsTab === VERSIONS_TAB && !releasesList && !releasesLoading && !releasesAutoLoaded) {
     releasesAutoLoaded = true
     void runAction('load-releases')
   }
   settingsSearch.stale()
   const back = holdPlace(host)
   host.innerHTML = settingsTabHtml(settingsTab, search)
-  decorateSettings(host)
+  if (GLASS) decorateSettings(host)
   lightFoundSetting()
   back()
-  if (settingsTab === 'launcher' || settingsTab === 'interface') updateChrome()
+  if (settingsTab === VERSIONS_TAB || settingsTab === 'interface') updateChrome()
   if (settingsTab === 'debug') debugTab.drawn()
 }
 
@@ -4920,6 +4907,10 @@ function modifiedRows(): string[] {
 
 /** The content of one settings tab; `filter` is what the Advanced tab's own field says. */
 function settingsTabHtml(id: SettingsTab, filter = ''): string {
+  if (!GLASS) {
+    const classic = classicTabHtml(id)
+    if (classic !== undefined) return classic
+  }
   if (id === 'graphics') {
     return `
       ${renderLayout(id)}
@@ -5162,6 +5153,7 @@ function openSetting(where: SettingsTab, at: number): void {
 }
 
 function renderSettings(): string {
+  if (!GLASS) return classicSettings()
   return `
     <div class="settings-shell">
       <aside class="glass-side"><h2>Settings</h2>${settingsSearch.render()}${profileTrigger()}
@@ -5195,11 +5187,12 @@ function syncSliderInPlace(key: string): void {
   const sl = formatSliderReadout(key, current)
   slider.value = String(sl.index)
   slider.setAttribute('aria-valuetext', sl.text)
-  slider.parentElement?.style.setProperty('--p', `${sl.pct}%`)
+  fillRange(slider, sl.pct)
   slider.classList.toggle('is-default', sl.isDefault)
-  const readout = el<HTMLInputElement>('slider-readout-' + key)
+  const readout = el('slider-readout-' + key)
   if (readout) {
-    readout.value = sl.text
+    if (readout instanceof HTMLInputElement) readout.value = sl.text
+    else readout.textContent = sl.text
     readout.classList.toggle('is-default', sl.isDefault)
   }
   const row = slider.closest<HTMLElement>('.setting-row')
@@ -5352,8 +5345,18 @@ function renderRuntimes(): string {
     if(!groups.has(group))groups.set(group,[])
     groups.get(group)!.push(renderPkgRow(pkg,isOptionalRuntime(pkg)))
   }
-  const listHtml = groups.size
-    ? [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([g,rows])=>'<section data-platform="'+g+'"><h3 class="adv-section-title">'+platformNames[g]+'</h3><div class="card">'+rows.join('')+'</div></section>').join('')
+  const grouped = () => [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([g,rows])=>'<section data-platform="'+g+'"><h3 class="adv-section-title">'+platformNames[g]+'</h3><div class="card">'+rows.join('')+'</div></section>').join('')
+
+  const anyOptionalPresent = optionalPkgs.some(p => p.status !== 'Missing')
+  const optionalSection = optionalPkgs.length
+    ? `<details class="runtimes-optional"${anyOptionalPresent ? ' open' : ''}>
+        <summary>${esc(t('Optional & Experimental Runtimes ({0})', optionalPkgs.length))}</summary>
+        ${optionalPkgs.map(pkg => renderPkgRow(pkg, true)).join('')}
+      </details>`
+    : ''
+
+  const listHtml = packages.length
+    ? GLASS ? grouped() : standardPkgs.map(pkg => renderPkgRow(pkg, false)).join('') + optionalSection
     : `<div class="empty-state">${runtimeLoading ? 'Verifying local runtime SHA-256 digests…' : 'Configure tequila.exe first to inspect runtimes.'}</div>`
 
   return `
@@ -5385,7 +5388,7 @@ function renderRuntimes(): string {
         </div>
       </section>
 
-      <div id="runtime-list" aria-label="Runtime packages">${listHtml}</div>
+      <section${GLASS ? '' : ' class="card"'} id="runtime-list" aria-label="Runtime packages">${listHtml}</section>
     </div>`
 }
 
@@ -5509,7 +5512,7 @@ function syncReportButtons(): void {
 function renderConsole(): string {
   const counts = logFilterCounts()
   return `
-    <div class="console-shell">
+    <div class="console-shell">${GLASS ? '' : renderBenchmark() + renderFlickerTest()}
       <div class="console-toolbar">
         <div class="pill-bar" role="group" aria-label="Console output filter">
           <button type="button" class="filter-pill" data-log-filter="all" aria-pressed="${logFilter === 'all'}">
@@ -5533,12 +5536,12 @@ function renderConsole(): string {
           <button type="button" class="btn sm" data-action="support-bundle" title="Anonymized report to paste when asking for help: versions, hardware, settings, LARP_* values, and the last game session (key lines, every warning and error with its count, last 300 log lines)">${icons.copy}<span>Copy Support Bundle</span><span class="exp-badge">Experimental</span></button>
         </div>
       </div>
-      <div class="sectionbar"><h3>Session log</h3></div>
+      ${GLASS ? '<div class="sectionbar"><h3>Session log</h3></div>' : ''}
       <div class="console-surface">
         <div class="console-output" id="log-console" role="log" aria-label="Process output" tabindex="0"></div>
         <button type="button" class="btn sm primary jump-latest" id="jump-latest" data-action="jump-latest" hidden>Jump to latest</button>
       </div>
-      <details class="card utility-fold"><summary>${I('right')} Performance tools</summary>${renderBenchmark()}${renderFlickerTest()}</details>
+      ${GLASS ? `<details class="card utility-fold"><summary>${I('right')} Performance tools</summary>${renderBenchmark()}${renderFlickerTest()}</details>` : ''}
     </div>`
 }
 
@@ -6092,7 +6095,7 @@ function drawPane(): void {
   const canvas = el('canvas')
   const pane = el('pane')
   if (!canvas || !pane) return
-  const settingsPane = el('glass-scroll')
+  const settingsPane = el(GLASS ? 'glass-scroll' : 'canvas')
   if (drawnSettingsTab && settingsPane && el('settings-content')?.childElementCount) settingsPlaces.set(drawnSettingsTab, settingsPane.scrollTop)
   const keep=pane.getAttribute('aria-labelledby')==='tab-'+tab
   const old=keep?pane.querySelector<HTMLElement>('.preview-page'):null
@@ -6107,7 +6110,7 @@ function drawPane(): void {
   switch (tab) {
     case 'Home': pane.innerHTML=glassHome();break
     case 'Play':
-      pane.innerHTML = updateBannerHtml + renderPlay()
+      pane.innerHTML = (GLASS ? updateBannerHtml : '') + renderPlay()
       break
     case 'Setup':
       pane.innerHTML = renderSetup()
@@ -6140,7 +6143,7 @@ function drawPane(): void {
       if (pane.firstElementChild !== notesPage.element()) pane.replaceChildren(notesPage.element())
       break
   }
-  decoratePane(pane)
+  if(GLASS)decoratePane(pane)
   if(old){
     const current=pane.querySelector<HTMLElement>('.preview-page')
     current?.querySelectorAll('details').forEach((d,i)=>{if(openPanels[i])d.open=true})
@@ -6151,7 +6154,7 @@ function drawPane(): void {
       if(caret!==null)input?.setSelectionRange(caret,caret)
     }
   }
-  if(tab==='Play' && ready && !trophyRequested){
+  if(GLASS && tab==='Play' && ready && !trophyRequested){
     trophyRequested=true
     void trophiesPage.refresh().then(()=>{const e=el('play-trophy-state');if(e)e.textContent=trophiesPage.summary()})
   }
@@ -6486,6 +6489,17 @@ function clearShadersDisabled(): boolean {
 /** They take long to make, so one stray click deletes nothing. */
 function askClearShaders(): void {
   if (clearShadersDisabled() || el('confirm-clear-shaders')) return
+  if (!GLASS) {
+    setNotice(
+      'Clear the shader cache? The next start or Prepare Shaders builds it again, which can take half an hour or more. Saves, settings and mods are kept.',
+      false,
+      [
+        { label: 'Clear Shader Cache', action: 'clear-shaders', primary: true },
+        { label: 'Cancel', action: 'dismiss-notice' },
+      ],
+    )
+    return
+  }
   const dialog = document.createElement('dialog')
   dialog.id = 'confirm-clear-shaders'
   dialog.className = 'glass-dialog'
@@ -7868,7 +7882,7 @@ function selectTab(next: Tab, focus = false): void {
     if(next==='Play')trophyRequested=false
     if (notice && !notice.error && !isTransientNotice()) setNotice()
     renderPane()
-    animatePane()
+    if (GLASS) animatePane()
     renderDevModeTip()
     renderSmtTip()
     const canvas = el('canvas')
@@ -7946,6 +7960,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'clear-shaders-ask':
       askClearShaders()
+      break
+    case 'clear-shaders':
+      await clearShaders()
       break
     case 'prebuild-fast-stream-ask':
       await askPrebuildFastStream()
@@ -8466,6 +8483,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       replaySignatureSplash?.(frame, tequilaLogoUrl, cinemaStageUrl)
       break
     }
+    case 'check-update':
+      await checkForUpdates(true)
+      break
     case 'show-release-notes':
       // From the banner of an update: that version's notes.
       openNotes(triggerBtn?.dataset.version)
@@ -8517,7 +8537,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
 async function loadReleases(again: boolean, quiet: boolean): Promise<void> {
   if (releasesLoading) return
   const draw = () => {
-    if (tab === 'Settings' && settingsTab === 'launcher') drawSettingsTabContent()
+    if (tab === 'Settings' && settingsTab === VERSIONS_TAB) drawSettingsTabContent()
   }
   const before = JSON.stringify([releasesList, releasesStale])
   releasesLoading = !quiet
@@ -8578,7 +8598,7 @@ async function switchRelease(entry: SwitchTarget, fromMenu: boolean): Promise<vo
     updateProgress = undefined
     setNotice(error, true)
     updateChrome()
-    if (tab === 'Settings' && settingsTab === 'launcher') drawSettingsTabContent()
+    if (tab === 'Settings' && settingsTab === VERSIONS_TAB) drawSettingsTabContent()
   }
 }
 
@@ -8587,7 +8607,7 @@ async function switchRelease(entry: SwitchTarget, fromMenu: boolean): Promise<vo
  * ============================================================================ */
 
 function openVersionRollback(): void {
-  settingsTab = 'launcher'
+  settingsTab = VERSIONS_TAB
   if (tab === 'Settings') {
     drawSettingsTabContent()
   } else {
@@ -8606,13 +8626,20 @@ function drawUpdateUi(): void {
   const version = boot?.appVersion || packageVersion
   const railBtn = el<HTMLButtonElement>('rail-update-btn')
   if (railBtn) {
-    railBtn.disabled = updateInstalling
+    railBtn.disabled = updateChecking || updateInstalling
     railBtn.classList.toggle('has-update', Boolean(updateInfo?.updateAvailable))
     if (updateInstalling) {
       railBtn.innerHTML = `<span class="dot live"></span><span class="rail-update-label">Updating…</span>`
+    } else if (updateChecking) {
+      railBtn.innerHTML = `<span class="rail-update-ver">v${esc(version)}</span><span class="rail-update-label">…</span>`
+    } else if (updateInfo?.updateAvailable) {
+      railBtn.innerHTML = `<span class="dot live"></span><span class="rail-update-label">Update v${esc(updateInfo.latestVersion)}</span>`
+      railBtn.title = `TEQUILA v${updateInfo.latestVersion} is available — click to install`
     } else {
       railBtn.innerHTML = `<span class="rail-update-ver">v${esc(version)}</span>`
-      railBtn.title = updateInfo?.updateAvailable ? `TEQUILA v${updateInfo.latestVersion} is available` : 'Switch / Rollback version'
+      railBtn.title = version.includes('-rc')
+        ? `TEQUILA v${version} — click to check for updates or switch/rollback version`
+        : `TEQUILA v${version} — click to check for updates`
     }
   }
 
@@ -8758,7 +8785,13 @@ function wireEvents(): void {
     if (!button) return
 
     try {
-      if (button.dataset.padSelectStart) {
+      if (button.dataset.look) {
+        await switchLook(button.dataset.look)
+        return
+      } else if (button.dataset.uiScale) {
+        await setUiScale(button.dataset.uiScale)
+        return
+      } else if (button.dataset.padSelectStart) {
         padCaptureFailed = false
         setPadChord('View+Menu', true)
         return
@@ -8914,6 +8947,7 @@ function wireEvents(): void {
     if (target.dataset.language !== undefined) {
       void setLanguage(target.value).then(() => {
         shareLanguage()
+        requestAnimationFrame(fitHeader)
         versionMenu.draw()
         marketPage.languageChanged()
         // The page has a line of its own in some languages.
@@ -8948,7 +8982,7 @@ function wireEvents(): void {
       void saveConfig(`Show time played: ${config.showPlaytime ? 'On' : 'Off'}`).catch(() => undefined)
     } else if (target.dataset.rollbackSelect !== undefined) {
       selectedReleaseTag = target.value
-      if (tab === 'Settings' && settingsTab === 'launcher') drawSettingsTabContent()
+      if (tab === 'Settings' && settingsTab === VERSIONS_TAB) drawSettingsTabContent()
     } else if (target.dataset.discord) {
       const key = target.dataset.discord as keyof DiscordRpcConfig
       const dc = getDiscordConfig()
@@ -9034,9 +9068,6 @@ function wireEvents(): void {
         const steps = ['off', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1']
         saveTitleSetting(key, steps[idx] ?? 'default', undefined, 180)
         syncSliderInPlace(key)
-      } else if (key === 'darkening_strength') {
-        saveTitleSetting(key, idx < 0 ? 'default' : idx + '%', undefined, 180)
-        syncSliderInPlace(key)
       } else if (key === 'gamma') {
         saveTitleSetting(key, String(idx), undefined, 180)
         syncSliderInPlace(key)
@@ -9066,7 +9097,7 @@ function wireEvents(): void {
         const min = Number.parseFloat(target.min)
         const max = Number.parseFloat(target.max)
         const pct = Math.max(0, Math.min(100, ((parsed - min) / (max - min)) * 100))
-        target.parentElement?.style.setProperty('--p', `${pct}%`)
+        fillRange(target, pct)
         const numInput = document.querySelector<HTMLInputElement>(`input[data-kb-num="${key}"]`)
         if (numInput) numInput.value = String(parsed)
         scheduleBindingsSave('Sensitivity saved')
@@ -9139,7 +9170,7 @@ function wireEvents(): void {
         applyCustomResolution()
         return
       }
-      if(event.key==='/'&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!capturingBind&&
+      if(GLASS&&event.key==='/'&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!capturingBind&&
          !(event.target as Element)?.closest('input,textarea,select,dialog,[contenteditable=true]')){
         const field=document.querySelector<HTMLInputElement>('.rail-search input,#settings-search')
         if(field){event.preventDefault();field.focus();return}
@@ -9170,9 +9201,9 @@ function wireEvents(): void {
     }
 
     if (!(event.target instanceof HTMLElement) || event.ctrlKey || event.altKey || event.metaKey) return
-    const from = event.target.closest<HTMLElement>('.preview-header [data-tab]')
+    const from = event.target.closest<HTMLElement>(GLASS ? '.preview-header [data-tab]' : '.top-tabs[role="tablist"] [data-tab]')
     if (!from) return
-    const row: Tab[] = ['Home', ...TABS.map(t => t.id)]
+    const row: Tab[] = [...(GLASS ? ['Home' as const] : []), ...TABS.map(t => t.id)]
     const to = tabForKey(event.key, row.findIndex(id => id === from.dataset.tab), row.length)
     if (to < 0) return
     selectTab(row[to], true)
@@ -9263,8 +9294,11 @@ function writeUiScale(value: string): void {
 /** The size picked now, or the usual one again, on the page and on its slider. */
 async function setUiScale(value: string): Promise<void> {
   writeUiScale(value)
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-ui-scale]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.uiScale === value))
+  }
   await applyUiScale()
-  if (tab === 'Settings' && settingsTab === 'launcher') drawSettingsTabContent()
+  if (tab === 'Settings' && settingsTab === VERSIONS_TAB) drawSettingsTabContent()
 }
 
 // WebView2 can start with additional browser scaling. Measure the baseline
@@ -9279,10 +9313,14 @@ async function applyUiScale(): Promise<void> {
     [{width:innerWidth,height:innerHeight},1] as const)
   if(request!==scaleRequest||!size.width||!size.height)return
   browserScale ??= (window.devicePixelRatio || factor) / factor
-  const fit = Math.min(size.width / factor / 1440, size.height / factor / 810)
+  // (The Classic look was made for a smaller window, and follows it in its own steps.)
+  const fit = GLASS
+    ? Math.min(size.width / factor / 1440, size.height / factor / 810)
+    : Math.min(size.width / factor / 1280, size.height / factor / 720)
   // Reduce Auto by 15%, keeping the result on the slider's whole-percent steps.
   const fittedPercent = Math.min(130, Math.round(fit * 20) * 5)
-  const zoom = pref === 'auto' ? Math.max(75, Math.round(fittedPercent * 0.85)) / 100 : Number(pref)
+  const auto = GLASS ? Math.max(75, Math.round(fittedPercent * 0.85)) / 100 : Math.min(1.5, Math.max(0.85, Math.round(fit * 20) / 20))
+  const zoom = pref === 'auto' ? auto : Number(pref)
   if (!Number.isFinite(zoom) || Math.abs(zoom - appliedZoom) < 0.001) return
   appliedZoom = zoom
   document.documentElement.style.setProperty('--winScale',String(zoom))
@@ -9318,7 +9356,46 @@ function renderLanguageControl(): string {
 
 function renderUiScaleControl(): string {
   const current = readUiScale()
-  return glassScale(current)
+  if (GLASS) return glassScale(current)
+  return `<div class="segmented" role="radiogroup" aria-label="Interface size">${UI_SCALE_CHOICES.map(
+    ([value, label]) =>
+      `<button type="button" class="seg-btn" data-ui-scale="${value}" aria-pressed="${value === current}">${label}</button>`,
+  ).join('')}</div>`
+}
+
+/** What the header was last fitted for: its width and its words. */
+let headerFitted = ''
+
+/** The labels are longer in some languages, and so is the version of a test build. The header goes denser step by
+ *  step until all of it is inside the window: in French the maximize and close buttons were not.
+ *
+ *  A width is only true once no transition is running (`is-fitting` turns them off), and with the same width and the
+ *  same words the header only ever gets denser. So it always settles: in 0.6.0-test.1 it went round the steps for
+ *  ever on PCs with Windows' animation effects off, and its buttons moved away from under the mouse. */
+function fitHeader(): void {
+  const nav = document.querySelector<HTMLElement>(GLASS ? '.preview-header nav' : '.top-nav')
+  if (!nav) return
+  const fits = () => nav.scrollWidth <= nav.clientWidth
+  const asked = `${nav.clientWidth} ${nav.textContent}`
+  const same = asked === headerFitted
+  if (same && fits()) return
+  headerFitted = asked
+  nav.classList.add('is-fitting')
+  for (let step = same ? Number(nav.dataset.dense ?? 0) : 0; step <= (GLASS ? 3 : 4); step++) {
+    nav.dataset.dense = String(step)
+    if (fits()) break
+  }
+  nav.classList.remove('is-fitting')
+}
+
+function watchHeader(): void {
+  const observer = new ResizeObserver(fitHeader)
+  for (const part of document.querySelectorAll('.top-nav, .top-tabs, .top-nav-right, .preview-header nav, .preview-header nav button')) observer.observe(part)
+  // The labels get their own font a moment after the page: the room they need changes, and nothing else does.
+  void document.fonts?.ready.then(() => {
+    headerFitted = ''
+    fitHeader()
+  })
 }
 
 // The preview's resize targets sit inside the visible surface.
@@ -9353,7 +9430,7 @@ async function syncWindowMaxState(): Promise<void> {
     if (frame) frame.classList.toggle('is-maximized', maximized)
     const btn = el<HTMLButtonElement>('win-max-btn')
     if (btn) {
-      btn.innerHTML = windowIcon(maximized ? 'M4 7h9v9H4ZM7 7V4h9v9h-3' : 'M4 4h12v12H4Z')
+      btn.innerHTML = !GLASS ? (maximized ? icons.winRestore : icons.winMax) : windowIcon(maximized ? 'M4 7h9v9H4ZM7 7V4h9v9h-3' : 'M4 4h12v12H4Z')
       btn.setAttribute('aria-label', maximized ? 'Restore window' : 'Maximize window')
       btn.title = maximized ? 'Restore' : 'Maximize'
     }
@@ -9363,17 +9440,21 @@ async function syncWindowMaxState(): Promise<void> {
 }
 
 function mountShell(): void {
-  app.innerHTML = `
+  app.innerHTML = GLASS ? glassShell() : classicShell()
+}
+
+function glassShell(): string {
+  return `
     <div class="app-frame teq-shell glass-shell" id="app-frame" data-tab="${tab}">
       <header class="preview-header" data-tauri-drag-region>
         <button id="tab-Home" class="chromeLogo" data-tab="Home" aria-label="Home" title="Home"><img draggable="false" src="${tequilaLogoUrl}" alt="Tequila"></button>
         <nav aria-label="Launcher" role="tablist" data-tauri-drag-region>
           ${TABS.map(item => `<button id="tab-${item.id}" role="tab" data-tab="${item.id}" aria-controls="pane"
-            aria-selected="${item.id === tab}" aria-label="${item.label}" title="${item.label}">${item.icon}${item.label}</button>`).join('')}
+            aria-selected="${item.id === tab}" aria-label="${item.label}" title="${item.label}">${item.icon}${item.label}${tabMarks(item.id)}</button>`).join('')}
         </nav>
         <button id="reportButton" data-action="report-problem" title="Report a problem" aria-label="Report a problem">${I('report')}</button>
         <button id="rail-notes-btn" data-action="show-release-notes" title="Release notes of every version" aria-label="Release notes of every version">${I('notes')}<span class="dot live" id="nav-dot-notes" hidden></span></button>
-        <button id="rail-update-btn" data-glass="versions" title="Switch / Rollback version">v${esc(boot?.appVersion || packageVersion)}</button>
+        <button id="rail-update-btn" data-action="check-update" title="Check for TEQUILA updates">v${esc(boot?.appVersion || packageVersion)}</button>
         ${versionMenuHtml}
         <div class="windowActions" role="group" aria-label="Window controls">
           <button data-action="win-min" title="Minimize" aria-label="Minimize window">${windowIcon('M4 10h12')}</button>
@@ -9409,74 +9490,7 @@ function mountShell(): void {
                     ${I('clearShaders')}<span>Clear cache</span>
                   </button>
               </div>
-              <div class="teq-fast-stream" id="hero-fast-stream" title="${FAST_STREAM_HINT}">
-                <span class="teq-fast-stream-head">
-                  <span class="teq-fast-stream-label">Fast-Stream Cache</span>
-                  <span class="teq-tip-badge" tabindex="0" aria-describedby="hero-fast-stream-tip">
-                    <span aria-hidden="true">?</span>
-                    <span class="teq-tip-popover" id="hero-fast-stream-tip" role="tooltip">${FAST_STREAM_HINT}</span>
-                  </span>
-                </span>
-                <select id="hero-fast-stream-mode" class="teq-fast-stream-select" data-option="gdeflateCacheMode" aria-label="Fast-Stream Cache">
-                  <option value="off">Off</option>
-                  <option value="8gb">8 GB</option>
-                  <option value="16gb">16 GB</option>
-                  <option value="32gb">32 GB</option>
-                  <option value="full">Full (~90 GB)</option>
-                </select>
-                <button type="button" class="btn sm teq-fast-stream-folder" id="hero-fast-stream-folder" data-pick="fastStreamDir" title="Choose SSD folder for Fast-Stream Cache" hidden>
-                  ${icons.folder}<span id="hero-fast-stream-folder-label">Default SSD</span>
-                </button>
-                <button type="button" class="btn sm teq-fast-stream-folder" id="hero-fast-stream-prebuild" data-action="prebuild-fast-stream-ask" title="${PREBUILD_HINT}" hidden>
-                  ${icons.shaders}<span>Pre-build Cache</span>
-                </button>
-              </div>
-              <div class="shader-drawer native-prep-drawer" id="native-prep-drawer" aria-label="Native preparation" hidden>
-                <div class="shader-drawer-top">
-                  <div class="shader-drawer-title">
-                    <span class="dot live"></span>
-                    <span id="native-prep-title">Preparing the native version</span>
-                    <span class="shader-drawer-msg" id="native-prep-step">Starting…</span>
-                  </div>
-                  <div class="shader-drawer-right">
-                    <span class="shader-pct" id="native-prep-pct">…</span>
-                    <button type="button" class="btn sm primary" id="native-prep-play" data-action="native-play-now">Play now</button>
-                    <button type="button" class="btn sm" id="native-prep-cancel" data-action="native-cancel">Cancel</button>
-                  </div>
-                </div>
-                <p class="native-prep-about" id="native-prep-about" hidden></p>
-                <div class="progress-track indeterminate" id="native-prep-track" role="progressbar" aria-label="Native preparation progress">
-                  <div class="progress-fill" id="native-prep-fill"></div>
-                </div>
-                <div class="native-prep-meta">
-                  <span class="native-prep-count" id="native-prep-count"></span>
-                  <span class="native-prep-doing" id="native-prep-doing" hidden></span>
-                </div>
-                <p class="native-prep-hint" id="native-prep-play-about" hidden></p>
-              </div>
-              <div class="shader-drawer" id="shader-drawer" aria-label="Shader preparation" hidden>
-                <div class="shader-drawer-top">
-                  <div class="shader-drawer-title">
-                    <span class="dot live"></span>
-                    <span>Preparing Shaders</span>
-                    <span class="shader-drawer-msg" id="shader-msg">Starting…</span>
-                  </div>
-                  <div class="shader-drawer-right">
-                    <span class="shader-pct" id="shader-pct">…</span>
-                    <button type="button" class="btn sm" id="shader-cancel" data-action="stop-process">Cancel</button>
-                  </div>
-                </div>
-                <div class="progress-track indeterminate" id="shader-track" role="progressbar" aria-label="Shader preparation progress">
-                  <div class="progress-fill" id="shader-fill"></div>
-                </div>
-                <dl class="shader-counters">
-                  <div class="shader-counter"><dt>Translated</dt><dd id="shader-c-translated">—</dd></div>
-                  <div class="shader-counter"><dt>Cached</dt><dd id="shader-c-cached">—</dd></div>
-                  <div class="shader-counter"><dt>Pipelines</dt><dd id="shader-c-pipelines">—</dd></div>
-                  <div class="shader-counter"><dt>Elapsed</dt><dd id="shader-c-elapsed">00:00</dd></div>
-                </dl>
-              </div>
-            </article>
+${fastStreamHtml()}${nativePrepHtml}${shaderDrawerHtml}            </article>
             <div class="notice" id="notice" role="status" hidden></div>
             <div class="notice" id="devmode-tip" role="status" hidden></div>
             <div class="notice" id="smt-tip" role="status" hidden></div>
@@ -9487,18 +9501,7 @@ function mountShell(): void {
       <div id="status-toast" class="notice" role="status" aria-atomic="true" hidden></div>
     </div>
 
-    <div class="drawer-backdrop" id="drawer-backdrop"></div>
-    <aside class="palette-drawer" id="palette-drawer" role="dialog" aria-label="Palette Studio" aria-hidden="true">
-      <div class="drawer-head">
-        <span class="drawer-head-title">${icons.palette}<span>Palette Studio</span></span>
-        <button type="button" class="btn sm icon-only ghost" data-action="close-palette" aria-label="Close Palette Studio">${icons.close}</button>
-      </div>
-      <div class="drawer-body" id="palette-drawer-body"></div>
-      <div class="drawer-foot">
-        <button type="button" class="btn sm" id="palette-reset-btn" data-action="palette-reset">Reset</button>
-        <button type="button" class="btn sm primary" data-action="palette-copy">${icons.copy}<span>Copy CSS Tokens</span></button>
-      </div>
-    </aside>`
+${paletteDrawerHtml()}`
 }
 
 let hardwareAsked: Promise<void> | undefined
@@ -9541,13 +9544,21 @@ async function main(): Promise<void> {
   document.addEventListener('pointerdown', () => delete document.documentElement.dataset.tabbing, true)
   initPicker()
   await setLanguage(readLanguagePreference()).catch(() => setLanguage('en'))
+  const kept = keptFromOtherLook<StoredLogLine[]>()
+  if (kept) {
+    // Back to the switch that was pressed, and the log goes on.
+    logLines = kept
+    tab = 'Settings'
+    settingsTab = GLASS ? 'launcher' : 'interface'
+  }
   mountShell()
   // The film is the first thing seen: it covers the page before its first
   // picture, and everything below gets ready behind it.
   const frameEl = el('app-frame')
-  if (frameEl && localStorage.getItem('glass.intro')!=='0' && glassSpeed()>0) playSignatureSplash(frameEl, tequilaLogoUrl, cinemaStageUrl)
+  if (frameEl && !kept && (!GLASS || localStorage.getItem('glass.intro')!=='0' && glassSpeed()>0)) playSignatureSplash(frameEl, tequilaLogoUrl, cinemaStageUrl)
   versionMenu.mount()
-  mountWindowGrips()
+  if (GLASS) mountWindowGrips()
+  watchHeader()
   const [started, running, benchmark] = await Promise.all([
     invoke<Bootstrap>('bootstrap'),
     invoke<boolean>('game_running').then(found => {
@@ -9707,7 +9718,8 @@ async function main(): Promise<void> {
   }
   whenIdle('marketplace', () => void marketPage.start().catch(error => console.warn('Marketplace updates', error)))
   drawUpdateUi()
-  wireGlass()
+  if (GLASS) wireGlass()
+  else initLiquidGlass()
   window.setTimeout(() => {
     whenIdle('update', () => void checkForUpdates(false))
   }, 1200)
@@ -9722,7 +9734,8 @@ async function main(): Promise<void> {
   }
   void lookForNewNotes(!setupSeen)
   if (config.paths.larpExe) void modsPage.refresh()
-  whenIdle('setup', () => void refreshSetup())
+  if (!GLASS && !setupSeen) selectTab('Setup')
+  else whenIdle('setup', () => void refreshSetup())
 
   whenIdle('hardware', () => void detectHardware())
 }
@@ -9969,11 +9982,16 @@ async function openProfiles() {
     show()
   }catch(error){box.close();setNotice(String(error),true)}
 }
-const favorites=new Set<string>(JSON.parse(localStorage.getItem('glass.quick')||'["engine","resolution","console","upscaler"]'))
+const favorites=new Set<string>(JSON.parse(localStorage.getItem('glass.quick')||'["engine","resolution","console","upscaler","frame_generation","frame_rate"]'))
 function quickField(k:string){
   if(k==='engine'&&tab==='Play'){
     const opts=renderSegmentedHtml('option','engine',config.launch.engine,[{label:'Classic',value:'classic'},{label:'Native',value:'native'}],getFieldDimState(k).disabled)
     return '<div class="setting-row" data-row-key="engine"><div class="setting-info"><div class="setting-label-row"><span class="setting-label">Experimental: Native PC renderer</span></div></div><div class="setting-control-cell">'+opts+'</div></div>'
+  }
+  if(k==='frame_generation'&&tab==='Play'){
+    // (In the settings the mode above it says what the multiplier is for, and has the Off.)
+    const now=settingValue(k)
+    return '<div class="setting-row" data-row-key="frame_generation"><div class="setting-info"><div class="setting-label-row"><span class="setting-label">Frame generation</span></div></div><div class="setting-control-cell">'+renderSegmentedHtml('setting',k,now,frameGenerationOptions())+'</div></div>'
   }
   if(k==='display')return renderDisplaySelectorRow()
   if(k==='renderScale')return renderRenderScaleRow(getFieldDimState('upscaler_mode'))
@@ -10406,7 +10424,6 @@ function wireGlass(){
     }
     if(b.dataset.wallFit){localStorage.setItem('glass.fit',b.dataset.wallFit);glassParams();b.parentElement?.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(b===x)))}
     switch(b.dataset.glass){
-      case 'versions':openVersionRollback();break
       case 'history':openNotes();break
       case 'studio':setPaletteOpen(true);break
       case 'profiles':void openProfiles().catch(error=>setNotice(String(error),true));break
@@ -10477,5 +10494,517 @@ function wireGlass(){
   document.addEventListener('scroll',hide,true)
   document.documentElement.addEventListener('pointerleave',()=>{hide();halo.hidden=true})
 }
+
+/* ============================================================================
+ * The two looks: what both are made of
+ * ============================================================================ */
+
+/** What a tab's button tells of: packages that miss, checks to look at, updates of mods, a game that runs. */
+function tabMarks(id: Tab): string {
+  const pill = (name: string) => `<span class="nav-pill" id="nav-badge-${name}" hidden>0</span>`
+  if (id === 'Runtimes') return pill('runtimes')
+  if (id === 'Setup') return pill('setup')
+  if (id === 'Marketplace') return pill('market')
+  return id === 'Console' ? '<span class="dot live" id="nav-dot-console" hidden></span>' : ''
+}
+
+function livePanelHtml(): string {
+  return `      <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
+        <div class="live-stat">
+          <span class="live-stat-label">Frame rate</span>
+          <span class="live-stat-val" id="telemetry-fps">—</span>
+        </div>
+        <div class="live-stat">
+          <span class="live-stat-label">Frame time</span>
+          <span class="live-stat-val" id="telemetry-ms">—</span>
+        </div>
+        <div class="live-stat">
+          <span class="live-stat-label">Playing since</span>
+          <span class="live-stat-val" id="telemetry-since">—</span>
+        </div>
+        <div class="live-stat"${isPlaytimeVisible() ? '' : ' hidden'}>
+          <span class="live-stat-label">Session</span>
+          <span class="live-stat-val" id="telemetry-session" data-no-i18n>—</span>
+        </div>
+        <div class="live-stat"${isPlaytimeVisible() ? '' : ' hidden'}>
+          <span class="live-stat-label">Total played</span>
+          <span class="live-stat-val" id="telemetry-total-playtime" data-no-i18n>—</span>
+        </div>
+        <div class="live-runtime" id="telemetry-runtime" hidden></div>
+      </section>`
+}
+
+const shaderDrawerHtml = `        <div class="shader-drawer" id="shader-drawer" aria-label="Shader preparation" hidden>
+          <div class="shader-drawer-top">
+            <div class="shader-drawer-title">
+              <span class="dot live"></span>
+              <span>Preparing Shaders</span>
+              <span class="shader-drawer-msg" id="shader-msg">Starting…</span>
+            </div>
+            <div class="shader-drawer-right">
+              <span class="shader-pct" id="shader-pct">…</span>
+              <button type="button" class="btn sm" id="shader-cancel" data-action="stop-process">Cancel</button>
+            </div>
+          </div>
+          <div class="progress-track indeterminate" id="shader-track" role="progressbar" aria-label="Shader preparation progress">
+            <div class="progress-fill" id="shader-fill"></div>
+          </div>
+          <dl class="shader-counters">
+            <div class="shader-counter"><dt>Translated</dt><dd id="shader-c-translated">—</dd></div>
+            <div class="shader-counter"><dt>Cached</dt><dd id="shader-c-cached">—</dd></div>
+            <div class="shader-counter"><dt>Pipelines</dt><dd id="shader-c-pipelines">—</dd></div>
+            <div class="shader-counter"><dt>Elapsed</dt><dd id="shader-c-elapsed">00:00</dd></div>
+          </dl>
+        </div>`
+
+const nativePrepHtml = `        <div class="shader-drawer native-prep-drawer" id="native-prep-drawer" aria-label="Native preparation" hidden>
+          <div class="shader-drawer-top">
+            <div class="shader-drawer-title">
+              <span class="dot live"></span>
+              <span id="native-prep-title">Preparing the native version</span>
+              <span class="shader-drawer-msg" id="native-prep-step">Starting…</span>
+            </div>
+            <div class="shader-drawer-right">
+              <span class="shader-pct" id="native-prep-pct">…</span>
+              <button type="button" class="btn sm primary" id="native-prep-play" data-action="native-play-now">Play now</button>
+              <button type="button" class="btn sm" id="native-prep-cancel" data-action="native-cancel">Cancel</button>
+            </div>
+          </div>
+          <p class="native-prep-about" id="native-prep-about" hidden></p>
+          <div class="progress-track indeterminate" id="native-prep-track" role="progressbar" aria-label="Native preparation progress">
+            <div class="progress-fill" id="native-prep-fill"></div>
+          </div>
+          <div class="native-prep-meta">
+            <span class="native-prep-count" id="native-prep-count"></span>
+            <span class="native-prep-doing" id="native-prep-doing" hidden></span>
+          </div>
+          <p class="native-prep-hint" id="native-prep-play-about" hidden></p>
+        </div>`
+
+function fastStreamHtml(): string {
+  return `                  <div class="teq-fast-stream" id="hero-fast-stream" title="${FAST_STREAM_HINT}">
+                    <span class="teq-fast-stream-head">
+                      <span class="teq-fast-stream-label">Fast-Stream Cache</span>
+                      <span class="teq-tip-badge" tabindex="0" aria-describedby="hero-fast-stream-tip">
+                        <span aria-hidden="true">?</span>
+                        <span class="teq-tip-popover" id="hero-fast-stream-tip" role="tooltip">${FAST_STREAM_HINT}</span>
+                      </span>
+                    </span>
+                    <select id="hero-fast-stream-mode" class="teq-fast-stream-select" data-option="gdeflateCacheMode" aria-label="Fast-Stream Cache">
+                      <option value="off">Off</option>
+                      <option value="8gb">8 GB</option>
+                      <option value="16gb">16 GB</option>
+                      <option value="32gb">32 GB</option>
+                      <option value="full">Full (~90 GB)</option>
+                    </select>
+                    <button type="button" class="btn sm teq-fast-stream-folder" id="hero-fast-stream-folder" data-pick="fastStreamDir" title="Choose SSD folder for Fast-Stream Cache" hidden>
+                      ${icons.folder}<span id="hero-fast-stream-folder-label">Default SSD</span>
+                    </button>
+                    <button type="button" class="btn sm teq-fast-stream-folder" id="hero-fast-stream-prebuild" data-action="prebuild-fast-stream-ask" title="${PREBUILD_HINT}" hidden>
+                      ${icons.shaders}<span>Pre-build Cache</span>
+                    </button>
+                  </div>`
+}
+
+function paletteDrawerHtml(): string {
+  return `    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <aside class="palette-drawer" id="palette-drawer" role="dialog" aria-label="Palette Studio" aria-hidden="true">
+      <div class="drawer-head">
+        <span class="drawer-head-title">${icons.palette}<span>Palette Studio</span></span>
+        <button type="button" class="btn sm icon-only ghost" data-action="close-palette" aria-label="Close Palette Studio">${icons.close}</button>
+      </div>
+      <div class="drawer-body" id="palette-drawer-body"></div>
+      <div class="drawer-foot">
+        <button type="button" class="btn sm" id="palette-reset-btn" data-action="palette-reset">Reset</button>
+        <button type="button" class="btn sm primary" data-action="palette-copy">${icons.copy}<span>Copy CSS Tokens</span></button>
+      </div>
+    </aside>`
+}
+
+function renderLookRow(): string {
+  const busy = gameRuns() || !!process?.active || runtimeBusy || updateInstalling
+  return `<div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label-row"><span class="setting-label" id="look-label">Launcher look</span></div>
+            <p class="setting-desc">Classic is the look the launcher had before. Settings, mods and saves are the same in both. It cannot be changed while the game runs or something is being prepared.</p>
+          </div>
+          <div class="setting-control-cell">
+            <div class="segmented" role="group" aria-labelledby="look-label">${LOOKS.map(([value, label]) =>
+              `<button type="button" class="seg-btn" data-look="${value}" aria-pressed="${value === look}"${busy && value !== look ? ' disabled' : ''}>${label}</button>`).join('')}</div>
+          </div>
+        </div>`
+}
+
+/** Puts the page together again in the other look, once all that was changed is on the drive. */
+async function switchLook(next: string): Promise<void> {
+  if (next === look || !LOOKS.some(([value]) => value === next)) return
+  if (gameRuns() || process?.active || runtimeBusy || updateInstalling) {
+    setNotice('Close the game first. Then the look can be changed.')
+    return
+  }
+  if (bindingsSaveTimer !== undefined) {
+    window.clearTimeout(bindingsSaveTimer)
+    bindingsSaveTimer = undefined
+    await persistBindings('Saved')
+  }
+  if (!await flushSettingWrites()) throw Error('Could not save your current game settings.')
+  await configQueue
+  chooseLook(next, logLines.slice(-2000))
+  location.reload()
+}
+
+/* ============================================================================
+ * The Classic look
+ * ============================================================================ */
+
+function classicQuickGraphics(): string {
+  const up = settingValue('upscaler')
+  const fg = settingValue('frame_generation')
+  const fgOff = fg === 'default' || fg === 'off'
+  const gen = settingValue('frame_generator')
+  const native = config.launch.engine === 'native'
+  const mfg = fg === '3x' || fg === '4x' ? nativeMfg() : undefined
+
+  const experimental = (key: string): string => rowHasAnr(key) ? ' <span class="exp-badge">Experimental</span>' : ''
+
+  const row = (label: string, hint: string, control: string, badge = ''): string => `
+      <div class="quick-item">
+        <div class="quick-copy">
+          <span class="quick-label">${label}</span>${badge}
+          <small class="quick-hint">${hint}</small>
+        </div>
+        <div class="quick-pair">${control}</div>
+      </div>`
+
+  return `
+    <div class="quick-grid">
+      <div class="quick-item native-switch" data-engine="${native ? 'native' : 'classic'}">
+        <div class="quick-copy">
+          <label class="quick-label" for="quick-engine">Experimental: Native PC renderer</label>
+          <small class="quick-hint">A Windows program made from your own copy of the game. Its first start can take half an hour or more.</small>
+        </div>
+        <div class="quick-pair">
+          <label class="switch">
+            <input id="quick-engine" type="checkbox" data-option="engine"${native ? ' checked' : ''}>
+            <span class="switch-track"></span>
+          </label>
+          <small class="quick-hint engine-state">${native ? 'Native' : 'Classic'}</small>
+        </div>
+      </div>
+      ${row(
+        'Console profile',
+        'Which Xbox the game runs as. Series S asks less of the GPU. PS5 Pro applies a tuned 60 FPS RTX preset. With 12 GB of VRAM or more it turns on Max Ray Tracing.',
+        renderSegmentedHtml('option', 'console', activeConsolePreset(), [
+          { value: 'series-s', label: 'Series S' },
+          { value: 'series-x', label: 'Series X' },
+        ]) + renderPs5ProPills(activeConsolePreset()),
+      )}
+      ${row('Resolution', 'Size of the game window.', renderResolutionSelectHtml('quick-resolution'))}
+      ${row(
+        'Upscaler',
+        'Draws at a lower resolution and upscales the picture.',
+        renderSegmentedHtml('setting', 'upscaler', up, anrChoices(segmentedTitleControls.upscaler)) +
+          renderUpscalerModeSelectHtml('quick-upscaler-mode', up === 'off'),
+        experimental('upscaler'),
+      )}
+      ${row(
+        'Frame generation',
+        !fgOff && gen === 'anr' && native
+          ? 'ANR generates the extra frames, 2× to 6×.'
+          : !fgOff && gen === 'xess' && !isIntelGpu()
+          ? 'Intel XeSS runs at 2× on NVIDIA/AMD (3×/4× require Intel Arc).'
+          : !fgOff && gen === 'fsr'
+            ? 'AMD FSR inserts 1 generated frame (2×) on any GPU.'
+            : xemfgCounts()
+              ? xemfgCountText()
+              : mfg
+                ? nativeMfgTexts[mfg]
+                : 'Inserts generated frames between rendered ones.',
+        renderSegmentedHtml('setting', 'frame_generation', fg, frameGenerationOptions()) +
+          renderSegmentedHtml('setting', 'frame_generator', gen, anrChoices(segmentedTitleControls.frame_generator), fgOff),
+        experimental('frame_generation') || experimental('frame_generator'),
+      )}
+      ${row(
+        'FPS cap',
+        'Highest frame rate the game runs at. Auto keeps the 30 FPS of the console.',
+        renderCapHtml('setting', 'frame_rate', settingValue('frame_rate'), segmentedTitleControls.frame_rate, 'quick-frame-rate', 'FPS cap'),
+      )}
+      <div class="quick-item quick-item-engine">
+        <div class="quick-copy">
+          <span class="quick-label">Tequila Engine Optimizations</span>
+          <small class="quick-hint">Hybrid P/E-core scheduling · Zero-freeze RR · RAM PSO cache · Fat LTO AVX2</small>
+        </div>
+        <div class="quick-pair">
+          <span class="teq-engine-badge"><span class="dot ok"></span>Active</span>
+          <button type="button" class="btn sm" data-jump-settings="advanced">Configure</button>
+        </div>
+      </div>
+    </div>
+    ${renderXessBannerOnPlay()}
+    ${renderAnrMissing('banner')}
+    ${renderMfgBannerOnPlay()}`
+}
+
+function classicPlay(): string {
+  return `
+    <div class="play-stack">
+      <button type="button" class="v-play-strip" data-tab="Mods"><span>${icons.mods}<strong>Mod Manager</strong></span><span id="play-mod-state">${esc(modsPage.summary())}</span><span class="v-play-strip-action"><span>Manage</span>${icons.arrowRight}</span></button>
+${livePanelHtml()}${shaderDrawerHtml}${nativePrepHtml}
+      <section class="quick-card" aria-label="Quick graphics settings">
+        <div class="section-head">
+          <h2 class="section-title">Quick settings</h2>
+          <button type="button" class="link-btn" data-jump-settings="graphics">
+            <span>All settings</span>${icons.arrowRight}
+          </button>
+        </div>
+        <div id="quick-graphics-body">${renderQuickGraphicsInner()}</div>
+      </section>
+
+      <footer class="facts-bar" id="play-facts">${renderFactsBarInner()}</footer>
+    </div>`
+}
+
+/** The tabs the Classic look lays out in its own way; the others are the same in both. */
+function classicTabHtml(id: SettingsTab): string | undefined {
+  if (id === 'graphics') {
+    return `
+      ${renderWaterSparkleCallout()}
+      ${renderShareSettings()}
+      ${renderLayout(id)}`
+  }
+
+  if (id === 'interface') return renderLayout(id) + renderAppearanceSection()
+
+  if (id === 'upscaling') return renderUpscalingCallout() + renderDlssRuntimeCallouts() + renderLayout(id) + renderExternal('optiscaler', id)
+  if (id === 'sound') return `<div class="flat-rows">${soundTabFields.map(renderFieldByKey).join('')}</div>`
+  if (id === 'game') {
+    return `
+      ${renderVersionRollbackSection()}
+      <div class="adv-section">
+        <h3 class="adv-section-title">Startup &amp; General</h3>
+        <div class="flat-rows">
+          ${gameTabLaunchFields.map(renderFieldByKey).join('')}
+          <div class="setting-row" data-row-key="showPlaytime">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <label class="setting-label" for="config-showPlaytime">Show time played</label>
+              </div>
+              <p class="setting-desc">Display cumulative playtime in the launcher banner and live telemetry panel. Playtime continues tracking in the background even when hidden.</p>
+            </div>
+            <div class="setting-control-cell">
+              <label class="switch">
+                <input id="config-showPlaytime" type="checkbox" data-config-bool="showPlaytime"${isPlaytimeVisible() ? ' checked' : ''}>
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <span class="setting-label">Launch Command &amp; Environment</span>
+              </div>
+              <p class="setting-desc">Copy the exact executable, arguments, and sorted <code>LARP_*</code> environment variables TEQUILA passes on Play.</p>
+            </div>
+            <div class="setting-control-cell">
+              <button type="button" class="btn sm" data-action="copy-launch-env">${icons.copy}<span>Copy Launch Env</span></button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <span class="setting-label">Direct-Launch Desktop Shortcut</span>
+              </div>
+              <p class="setting-desc">Create a Desktop shortcut (<code>TEQUILA (Direct Launch).lnk</code>) that launches straight into the game with <code>--play</code>.</p>
+            </div>
+            <div class="setting-control-cell">
+              <button type="button" class="btn sm" data-action="create-direct-shortcut">${icons.play}<span>Create Direct Shortcut</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      ${renderDiscordRpcSection()}
+      <div class="adv-section">
+        <h3 class="adv-section-title">Paths &amp; Driver Profile</h3>
+        <div class="flat-rows">
+          ${gameTabPathKeys.map(renderPathSettingRow).join('')}
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <span class="setting-label">NVIDIA Driver Shader Profile</span>
+              </div>
+              <p class="setting-desc">Applies NVIDIA driver profile tweaks via <code>tequila nvprofile</code> (may ask for admin rights).</p>
+            </div>
+            <div class="setting-control-cell">
+              <button type="button" class="btn sm" data-process="profile">${icons.spark}<span>Apply NV Profile</span></button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <span class="setting-label">Import from Previous TEQUILA</span>
+              </div>
+              <p class="setting-desc">Copy saves, mods, VISE plugins, settings, <code>bindings.ini</code>, and game paths/options from another TEQUILA folder (copy-only, automatic backup, keeps core runtimes &amp; theme).</p>
+            </div>
+            <div class="setting-control-cell">
+              <button type="button" class="btn sm primary" data-action="open-tequila-migrate">${icons.download}<span>Import from TEQUILA</span></button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <span class="setting-label">Migrate from VK</span>
+              </div>
+              <p class="setting-desc">Copy saves, <code>settings.ini</code>, <code>bindings.ini</code>, and game paths/options from an existing VK profile (copy-only, automatic backup, keeps <code>tequila.exe</code> &amp; launcher theme).</p>
+            </div>
+            <div class="setting-control-cell">
+              <button type="button" class="btn sm primary" data-action="open-vk-migrate">${icons.download}<span>Import from VK</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      ${renderAbout()}`
+  }
+  return undefined
+}
+
+function classicSettings(): string {
+  return `
+    <div class="settings-shell">
+      ${settingsSearch.render()}
+      <div class="tabs-row">
+        <div class="underline-tabs" role="tablist" aria-label="Settings categories">
+          ${settingsTabs
+            .filter(t => t.id !== 'launcher')
+            .map(
+              t => `<button type="button" class="underline-tab" role="tab" data-settings-tab="${t.id}" aria-selected="${settingsTab === t.id}">${esc(t.label)}</button>`,
+            )
+            .join('')}
+        </div>
+        <div class="settings-header-right">
+          <span class="sync-pill" id="settings-sync-pill"><span class="dot ok"></span><span>Auto-saved</span></span>
+          <button type="button" class="link-btn quiet" id="undo-reset-btn" data-action="undo-reset" hidden>
+            ${icons.revert}<span>Undo reset</span>
+          </button>
+          <button type="button" class="link-btn quiet" id="reset-tab-btn" data-action="reset-tab">
+            ${icons.revert}<span>Reset tab</span>
+          </button>
+          <button type="button" class="link-btn quiet" id="reset-all-btn" data-action="reset-all">
+            ${icons.revert}<span>Reset all</span>
+          </button>
+        </div>
+      </div>
+      <div class="settings-content" id="settings-content"></div>
+    </div>`
+}
+
+function classicShell(): string {
+  return `
+    <div class="app-frame teq-shell" id="app-frame" data-tab="${tab}">
+      <header class="top-nav" data-tauri-drag-region>
+        <div class="top-nav-brand" data-tauri-drag-region>
+          <button type="button" class="brand-home" data-tab="Play" title="Tequila — Home">
+            <img class="brand-logo-img" src="${tequilaLogoUrl}" alt="Tequila" draggable="false" />
+            <span class="brand-logo-fallback">Tequila</span>
+          </button>
+        </div>
+
+        <nav class="top-tabs" role="tablist" aria-orientation="horizontal" aria-label="Primary views">
+          ${TABS.map(
+            item => `
+            <button type="button" class="top-tab" id="tab-${item.id}" role="tab"
+              data-tab="${item.id}" aria-controls="pane" aria-selected="${item.id === tab}">
+              ${item.icon}
+              <span class="nav-label">${item.label}</span>
+              <span class="nav-meta">
+                ${tabMarks(item.id)}
+              </span>
+            </button>`,
+          ).join('')}
+        </nav>
+
+        <div class="top-nav-right">
+          <button type="button" class="top-report-btn" data-action="report-problem" title="Create a report zip with logs and crash records and copy it to the clipboard">
+            ${icons.report}<span>Report a problem</span>
+          </button>
+          <button type="button" class="top-fluxer-btn" data-action="open-link" data-link="fluxer" title="Fluxer Community — fluxer.gg/bRXXJq3X">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>Fluxer</span>
+          </button>
+          <button type="button" class="top-bmc-btn" data-action="open-link" data-link="bmc" title="Buy Me a Coffee — buymeacoffee.com/recompdev">
+            ${icons.kofi}<span>Buy me a coffee</span>
+          </button>
+          <button type="button" class="top-notes-btn" id="rail-notes-btn" data-action="show-release-notes" title="Release notes of every version">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg><span>Release notes</span><i class="notes-dot" id="nav-dot-notes" aria-hidden="true" hidden></i>
+          </button>
+          <button type="button" class="top-ver-btn" id="rail-update-btn" data-action="check-update" title="Check for TEQUILA updates">
+            <span class="rail-update-ver">v${esc(boot?.appVersion || packageVersion)}</span>
+          </button>
+          ${versionMenuHtml}
+          <div class="win-controls" aria-label="Window controls">
+            <button type="button" class="win-btn" data-action="win-min" title="Minimize" aria-label="Minimize window">${icons.winMin}</button>
+            <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="Maximize" aria-label="Maximize window">${icons.winMax}</button>
+            <button type="button" class="win-btn close" data-action="win-close" title="Close" aria-label="Close window">${icons.winClose}</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <div class="teq-cinema-stage" style="background-image:url('${cinemaStageUrl}')" aria-hidden="true"></div>
+        <main class="canvas" id="canvas">
+          <div class="canvas-inner">
+            <section class="teq-hero" id="teq-hero" aria-label="Tequila Command Center">
+              <div class="teq-hero-bg" style="background-image:url('${cinemaStageUrl}')" aria-hidden="true"></div>
+              <div class="teq-hero-scrim" aria-hidden="true"></div>
+              <div class="teq-hero-content">
+                <div class="teq-hero-left">
+                  <div class="teq-hero-brand">
+                    <img class="teq-hero-logo" src="${tequilaLogoUrl}" alt="Tequila" draggable="false" />
+                    <span class="teq-hero-fallback">Tequila</span>
+                  </div>
+                  <div class="teq-hero-copy">
+                    <h1 class="page-title" id="topbar-title">Play</h1>
+                    <p class="page-meta" id="topbar-meta"></p>
+                  </div>
+                  <div class="hero-playtime" id="hero-playtime" aria-label="Time played"${isPlaytimeVisible() ? '' : ' hidden'}>
+                    ${icons.clock}
+                    <span>Time played</span>
+                    <strong id="hero-playtime-val" data-no-i18n>0m</strong>
+                    <span id="hero-playtime-live-wrap" hidden><span class="hero-playtime-sep">·</span> <span class="hero-playtime-live" id="hero-playtime-live" data-no-i18n>00:00</span></span>
+                  </div>
+                  <button type="button" class="hero-status-pill" data-action="rail-status" title="Open Console / Show details">
+                    <span class="dot" id="rail-status-dot"></span>
+                    <span class="rail-status-text" id="rail-status-text" aria-live="polite">Initializing…</span>
+                    <span class="live-chip" id="topbar-live-chip" hidden>
+                      <span class="dot live"></span>
+                      <span class="live-chip-label" id="topbar-live-label"></span>
+                    </span>
+                  </button>
+                </div>
+                <div class="teq-hero-actions">
+                  <button type="button" class="btn primary btn-launch teq-play-cta" id="topbar-launch" data-action="topbar-launch">
+                    ${icons.play}<span>Play</span>
+                  </button>
+                  <button type="button" class="btn teq-shaders-btn" data-process="shaders" title="${PREPARE_SHADERS_HINT}">
+                    ${icons.shaders}<span>Prepare Shaders</span>
+                  </button>
+                  <button type="button" class="btn teq-shaders-btn" data-action="clear-shaders-ask" title="${CLEAR_SHADERS_HINT}">
+                    ${icons.clearShaders}<span>Clear Shader Cache</span>
+                  </button>
+${fastStreamHtml()}                </div>
+              </div>
+            </section>
+
+            <div class="update-banner" id="update-banner" role="region" aria-label="TEQUILA update" hidden></div>
+            <div class="notice" id="notice" role="status" hidden></div>
+            <div class="notice" id="devmode-tip" role="status" hidden></div>
+            <div class="notice" id="smt-tip" role="status" hidden></div>
+            <div id="pane" role="tabpanel"></div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+${paletteDrawerHtml()}`
+}
+
 
 void main().catch(error => setNotice(error, true))

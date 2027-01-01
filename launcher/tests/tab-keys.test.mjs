@@ -17,9 +17,12 @@ test('other keys, and a place that is no tab, are left alone', () => {
 
 test('the keys work on the top bar tabs', () => {
   const main = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
-  const asked = /closest<HTMLElement>\('\.([\w-]+) \[data-tab\]'\)/.exec(main)?.[1]
+  const keys = /closest<HTMLElement>\(GLASS \? '\.([\w-]+) \[data-tab\]' : '\.([\w-]+)\[role="tablist"\] \[data-tab\]'\)/.exec(main)
+  const [, asked, classic] = keys ?? []
   assert.ok(asked, 'the keys look for the tab they were pressed on')
   const bar = new RegExp(`<header class="${asked}"[^]*?</header>`).exec(main)?.[0]
   assert.match(bar ?? '', /role="tablist"/, 'the tab list matches the keyboard selector')
   assert.match(bar ?? '', /data-tab="Home"/)
+  const list = /<nav class="([^"]*)" role="tablist"/.exec(main)?.[1].split(' ')
+  assert.ok(list?.includes(classic), 'and in the Classic look')
 })

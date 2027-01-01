@@ -255,6 +255,18 @@ fn ps5_pro_rt_preset_values() -> Reply<Values> {
     reply(settings::ps5_pro_rt_preset_values())
 }
 
+/// The page says how it looks: Liquid Glass has round corners cut out of the window, Classic the frame Windows gives it.
+#[tauri::command]
+fn launcher_look(window: tauri::WebviewWindow, classic: bool) -> Reply<()> {
+    reply(window.set_shadow(classic).map_err(Into::into))?;
+    #[cfg(windows)]
+    {
+        CLASSIC_LOOK.store(classic, std::sync::atomic::Ordering::Relaxed);
+        round_launcher(reply(window.hwnd().map_err(Into::into))?.0.cast());
+    }
+    Ok(())
+}
+
 #[tauri::command(async)]
 fn share_game_profile(state: State<'_, Launcher>, profile: profile::Profile) -> Reply<()> {
     let _lock = state.settings_io.lock().unwrap();
@@ -1580,6 +1592,7 @@ fn main() {
             chosen_resolution,
             save_settings,
             export_settings,
+            launcher_look,
             share_game_profile,
             read_game_profile,
             ps5_pro_preset_values,
@@ -1713,6 +1726,10 @@ mod screenshots_tests {
     }
 }
 
+/// The launcher looks as it did before Liquid Glass (`launcher_look`).
+#[cfg(windows)]
+static CLASSIC_LOOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 // Clip the actual WebView host so the desktop is visible through the corners.
 #[cfg(windows)]
 fn round_launcher(hwnd: *mut std::ffi::c_void) {
@@ -1736,6 +1753,18 @@ fn round_launcher(hwnd: *mut std::ffi::c_void) {
     }
 
     static LAST: Mutex<(usize, [i32; 5])> = Mutex::new((0, [0; 5]));
+    if CLASSIC_LOOK.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Ok(mut last) = LAST.lock() {
+            // Only once: without a region the window is whole, whatever its size.
+            if *last == (0, [-1; 5]) {
+                return;
+            }
+            *last = (0, [-1; 5]);
+        }
+        // SAFETY: as below. No region: the whole window shows.
+        unsafe { SetWindowRgn(hwnd, std::ptr::null_mut(), 1) };
+        return;
+    }
     // SAFETY: the main window owns this live handle for the duration of the callback.
     unsafe {
         let mut rect = RECT::default();

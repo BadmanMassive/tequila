@@ -748,3 +748,13 @@ input[data-range-value]:disabled{cursor:default}
 #app-frame .fg-mode[aria-checked=true]{background:linear-gradient(var(--tint),var(--tint)),color-mix(in srgb,var(--bg) 62%,transparent)}
 #app-frame .settings-header-right .sync-pill{width:auto;max-width:230px}
 #app-frame .preview-header{position:relative;z-index:30}
+/* What a tab tells of sits on its corner, so that the row stays as wide as it is. */
+#app-frame .preview-header nav button{position:relative}
+#app-frame .preview-header nav .nav-pill{position:absolute;top:0;right:-2px;min-width:16px;height:16px;padding:0 4px;font-size:10px;line-height:16px;margin:0}
+#app-frame .preview-header nav .dot{position:absolute;top:5px;right:4px}
+/* Longer words than in English: the row goes denser until all tabs are in it (fitHeader). */
+#app-frame .preview-header nav.is-fitting button{transition:none!important}
+#app-frame .preview-header nav:is([data-dense="1"],[data-dense="2"]) button svg{display:none}
+#app-frame .preview-header nav[data-dense="2"] button{font-size:13px;padding-inline:5px}
+#app-frame .preview-header nav[data-dense="3"] button{font-size:0;gap:0;width:40px;padding-inline:0}
+#app-frame .preview-header nav[data-dense="3"] button svg{display:block;width:17px;height:17px}
