@@ -194,7 +194,11 @@ void putLight(uint3 id : SV_DispatchThreadID)
     if (gi & 8u)
     {
         float3 behind = tight ? unpack9e5(asuint(thruPacked[id.xy].x)) : thruFloat[id.xy].rgb;
-        if (transmitsLight(sorts.Load(int3(id.xy, 0)).y, gi)) world.Store(OFF_LEAF + ((id.y >> 3) * ((full.x + 7u) >> 3) + (id.x >> 3)) * 4u, tick);
+        if (transmitsLight(sorts.Load(int3(id.xy, 0)).y, gi))
+        {
+            uint tile = OFF_LEAF + ((id.y >> 3) * ((full.x + 7u) >> 3) + (id.x >> 3)) * 4u;
+            world.Store(tile, (world.Load(tile) & 0xffff0000u) | leafStamp(tick));
+        }
         uint v = skin ? 0xffffffffu : beside;
         // Not known before this frame: about what comes to its front.
         float3 far_ = v != 0xffffffffu ? unpack9e5(v) * woods : cuts & 5u ? 0.6 * ours : behind;

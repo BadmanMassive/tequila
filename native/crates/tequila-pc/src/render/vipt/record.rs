@@ -290,7 +290,7 @@ impl Recorder {
             if !self.vipt_beside(tracer, pipe, program, &[(surfaces, every), ("lampsSame", [4, 1, 1]), ("begin", [1, 1, 1]), (paint, every)], Then::Ours) {
                 return Err("what the engine gathers its light with is not bound".into());
             }
-            let words = settings::words(begins.profile, scenes.second, HERE.split());
+            let words = settings::words(begins.profile, scenes.second, HERE.split(), settings::fixes());
             let list = self.vipt_ours(tracer, &scenes, &words).ok_or("no list to be had")?;
             self.vipt_steps(tracer, &list, |steps| steps.paths(&words, [x, y], begins.anew));
             HERE.look_back(&r.device, &list, tracer, frames);
@@ -312,7 +312,7 @@ impl Recorder {
                 return false;
             }
         };
-        let words = settings::pane_words(HERE.profile(), scenes.second, HERE.split(), water);
+        let words = settings::pane_words(HERE.profile(), scenes.second, HERE.split(), water, settings::fixes());
         // SAFETY: the caller's.
         unsafe {
             let Some(list) = self.vipt_ours(tracer, &scenes, &words) else { return false };
@@ -326,7 +326,7 @@ impl Recorder {
     unsafe fn vipt_sun(&mut self, tracer: &Tracer, groups: [u32; 2], frames: u64) -> bool {
         let r = self.shared();
         let Ok(scenes) = HERE.scenes(&r.rays, frames).inspect_err(|why| r.why(&format!("VIPT, the sun: {why}"))) else { return false };
-        let words = settings::sun_words(HERE.profile(), scenes.second, HERE.split(), HERE.seconds(), groups);
+        let words = settings::sun_words(HERE.profile(), scenes.second, HERE.split(), HERE.seconds(), groups, settings::fixes());
         // SAFETY: the caller's.
         unsafe {
             let Some(list) = self.vipt_ours(tracer, &scenes, &words) else { return false };

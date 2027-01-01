@@ -618,7 +618,8 @@ fn the_passes_leave_what_they_left_before() {
     let helpers = ["places", "differ", "rays", "differAfter"].map(|entry| compile(&new, &folder.join("helper.hlsl"), entry, &[&places], level, &folder.join(format!("{entry}.dxil"))));
 
     let (street, lamps) = (boxes(), lamps());
-    let words = settings::words(profile, false, false);
+    // (Without what is put right on top of them since: that is to change the light.)
+    let words = settings::words(profile, false, false, 0);
     let bench = bench(&gpu, &street, [&codes[0]["settings"], &helpers[0]], &helpers, words, world::cover(size), world::size_for(world::SIZES[level]));
     let states = codes.each_ref().map(|all| all.iter().map(|(name, code)| (*name, pipeline(&gpu.device, &bench.signature, code))).collect::<HashMap<_, _>>());
 

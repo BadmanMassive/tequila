@@ -190,7 +190,7 @@ void kClear(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID)
 void kLamp(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID)
 {
     begin_(id.xy, 3u); if (!gThere) { dump.Store4(gAt, 0u); return; }
-    bool a = clearToLamp(gO, gD, 20.0);
+    bool a = clearToLamp(gO, gD, 20.0, (group.x & 1u) ? 12.0 : -1.0); // (in the second scene not as far as in the first, or as far)
     dump.Store4(gAt, uint4(a, gPane, 0u, 1u));
 }
 [RootSignature(RS)][numthreads(8, 8, 1)]

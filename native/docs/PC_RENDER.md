@@ -2012,7 +2012,8 @@ makes a picture of it, so it runs only with ray tracing, DLSS and Ray Reconstruc
 | `vipt_profile` | `light`, `normal`, `high` or `max`: 1, 1, 2 or 4 paths for each pixel that go on 3, 6, 6 or 8 times. With `light` every other pixel sends no new path while it still knows a way |
 | `vipt_split` | the left half of the picture keeps the game's light, to compare |
 
-They have no variables. Once VIPT has been on since the start, End turns it off and on again and Shift + End does what `vipt_split` does, both until the game closes
+They have no variables. `LARP_VIPT_QUALITY` is for what this renderer puts right on top of VIPT 0.4.2 (below): `0` leaves it out and a number such as `0x3` keeps those
+bits alone. Once VIPT has been on since the start, End turns it off and on again and Shift + End does what `vipt_split` does, both until the game closes
 (`panels/mod.rs`); a key the player has for something else stays that.
 
 * **Where it stands.** `vipt/record.rs` is a part of the recorder. Before some of the engine's dispatches ours take over what was bound for them (materials, lamps, sky,
@@ -2024,6 +2025,12 @@ They have no variables. Once VIPT has been on since the start, End turns it off 
   table it is, not how the pack binds the engine's program, and refuses a program that reads what has no place there.
 * **What is left out.** In a frame whose light is ours the engine's probes and its rays for mirrors do not run (ten programs, and the one of two for the mirrors that runs).
   Whether it is ours is known from the last gather (`Here::runs`); a frame that stands back leaves nothing out from the next one on.
+* **What is put right** on top of VIPT 0.4.2, a bit each (`FIX_ROUND` and on, `shaders/vipt/shared.hlsli`), some of it after Cobalt 1.0.5. Bits `0x1` to `0x80`: the normals of what
+  a mirror shows, handles that name no view, cells of the light cache that grow, the lamps of a tile (which, and what it remembers of them), bright rays in dark places, the
+  relief after a turn, lamps flat over clothes. `0x100` to `0x400`: leaves and curtains by the pixel, not by tiles of 8 x 8, shade among plants, and no way taken over from
+  another surface. `0x800` to `0x4000`: lamps light what is close to them as balls, leaves let through as much of each as the engine has it, lamps of the outdoors stay there,
+  and rays end before a lamp where the engine's do. `0x8000` to `0x20000`: the sun through blinds, curtains and leaves is the engine's, its shade under leaves close by ours.
+  The bulb's own tiles are still the engine's (`OFF_FIT`), and the highlights of our lamps are not added on dull surfaces: the pass that could has no place for them here.
 * **When it stands back** the game's own light stays, whole, and F10 says why. What lasts is looked at once a frame (`Here::wanted`): the programs (a build made without `dxc` has
   none), ray tracing, Ray Reconstruction, DLSS, `path_tracing`, raw shadows (`LARP_RAW_SHADOWS`), the size of the picture against the card's memory. The rest is looked at
   in the frame (`begins`, `scenes`): that Ray Reconstruction made the last pictures, and that the structures were named in these frames and are built.

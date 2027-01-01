@@ -6,6 +6,7 @@ use windows::core::Interface;
 use super::super::plan::Source;
 use super::super::testgpu::{Gpu, committed};
 use super::places::{Title, bindings, signature};
+use super::settings::FIXES;
 use super::tracer::told::{self, Event};
 use super::tracer::{JOBS, Steps, root};
 use super::world::tests::values;
@@ -156,7 +157,7 @@ fn split_survives_the_switch_to_native_4k() {
     here.gathered(13, Ok(()));
     assert!(here.runs(13));
     assert_eq!(here.news(None, false).as_deref(), Some(BOTH));
-    let words = settings::words(begins.profile, false, here.split());
+    let words = settings::words(begins.profile, false, here.split(), FIXES);
     assert_eq!(f32::from_bits(words[settings::at::SPLIT as usize]) * native[0] as f32, 1920.0);
 }
 
@@ -446,7 +447,7 @@ const TOUCHED: &[(&str, &str, &str)] = &[
     ("cellsSettle", "view level change sun clouds lamps ready grid pens keys cells_head todo firsts hints rays found", "lit lots"),
     ("tallyNone", "", "rays_head"),
     ("fog", "view level sun clouds lamps ready grid pens hints sky surfaces beams", "haze keys asked places lit lots"),
-    ("mix", "view level sun lamps ready slots surfaces beams stuff held ends glass", "light glow thru paths chosen seen rises evens measured"),
+    ("mix", "view level sun lamps ready slots surfaces beams stuff held ends glass leaves", "light glow thru paths chosen seen rises evens measured leaves"),
     ("glassFind", "view level glass_head panes", "glass_count glass_list glass"),
     ("glassTally", "glass_count", "orders"),
     ("waterFind", "view level water_head", "water_count glass_list glass water"),
@@ -456,8 +457,8 @@ const TOUCHED: &[(&str, &str, &str)] = &[
     ("gbufferFullB", "view passes", "surfaces woods"),
     ("lampsSame", "sun taken", "lamps"),
     ("begin", "", "view taken passes"),
-    ("paintA", "view", "surfaces leaves"),
-    ("paintB", "view", "surfaces leaves"),
+    ("paintA", "view leaves", "surfaces leaves"),
+    ("paintB", "view leaves", "surfaces leaves"),
     ("lampsBegin", "", "mask lamps known"),
     ("lampsMask", "", "mask"),
     ("lampsCopy", "view level mask", "lamps known sun cloud_rows change"),
@@ -466,7 +467,7 @@ const TOUCHED: &[(&str, &str, &str)] = &[
     ("skyFine", "", "sky_fine"),
     ("farLamps", "view sun taken known", "far"),
     ("fogLight", "view level haze", "its_air"),
-    ("putLight", "view level passes surfaces light woods", "thru glow paths held leaves its_light"),
+    ("putLight", "view level passes surfaces light woods leaves", "thru glow paths held leaves its_light"),
     ("putWaves", "view level surfaces sun shore tables", "its_waves"),
     ("waterBegin", "view sun", "water_head water_count"),
     ("waterInputs", "water_head", "water"),
@@ -538,7 +539,7 @@ fn steps_wait_for_what_they_share_and_for_nothing_twice() {
     let Some(gpu) = Gpu::get().filter(|_| programs::there()) else { return };
     let tracer = Tracer::of_some(&gpu.device, 0, &[], 1 << 20).unwrap();
     let heap = heap(&gpu.device);
-    let [whole, both] = [false, true].map(|split| settings::words(&PROFILES[1], false, split));
+    let [whole, both] = [false, true].map(|split| settings::words(&PROFILES[1], false, split, FIXES));
     for (what, before, now) in [("paths", 43, 39), ("split", 43, 39), ("glass", 9, 7), ("water", 9, 7), ("sun", 2, 2)] {
         let told = [false, true].map(|fast| {
             // SAFETY: a list that is closed and never run.
@@ -943,8 +944,8 @@ fn passes_side_by_side_have_nothing_to_do_with_each_other() {
     let names = ["settings", "farKeep", "farAge", "farAdd", "ready", "hints", "grid", "cellsFind", "cellsAim", "cellsSettle", "tallyNone", "glassFind", "glassTally", "waterFind", "waterTally"];
     let tracer = Tracer::of_some(&gpu.device, 0, &names, world::size_for(world::SIZES[0])).unwrap();
     let stage = Stage::new(gpu, tracer, [1280, 720]);
-    let paths = settings::words(&PROFILES[1], false, false);
-    let [glass, water] = [false, true].map(|water| settings::pane_words(&PROFILES[1], false, false, water));
+    let paths = settings::words(&PROFILES[1], false, false, FIXES);
+    let [glass, water] = [false, true].map(|water| settings::pane_words(&PROFILES[1], false, false, water, FIXES));
     let head: &[&str] = &["settings", "farKeep", "farAge", "farAdd", "ready"];
     let found = [head, &["hints", "cellsFind"]].concat();
     let aimed = [&found[..], &["grid", "cellsAim"]].concat();
@@ -991,8 +992,8 @@ impl Stage {
     unsafe fn steps(&self, list: &ID3D12GraphicsCommandList7, what: What, profile: usize, fast: bool) {
         let p = &PROFILES[profile];
         let words = match what {
-            What::Paths => settings::words(p, false, false),
-            What::Glass | What::Water => settings::pane_words(p, false, false, matches!(what, What::Water)),
+            What::Paths => settings::words(p, false, false, FIXES),
+            What::Glass | What::Water => settings::pane_words(p, false, false, matches!(what, What::Water), FIXES),
         };
         // SAFETY: the caller's list, with all that is bound in it alive.
         unsafe {

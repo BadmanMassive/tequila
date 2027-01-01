@@ -1,4 +1,4 @@
-//! VIPT's passes around its paths against the forms they had before they were made quicker (`before`, as version 0.4.2 has them): on the same made-up
+//! VIPT's passes around its paths against the forms they had before they were made quicker (`before`, as version 0.4.2 has them, but for the words that `FIX_OWN` and `FIX_PLANTS` of `shared.hlsli` read): on the same made-up
 //! frame both have to leave the same, and with `TEQUILA_VIPT_TIMES=1` each says how long it took. Nothing of this needs the game, but a card and a `dxc`
 //! (`--ignored`).
 use std::path::{Path, PathBuf};
