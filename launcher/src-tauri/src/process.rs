@@ -1180,13 +1180,15 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.optiscaler_xefg {
         // Strict mutual exclusion: OptiScaler + dlssg-to-xefg completely suppresses MFG-Unlocker and XeMFG standalone.
         if kind == Kind::Play {
+            let vendor_id = crate::hardware::detect().vendor_id;
+            let route = optiscaler_xefg::route_for_vendor(vendor_id);
             let optiscaler_ready = if dry_run {
-                optiscaler_xefg::route_for_vendor(crate::hardware::detect().vendor_id)
+                route
                     .and_then(|route| optiscaler_xefg::find_sources(root, &paths.game_dir, route))
                     .is_some()
             } else {
                 clean_xemfg();
-                match sync_optiscaler_xefg(root, config, crate::hardware::detect().vendor_id) {
+                match sync_optiscaler_xefg(root, config, vendor_id) {
                     Some(warning) => {
                         eprintln!("OptiScaler XeFG: {warning}");
                         false
@@ -1202,7 +1204,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
                         .clamp(optiscaler_xefg::MIN_MULTIPLIER, optiscaler_xefg::MAX_MULTIPLIER)
                         .to_string(),
                 );
-                if native::chosen(config) {
+                if native::chosen(config) && route.is_some_and(|route| !route.engine_streamline()) {
                     child.env("LARP_NATIVE_STREAMLINE", "0");
                 }
             }
@@ -3619,6 +3621,54 @@ mod tests {
     }
 
     #[test]
+    fn optiscaler_xefg_turns_natives_streamline_off_only_where_it_brings_its_own() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(root.join(native::FOLDER)).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        for (folder, name) in [
+            ("xess", "libxess_fg.dll"),
+            ("xess", "libxell.dll"),
+            (optiscaler_xefg::OPTI_RUNTIME_FOLDER, optiscaler_xefg::OPTI_DLL_NAME),
+            ("dlssg-to-xefg", optiscaler_xefg::PLUGIN_DLL_NAME),
+        ]
+        .into_iter()
+        .chain(optiscaler_xefg::STREAMLINE_FILES.map(|name| ("streamline", name)))
+        {
+            fs::create_dir_all(root.join(folder)).unwrap();
+            fs::write(root.join(folder).join(name), name).unwrap();
+        }
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.launch.engine = config::ENGINE_NATIVE.into();
+        config.launch.optiscaler_xefg = true;
+        config.launch.optiscaler_xefg_multiplier = 3;
+        let env = |config: &Config, name: &str| {
+            let child = prepare_command(config, &root, Kind::Play).unwrap();
+            child.get_envs().find(|(key, _)| *key == name).and_then(|(_, value)| Some(value?.to_owned()))
+        };
+
+        // (The card is that of the PC the test runs on.)
+        let route = optiscaler_xefg::route_for_vendor(crate::hardware::detect().vendor_id);
+        assert_eq!(env(&config, "LARP_OPTISCALER_XEFG").is_some(), route.is_some());
+        let off = route.is_some_and(|route| !route.engine_streamline());
+        assert_eq!(env(&config, "LARP_NATIVE_STREAMLINE"), off.then(|| "0".into()));
+
+        config.launch.optiscaler_xefg = false;
+        assert_eq!(env(&config, "LARP_NATIVE_STREAMLINE"), None);
+    }
+
+    #[test]
     fn optiscaler_xefg_suppresses_dlss_int8_env_vars() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("launcher");
@@ -4487,7 +4537,7 @@ mod tests {
             assert!(literals.iter().any(|k| k == key), "{key} not found in prepare_command");
         }
         for key in &literals {
-            // (A switch of the Debug tab too: only OptiScaler's frame generation needs it off, and says so itself.)
+            // (A switch of the Debug tab too: only OptiScaler's frame generation on AMD and Intel needs it off, and says so itself.)
             if key == "LARP_NATIVE_STREAMLINE" || YIELDING.contains(&key.as_str()) {
                 continue;
             }

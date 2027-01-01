@@ -58,6 +58,15 @@ pub const fn route_for_vendor(vendor_id: Option<u32>) -> Option<Route> {
     }
 }
 
+impl Route {
+    /// Whether the native engine keeps its own Streamline. On GeForce OptiScaler gives the multiplier to what the engine
+    /// asks of Streamline (`OverrideInterpolationCount`) and to nothing else: a game that asks NGX itself stays at its
+    /// own 2x–4x. On AMD and Intel OptiScaler brings a Streamline of its own.
+    pub const fn engine_streamline(self) -> bool {
+        matches!(self, Self::NvidiaNative)
+    }
+}
+
 /// Whether a multiplier is in the supported 2x–6x range.
 pub const fn valid_multiplier(multiplier: u32) -> bool {
     multiplier >= MIN_MULTIPLIER && multiplier <= MAX_MULTIPLIER
@@ -857,6 +866,13 @@ mod tests {
     }
 
     #[test]
+    fn the_geforce_route_overrides_the_multiplier_through_the_engines_streamline() {
+        let ini = render_ini(3, "..\\dlss", Route::NvidiaNative);
+        assert!(ini.contains("OverrideInterpolationCount=2\r\n"), "{ini}");
+        assert!(Route::NvidiaNative.engine_streamline(), "the override has no other way in");
+    }
+
+    #[test]
     fn find_sources_requires_all_three_runtimes() {
         let fx = Fixture::new();
         fs::remove_file(fx.sources.xess_dir.join("libxell.dll")).unwrap();
@@ -871,6 +887,7 @@ mod tests {
         assert_eq!(route_for_vendor(Some(0x8086)), Some(Route::CrossVendor));
         assert_eq!(route_for_vendor(None), None);
         assert_eq!(route_for_vendor(Some(0x1234)), None);
+        assert!(!Route::CrossVendor.engine_streamline(), "OptiScaler brings its own");
         assert_eq!(find_sources(&fx.root, &fx.root, Route::CrossVendor), None, "no partial Streamline installs");
 
         let streamline = fx.root.join("streamline");
