@@ -584,3 +584,5 @@ fn make(device: &ID3D12Device, level: usize) -> Making {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod passes_tests;

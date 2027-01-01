@@ -342,8 +342,15 @@ uint waysOf(Pixel s, uint2 at)
 bool beamsAsked() { return world.Load(OFF_SLOT + 1040u) + 1u == gTick && world.Load(896) == 1u && all(world.Load2(900) == gFull); }
 groupshared uint gsWant, gsFrom, gsAsked, gsOnce;
 groupshared uint gsHintPick[2], gsHint[2];
-groupshared float3 gsHintAt[2], gsHintNormal[2], gsHintWay[64];
-groupshared float gsHintWorth[128];
+groupshared float3 gsHintAt[2], gsHintNormal[2];
+// The middle of each way, and what it is worth in each of the two hints: four of them in a row, that are read at once. Every
+// pixel goes through all 64 for their sum, and for each ray once more.
+groupshared float4 gsHintX[16], gsHintY[16], gsHintZ[16], gsHintWorth[32];
+float4 hintFour(uint which, uint k, float3 n)
+{
+    float4 x = gsHintX[k], y = gsHintY[k], z = gsHintZ[k];
+    return gsHintWorth[which * 16u + k] * float4(hintFaces(float3(x.x, y.x, z.x), n), hintFaces(float3(x.y, y.y, z.y), n), hintFaces(float3(x.z, y.z, z.z), n), hintFaces(float3(x.w, y.w, z.w), n));
+}
 bool hintFits(uint which, float3 p, float3 n, float z) { return gsHint[which] != NO_HINT && dot(n, gsHintNormal[which]) > 0.5 && abs(dot(p - gsHintAt[which], gsHintNormal[which])) < 0.02 * z + 0.1; }
 [RootSignature(RS)]
 [numthreads(8, 8, 1)]
@@ -384,8 +391,9 @@ void aim(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group 
         gsHint[1] = hintNear(gsHintAt[0], gsHintNormal[0], length(gsHintAt[0]), hash32(turn + 7u));
     }
     GroupMemoryBarrierWithGroupSync();
-    gsHintWay[lane] = hintWay(lane, 0.5);
-    [unroll] for (uint v = 0; v < 2u; v++) gsHintWorth[v * 64u + lane] = gsHint[v] == NO_HINT ? 0.0 : asfloat(world.Load(OFF_HINT_WAY + gsHint[v] * 512u + lane * 8u));
+    float3 middle = hintWay(lane, 0.5);
+    gsHintX[lane >> 2][lane & 3u] = middle.x; gsHintY[lane >> 2][lane & 3u] = middle.y; gsHintZ[lane >> 2][lane & 3u] = middle.z;
+    [unroll] for (uint v = 0; v < 2u; v++) gsHintWorth[v * 16u + (lane >> 2)][lane & 3u] = gsHint[v] == NO_HINT ? 0.0 : asfloat(world.Load(OFF_HINT_WAY + gsHint[v] * 512u + lane * 8u));
     GroupMemoryBarrierWithGroupSync();
     uint2 mine[9];
     uint ways = 1u;
@@ -414,7 +422,7 @@ void aim(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group 
         if (!hintFits(which, its, itsNormal, z)) which = hintFits(which ^ 1u, its, itsNormal, z) ? which ^ 1u : 2u;
         if (which < 2u)
         {
-            [loop] for (uint b = 0; b < 64u; b++) all_ += gsHintWorth[which * 64u + b] * hintFaces(gsHintWay[b], s.n);
+            [loop] for (uint b = 0; b < 16u; b++) { float4 four = hintFour(which, b, s.n); all_ += four.x; all_ += four.y; all_ += four.z; all_ += four.w; }
             if (all_ > 1e-12 && isfinite(all_)) { hinted = gsHint[which] << 18 | asuint(all_) >> 13; all_ = hintTotal(hinted); }
         }
         if (USE_HINTS) world.Store(OFF_HINTED + index * 4u, hinted);
@@ -442,8 +450,14 @@ void aim(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group 
                 if (kind == 0u && hinted && rnd() < HINT_SHARE)
                 {
                     float left = rnd() * all_;
-                    uint b = 0u;
-                    [loop] for (; b < 63u; b++) { left -= gsHintWorth[which * 64u + b] * hintFaces(gsHintWay[b], s.n); if (left < 0.0) break; }
+                    uint b = 63u;
+                    [loop] for (uint j = 0; j < 16u; j++)
+                    {
+                        float4 four = hintFour(which, j, s.n), past;
+                        past.x = left - four.x; past.y = past.x - four.y; past.z = past.y - four.z; past.w = past.z - four.w;
+                        left = past.w;
+                        if (left < 0.0) { b = j * 4u + (past.x < 0.0 ? 0u : past.y < 0.0 ? 1u : past.z < 0.0 ? 2u : 3u); break; }
+                    }
                     d = hintWay(b, u);
                 }
                 float nl = dot(d, s.n), low = dot(d, s.g);
@@ -1161,8 +1175,10 @@ uint chooseLamps(Pixel s, uint wanted, bool two, Pixel c, bool front, uint at, f
         if (w <= 0.0) continue;
         total += w;
         float q = w / total;
+        // (Two divisions for each: those that nobody asked for go without.)
         [unroll] for (uint t = 0; t < 4u; t++)
         {
+            [branch] if (t >= fresh) break;
             if (u[t] < q) { pick[t] = i; chosen[t] = w; u[t] = u[t] / q; }
             else u[t] = (u[t] - q) / max(1.0 - q, 1e-6);
             u[t] = min(u[t], 0.99999994);
@@ -1599,7 +1615,10 @@ void seenKeep(uint k, uint at)
 // them different from one another, and all together give that much.
 #define EVEN_LONG 14.0
 #define STRAY_LONG 8.0
-uint evenPart(uint index) { return choiceAt(index); } // the choices are done with
+// Where "mix" leaves that for both: 8 bytes, one pixel right beside the other. ("mix" is done with what this pixel has there,
+// and whoever reads it later looks for people alone, for whom "skin" writes it anew. In the place of the choices, 32 bytes
+// apart and more, four times as much had to be fetched.)
+uint evenPart(uint index) { return heldAt(index, gTick & 1u); }
 bool evenFlat(float3 p, float3 at, float3 facing_) { return abs(dot(p - at, facing_)) < 0.01 + 0.004 * length(at); }
 bool evenLike(float3 p, float3 n, float3 at, float3 facing_) { return dot(n, facing_) > 0.94 && evenFlat(p, at, facing_); }
 groupshared float4 gsFound[64]; // what the rays of this frame found; how many
