@@ -423,7 +423,13 @@ impl Disk {
     }
 
     fn remove_file(&mut self, path: PathBuf, len: u64) {
-        match fs::remove_file(&path) {
+        // DirectStorage opens with FILE_SHARE_READ only. Its idle handles can
+        // otherwise keep evicted bytes charged indefinitely at the cap.
+        let mut result = fs::remove_file(&path);
+        if result.as_ref().is_err_and(is_sharing_violation) && (self.limits.release_file)(&path) {
+            result = fs::remove_file(&path);
+        }
+        match result {
             Err(e) if e.kind() != ErrorKind::NotFound => self.stuck.push((path, len)),
             _ => self.held = self.held.saturating_sub(len),
         }

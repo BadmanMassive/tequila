@@ -419,6 +419,7 @@ impl Bridge {
             live_mib = stats.live >> 20,
             on_disk_mib = stats.on_disk >> 20,
             written = stats.written,
+            refused = stats.refused,
             evicted = stats.evicted,
             hits = c.hits.load(Relaxed),
             misses = c.misses.load(Relaxed),

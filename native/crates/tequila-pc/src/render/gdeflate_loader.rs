@@ -288,6 +288,10 @@ pub(super) enum Came {
 
 /// What the loader needs of DirectStorage.
 pub(super) trait Wire: Send + Sync {
+    /// Drop the idle handle only. Requests already enqueued have their own references.
+    fn release_file(&self, _path: &Path) -> bool {
+        false
+    }
     /// Asks for a level to be read and unpacked into a part of a texture.
     fn request(&self, path: &Path, region: Region, into: &ID3D12Resource, part: u32) -> Result<(), String>;
     /// Ends a batch: where its status goes, and the fence's value after it. All that was asked for goes now.
@@ -338,6 +342,19 @@ pub(super) struct Loader {
 }
 
 static SHARED: OnceLock<Arc<Loader>> = OnceLock::new();
+
+/// A retired segment must not stay pinned until enough other files displace it.
+pub(super) fn release_file(path: &Path) -> bool {
+    SHARED.get().is_some_and(|loader| loader.wire.release_file(path))
+}
+
+pub(super) fn remove_cached<T>(files: &Mutex<VecDeque<(PathBuf, T)>>, path: &Path) -> bool {
+    let mut files = lock(files);
+    let Some(at) = files.iter().position(|(p, _)| p == path) else { return false };
+    let removed = files.remove(at);
+    drop(files);
+    removed.is_some()
+}
 
 #[cfg(test)]
 thread_local! {
@@ -958,6 +975,10 @@ mod direct {
     }
 
     impl Wire for Direct {
+        fn release_file(&self, path: &Path) -> bool {
+            remove_cached(&self.files, path)
+        }
+
         fn request(&self, path: &Path, region: Region, into: &ID3D12Resource, part: u32) -> Result<(), String> {
             let file = self.file(path)?;
             let request = request(file.as_raw() as u64, region, into.as_raw() as u64, part);

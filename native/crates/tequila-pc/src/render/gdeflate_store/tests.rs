@@ -641,6 +641,65 @@ fn readers_and_the_writer_at_once() {
 }
 
 #[test]
+fn sealed_segments_can_be_evicted_while_the_loader_caches_every_file() {
+    use std::collections::VecDeque;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::sync::Mutex;
+
+    static FILES: Mutex<VecDeque<(PathBuf, fs::File)>> = Mutex::new(VecDeque::new());
+    let folder = Folder::new("cached-handles");
+    let cap = 4 * MIB;
+    let limits = Limits {
+        seal_on_commit: true,
+        release_file: |path| super::super::gdeflate_loader::remove_cached(&FILES, path),
+        ..limits(cap)
+    };
+    let (mut disk, mut reader) = open(&folder, limits);
+    let len = limits.segment as usize;
+    // Each commit seals a new file. All fit in the loader's 64-file LRU,
+    // so no unrelated read will release the oldest ones for us.
+    for n in 0..40 {
+        disk.commit(vec![put(n, 0, len)]);
+        assert_eq!(disk.stats.refused, 0, "put {n}: {:?}", disk.failed);
+        assert!(disk.stats.peak <= cap && folder.bytes() <= cap);
+        let path = reader.find(&key(n)).unwrap().place().0.to_owned();
+        let handle = fs::OpenOptions::new().read(true).share_mode(1).open(&path).unwrap();
+        let mut files = FILES.lock().unwrap();
+        files.push_back((path, handle));
+        assert_eq!(files.len() as u64, disk.stats.entries, "only retired handles should go");
+    }
+    assert!(disk.stats.evicted > 0);
+    assert_eq!(get(&mut reader, 39), Some(payload(39, 0, len)));
+    FILES.lock().unwrap().clear();
+}
+
+#[test]
+fn outstanding_reads_stay_charged_until_their_handles_close() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let folder = Folder::new("pending-reads");
+    let cap = 4 * MIB;
+    let limits = Limits { seal_on_commit: true, ..limits(cap) };
+    let (mut disk, mut reader) = open(&folder, limits);
+    let len = limits.segment as usize;
+    let mut pending = Vec::new();
+    for n in 0..14 {
+        disk.commit(vec![put(n, 0, len)]);
+        let found = reader.find(&key(n)).unwrap();
+        pending.push(fs::OpenOptions::new().read(true).share_mode(1).open(found.place().0).unwrap());
+    }
+    disk.commit(vec![put(14, 0, len)]);
+    assert_eq!(disk.failed.take().unwrap().kind(), ErrorKind::QuotaExceeded);
+    assert_eq!(disk.stats.on_disk, folder.bytes());
+    assert!(disk.stats.evicted > 0 && get(&mut reader, 14).is_none());
+    drop(pending);
+    disk.commit(vec![put(14, 0, len)]);
+    assert!(disk.failed.is_none() && disk.stats.peak <= cap);
+    assert_eq!(disk.stats.on_disk, folder.bytes());
+    assert_eq!(get(&mut reader, 14), Some(payload(14, 0, len)));
+}
+
+#[test]
 fn published_segments_are_immutable_for_read_only_share_readers() {
     use std::os::windows::fs::OpenOptionsExt;
 
