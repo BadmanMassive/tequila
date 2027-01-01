@@ -147,3 +147,7 @@ pub(in crate::render) unsafe fn tell(device: &ID3D12Device, batch: &Batch, frame
     let names = (0..WRITTEN).filter(|i| ![ROUGHNESS, MASK, COLOUR].contains(i)).map(|i| (OUTPUTS[i].0, made.textures[i].clone())).collect();
     Some(Told { names, colour: made.textures[COLOUR].clone(), mask: made.textures[MASK].clone() })
 }
+
+#[cfg(test)]
+#[path = "secondary_tests.rs"]
+mod secondary_tests;
