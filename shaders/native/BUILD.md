@@ -38,6 +38,20 @@ came from `dxcompiler.dll` 1.9.2602.17: 1.8 gives the same instructions and othe
 applied to dark colors before the optional power curve. `programs/build_night_shadows.py` makes it; `--verify-compile`
 applies the same edits in a temporary copy before running Windows SDK 10.0.26100.0 `dxc`.
 
+## Single-value lamp shadows
+
+Gamerviciado's correction in SavageCore/EngineHook `5d3fec2` (GPL-3.0-or-later) applies to five v0.7.1 compute
+programs. The sources here are the traces from `shaders/replace` at `2dc215890` with only the single-value
+light changed. Eighth (`96ccb14ef981fd85`) and Quarter (`0e64f14fae060d04`) sum with 23 fractional bits.
+Half (`002e93a6cc2aa355`), Full (`07c93bfb77fecebb`) and FullAdaptive (`dbdbf36298727135`) sum floats.
+All five pass the variance test's first moment to `lamp_tile_mean.hlsli`. Their table uses eight bits for
+light. Allocation, atlas samples and the separate history word are unchanged.
+
+Selection requires the original DXIL digest and bindings. The newer `shaders/native-replace` traces already
+store the on-screen mean and use separate history textures. Raw form 81 stays in the pack.
+Set `LARP_PC_LAMP_TILE_MEAN=0` to disable these overrides. Run `python shaders/native/test_lamp_shadows.py`
+to check the tile values and synchronization.
+
 ## Concrete road normals
 
 Both `d4f7cbbbf181e452` entries use `road_normals.hlsli` to compute fine gradients before the layer branches
@@ -63,13 +77,15 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 - `3e6992c064c72c10.mesh`: after `restore_mad`, the unreferenced `t255, space1` view and an empty primitive signature were
   added to the listing by hand. No script here does that, so the bytes are not reproduced.
 
-## Programs new or changed since `207a096c` (302)
+## Programs new or changed since `207a096c` (307)
 
 | DXIL | HLSL source | Profile | Entry | Defines | After dxc | Command |
 |---|---|---|---|---|---|---|
+| `native_overrides/002e93a6cc2aa355.compute.dxil` | `shaders/native/002e93a6cc2aa355.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -D LARP_SUN_BLOCK=1 -I shaders/replace -Fo 002e93a6cc2aa355.compute.dxil shaders/native/002e93a6cc2aa355.compute.hlsl` |
 | `native_overrides/05393503e72397a3.mesh.dxil` | `shaders/native/05393503e72397a3.mesh.hlsl` | `ms_6_6` | `main` | - | - | `dxc -T ms_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -Fo 05393503e72397a3.mesh.dxil shaders/native/05393503e72397a3.mesh.hlsl` |
 | `native_overrides/06d8cea6aafd5613.pixel.dxil` | `shaders/native/06d8cea6aafd5613.pixel.hlsl` | `ps_6_6` | `main` | - | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo 06d8cea6aafd5613.pixel.dxil shaders/native/06d8cea6aafd5613.pixel.hlsl` |
 | `native_overrides/06d8cea6aafd5613.quad-mask-pixel.dxil` | `shaders/native/06d8cea6aafd5613.pixel.hlsl` | `ps_6_6` | `main` | `QUAD_MASK=1` | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -D QUAD_MASK=1 -Fo 06d8cea6aafd5613.quad-mask-pixel.dxil shaders/native/06d8cea6aafd5613.pixel.hlsl` |
+| `native_overrides/07c93bfb77fecebb.compute.dxil` | `shaders/native/07c93bfb77fecebb.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -D LARP_SUN_BLOCK=1 -I shaders/replace -Fo 07c93bfb77fecebb.compute.dxil shaders/native/07c93bfb77fecebb.compute.hlsl` |
 | `native_overrides/0a5ecfee6b79e13b.compute.dxil` | `shaders/native/0a5ecfee6b79e13b.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Gis -Fo 0a5ecfee6b79e13b.compute.dxil shaders/native/0a5ecfee6b79e13b.compute.hlsl` |
 | `native_overrides/0ae87df57872cddb.pixel.dxil` | `shaders/native/0ae87df57872cddb.pixel.hlsl` | `ps_6_6` | `main` | - | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -Fo 0ae87df57872cddb.pixel.dxil shaders/native/0ae87df57872cddb.pixel.hlsl` |
 | `native_overrides/0ae87df57872cddb.quad-mask-pixel.dxil` | `shaders/native/0ae87df57872cddb.pixel.hlsl` | `ps_6_6` | `main` | `QUAD_MASK=1` | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -D QUAD_MASK=1 -Fo 0ae87df57872cddb.quad-mask-pixel.dxil shaders/native/0ae87df57872cddb.pixel.hlsl` |
@@ -77,6 +93,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `native_overrides/0d28ae160c9e5a6b.pixel.dxil` | `shaders/native/0d28ae160c9e5a6b.pixel.hlsl` | `ps_6_6` | `main` | - | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Gis -Qstrip_reflect -Fo 0d28ae160c9e5a6b.pixel.dxil shaders/native/0d28ae160c9e5a6b.pixel.hlsl` |
 | `native_overrides/0d28ae160c9e5a6b.quad-mask-pixel.dxil` | `shaders/native/0d28ae160c9e5a6b.pixel.hlsl` | `ps_6_6` | `main` | `QUAD_MASK=1` | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Gis -Qstrip_reflect -D QUAD_MASK=1 -Fo 0d28ae160c9e5a6b.quad-mask-pixel.dxil shaders/native/0d28ae160c9e5a6b.pixel.hlsl` |
 | `native_overrides/0d9d1c59733d6340.mesh.dxil` | `shaders/native/0d9d1c59733d6340.mesh.hlsl` | `ms_6_6` | `main` | - | - | `dxc -T ms_6_6 -E main -HV 2021 -O3 -Gis -Qstrip_reflect -Fo 0d9d1c59733d6340.mesh.dxil shaders/native/0d9d1c59733d6340.mesh.hlsl` |
+| `native_overrides/0e64f14fae060d04.compute.dxil` | `shaders/native/0e64f14fae060d04.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -D LARP_SUN_BLOCK=1 -I shaders/replace -Fo 0e64f14fae060d04.compute.dxil shaders/native/0e64f14fae060d04.compute.hlsl` |
 | `native_overrides/0e672d60a143115e.pixel.dxil` | `shaders/native/0e672d60a143115e.pixel.hlsl` | `ps_6_6` | `main` | - | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Fo 0e672d60a143115e.pixel.dxil shaders/native/0e672d60a143115e.pixel.hlsl` |
 | `native_overrides/0e672d60a143115e.quad-mask-pixel.dxil` | `shaders/native/0e672d60a143115e.pixel.hlsl` | `ps_6_6` | `main` | `QUAD_MASK=1` | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -D QUAD_MASK=1 -Fo 0e672d60a143115e.quad-mask-pixel.dxil shaders/native/0e672d60a143115e.pixel.hlsl` |
 | `native_overrides/0ea6fac38d096770.compute.dxil` | `shaders/native/0ea6fac38d096770.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -Fo 0ea6fac38d096770.compute.dxil shaders/native/0ea6fac38d096770.compute.hlsl` |
@@ -224,6 +241,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `native_overrides/940c2635dc1312f4.compute.dxil` | `shaders/native/940c2635dc1312f4.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -enable-16bit-types -Fo 940c2635dc1312f4.compute.dxil shaders/native/940c2635dc1312f4.compute.hlsl` |
 | `native_overrides/94d281151ca58b4f.pixel.dxil` | `shaders/native/94d281151ca58b4f.pixel.hlsl` | `ps_6_6` | `main` | - | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo 94d281151ca58b4f.pixel.dxil shaders/native/94d281151ca58b4f.pixel.hlsl` |
 | `native_overrides/94d281151ca58b4f.quad-mask-pixel.dxil` | `shaders/native/94d281151ca58b4f.pixel.hlsl` | `ps_6_6` | `main` | `QUAD_MASK=1` | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -D QUAD_MASK=1 -Fo 94d281151ca58b4f.quad-mask-pixel.dxil shaders/native/94d281151ca58b4f.pixel.hlsl` |
+| `native_overrides/96ccb14ef981fd85.compute.dxil` | `shaders/native/96ccb14ef981fd85.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -D LARP_SUN_BLOCK=1 -I shaders/replace -Fo 96ccb14ef981fd85.compute.dxil shaders/native/96ccb14ef981fd85.compute.hlsl` |
 | `native_overrides/982f3cccd5c04294.compute.dxil` | `shaders/native/982f3cccd5c04294.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo 982f3cccd5c04294.compute.dxil shaders/native/982f3cccd5c04294.compute.hlsl` |
 | `native_overrides/983a4ff5b7f5e8b6.pixel.dxil` | `shaders/native/983a4ff5b7f5e8b6.pixel.hlsl` | `ps_6_6` | `main` | - | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo 983a4ff5b7f5e8b6.pixel.dxil shaders/native/983a4ff5b7f5e8b6.pixel.hlsl` |
 | `native_overrides/983a4ff5b7f5e8b6.quad-mask-pixel.dxil` | `shaders/native/983a4ff5b7f5e8b6.pixel.hlsl` | `ps_6_6` | `main` | `QUAD_MASK=1` | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -D QUAD_MASK=1 -Fo 983a4ff5b7f5e8b6.quad-mask-pixel.dxil shaders/native/983a4ff5b7f5e8b6.pixel.hlsl` |
@@ -282,6 +300,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `native_overrides/d9fcb8a4425fc59b.quad-mask-pixel.dxil` | `shaders/native/d9fcb8a4425fc59b.pixel.hlsl` | `ps_6_6` | `main` | `QUAD_MASK=1` | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -D QUAD_MASK=1 -I shaders/replace -Fo d9fcb8a4425fc59b.quad-mask-pixel.dxil shaders/native/d9fcb8a4425fc59b.pixel.hlsl` |
 | `native_overrides/da22b2adfd4f76d3.mesh.dxil` | `shaders/native/da22b2adfd4f76d3.mesh.hlsl` | `ms_6_6` | `main` | - | - | `dxc -T ms_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo da22b2adfd4f76d3.mesh.dxil shaders/native/da22b2adfd4f76d3.mesh.hlsl` |
 | `native_overrides/db875f50a166bd91.mesh.dxil` | `shaders/native/db875f50a166bd91.mesh.hlsl` | `ms_6_6` | `main` | - | - | `dxc -T ms_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -Fo db875f50a166bd91.mesh.dxil shaders/native/db875f50a166bd91.mesh.hlsl` |
+| `native_overrides/dbdbf36298727135.compute.dxil` | `shaders/native/dbdbf36298727135.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -D LARP_SUN_BLOCK=1 -I shaders/replace -Fo dbdbf36298727135.compute.dxil shaders/native/dbdbf36298727135.compute.hlsl` |
 | `native_overrides/df11dcd012cd7382.compute.dxil` | `shaders/native/df11dcd012cd7382.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -enable-16bit-types -Fo df11dcd012cd7382.compute.dxil shaders/native/df11dcd012cd7382.compute.hlsl` |
 | `native_overrides/e06a21f3cea46973.compute.dxil` | `shaders/native/e06a21f3cea46973.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -Fo e06a21f3cea46973.compute.dxil shaders/native/e06a21f3cea46973.compute.hlsl` |
 | `native_overrides/e070816c3b889df0.pixel.dxil` | `shaders/native/e070816c3b889df0.pixel.hlsl` | `ps_6_6` | `main` | - | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo e070816c3b889df0.pixel.dxil shaders/native/e070816c3b889df0.pixel.hlsl` |
@@ -354,6 +373,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `pt/pt_sun_shadow.dxil` | `native/crates/tequila-pc/shaders/pt/pt_sun_shadow.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -WX -I native/crates/tequila-pc/shaders/pt -Fo pt_sun_shadow.dxil native/crates/tequila-pc/shaders/pt/pt_sun_shadow.hlsl` |
 | `raw_distance.dxil` | `native/crates/tequila-pc/shaders/raw_distance.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo raw_distance.dxil native/crates/tequila-pc/shaders/raw_distance.hlsl` |
 | `raw_energy.dxil` | `native/crates/tequila-pc/shaders/raw_energy.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo raw_energy.dxil native/crates/tequila-pc/shaders/raw_energy.hlsl` |
+| `raw_layers.dxil` | `native/crates/tequila-pc/shaders/raw_layers.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo raw_layers.dxil native/crates/tequila-pc/shaders/raw_layers.hlsl` |
 | `rays_corners_vector.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `corners` | `RAYS_VECTOR` | - | `dxc -T cs_6_6 -D RAYS_VECTOR -E corners -Fo rays_corners_vector.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
 | `rays_instances_vector.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `instances` | `RAYS_VECTOR` | - | `dxc -T cs_6_6 -D RAYS_VECTOR -E instances -Fo rays_instances_vector.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
 | `rays_positions_vector.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `positions` | `RAYS_VECTOR` | - | `dxc -T cs_6_6 -D RAYS_VECTOR -E positions -Fo rays_positions_vector.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
@@ -392,7 +412,6 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `nis_hdr.dxil` | `native/crates/tequila-pc/shaders/nis.hlsl` | `cs_6_0` | `main` | `NIS_HDR_MODE=1`, `NIS_CLAMP_OUTPUT=0` | - | `dxc -HV 2018 -T cs_6_0 -E main -D NIS_HDR_MODE=1 -D NIS_CLAMP_OUTPUT=0 -Fo nis_hdr.dxil native/crates/tequila-pc/shaders/nis.hlsl` |
 | `parts.dxil` | `native/crates/tequila-pc/shaders/parts.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -Qstrip_reflect -Fo parts.dxil native/crates/tequila-pc/shaders/parts.hlsl` |
 | `quad_mask.dxil` | `native/crates/tequila-pc/shaders/quad_mask.hlsl` | `ps_6_0` | `main` | - | - | `dxc -T ps_6_0 -E main -Fo quad_mask.dxil native/crates/tequila-pc/shaders/quad_mask.hlsl` |
-| `raw_layers.dxil` | `native/crates/tequila-pc/shaders/raw_layers.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo raw_layers.dxil native/crates/tequila-pc/shaders/raw_layers.hlsl` |
 | `rays_corners.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `corners` | - | - | `dxc -T cs_6_6 -E corners -Fo rays_corners.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
 | `rays_instances.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `instances` | - | - | `dxc -T cs_6_6 -E instances -Fo rays_instances.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
 | `rays_positions.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `positions` | - | - | `dxc -T cs_6_6 -E positions -Fo rays_positions.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
