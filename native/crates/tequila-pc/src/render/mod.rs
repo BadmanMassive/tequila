@@ -158,6 +158,7 @@ mod shading_rate;
 pub(crate) mod sharpen;
 mod sheet;
 mod shelf;
+mod placed_rt;
 pub(crate) mod places;
 mod preload;
 mod prepare;
