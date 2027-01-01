@@ -424,6 +424,7 @@
 {"name": "LARP_HALF_INDEX", "in": "classic"},
 {"name": "LARP_HALF_LANES", "in": "classic", "about": "Runs f with LARP_HALF_LANES forced on or off (tests on this thread only)."},
 {"name": "LARP_HAPTICS_BOOST", "in": "native", "about": "The boost now, as f32 bits; 0 until first read from LARP_HAPTICS_BOOST."},
+{"name": "LARP_HDR_AUTO", "in": "native+classic", "about": "With HDR on in Tequila, Windows' own HDR is switched on for the time of the game and off again afterwards, if it was off. 0: Windows stays as it is.", "value": "0"},
 {"name": "LARP_HDR_BLOWOUT_RESTORATION", "in": "classic", "about": "RenoDX's upgrade, neutral by default (11 Dec: nothing moved from the game's grade): no blowout restoration, the graded saturation kept, and no hue pull."},
 {"name": "LARP_HDR_BRIGHTNESS", "in": "native+classic", "about": "F10 can change it in SDR and HDR. LARP_HDR_BRIGHTNESS multiplies HDR exposure at upload without changing the stored grade or peak."},
 {"name": "LARP_HDR_DITHER", "in": "classic", "about": "The HDR10 output's dither where the game's own is off, in 10-bit steps (LARP_HDR_DITHER, 1)"},

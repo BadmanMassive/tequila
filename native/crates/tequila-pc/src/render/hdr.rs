@@ -56,7 +56,7 @@ pub fn mode() -> Mode {
 }
 
 /// Whether the window should have HDR10, whichever way the picture is graded.
-fn wanted() -> bool {
+pub(crate) fn wanted() -> bool {
     mode() != Mode::Off
 }
 

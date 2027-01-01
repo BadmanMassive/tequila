@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-    MonitorFromRect, MonitorFromWindow,
+    MONITORINFOEXW, MonitorFromRect, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC_EX, MapVirtualKeyW, VK_F10};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -200,6 +200,22 @@ fn first_screen() -> (HMONITOR, RECT, RECT) {
         tracing::warn!("window: screen {number} was asked for and there are {}: the primary one instead", screens.len());
     }
     screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY)
+}
+
+/// Windows' short name for the screen `LARP_DISPLAY` numbers (`\\.\DISPLAY2`); none: the window comes on the main one.
+pub(crate) fn first_screens_name() -> Option<String> {
+    name_of(std::env::var("LARP_DISPLAY").ok().as_deref())
+}
+
+fn name_of(number: Option<&str>) -> Option<String> {
+    let monitor = numbered(&screens(), screen_number(number?)?)?.monitor;
+    // SAFETY: a plain question; the answer goes into a structure that says its size.
+    unsafe {
+        let mut info: MONITORINFOEXW = std::mem::zeroed();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        let said = GetMonitorInfoW(monitor, (&raw mut info).cast()) != 0;
+        said.then(|| String::from_utf16_lossy(&info.szDevice).trim_end_matches('\0').to_owned())
+    }
 }
 
 fn picture() -> [i32; 2] {
@@ -576,6 +592,15 @@ mod tests {
         let all = screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY).1;
         assert!(on_a_screen(&rect(all.left + 10, all.top + 10, all.left + 700, all.top + 500)));
         assert!(!on_a_screen(&rect(-30_000, -30_000, -29_000, -29_500)));
+    }
+
+    /// (Only questions.)
+    #[test]
+    fn the_screen_with_a_number_is_named_as_windows_names_it() {
+        let names: Vec<_> = (1..=screens().len()).map(|number| name_of(Some(&number.to_string()))).collect();
+        assert!(names.iter().all(|name| name.as_ref().is_some_and(|name| name.starts_with(r"\\.\DISPLAY"))), "{names:?}");
+        // Without a number, or with one there is no screen for, it is the main one: none is named.
+        assert_eq!([None, Some("default"), Some("0"), Some("99")].map(name_of), [const { None }; 4]);
     }
 
     #[test]

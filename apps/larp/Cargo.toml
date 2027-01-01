@@ -29,6 +29,7 @@ clap.workspace = true
 walkdir.workspace = true
 larp-tracy.workspace = true
 larp-ultrawide.workspace = true
+larp-hdr.workspace = true
 larp-wide.workspace = true
 larp-modman.workspace = true
 larp-recomp.workspace = true

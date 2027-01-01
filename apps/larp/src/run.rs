@@ -390,6 +390,7 @@ pub fn run(
     impl Drop for PadReleaseGuard {
         fn drop(&mut self) {
             larp_hle::modules::gameinput::shutdown();
+            larp_hdr::end();
         }
     }
     let _pad_release = PadReleaseGuard;
@@ -625,6 +626,9 @@ fn before_the_device(temp: &Path) {
     larp_hle::settings::load(larp_hle::runtime::title().settings_file());
     larp_loader::report_crashes();
     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
+    // Before anybody asks for a screen in HDR; every end turns it back.
+    larp_hdr::begin(&larp_hle::runtime::title().settings_file(), larp_gpu::hdr::wanted(), None);
+    larp_loader::before_a_crash_ends_it(larp_hdr::end);
     larp_hle::modules::kernel::report_host_aborts();
     larp_hle::runtime::use_console_timers();
 }
