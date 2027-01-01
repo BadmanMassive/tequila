@@ -12,12 +12,15 @@ mod aim_selection;
 mod at_speed;
 mod audio_cmd_ring;
 mod beside;
+pub(crate) mod bones;
+mod broken_halves;
 pub mod budget;
 mod buffer_deadline;
 mod buffer_eh;
 mod bvh_pool;
 pub mod color_filter;
 mod command_pages;
+mod countdown_carry;
 mod crashguard;
 mod crit_path_opt;
 mod drawn_steps;
@@ -26,6 +29,7 @@ mod junctionguard;
 pub mod crowds;
 pub(crate) mod csm_tuning;
 pub mod cutscene_bars;
+pub(crate) mod cutscene_question;
 mod depth_copy;
 pub mod draw_distance;
 mod early;
@@ -50,11 +54,12 @@ mod far_objects;
 pub(crate) mod fast_startup;
 pub(crate) mod finer;
 pub mod first_person;
+mod first_speed;
 mod futex;
 #[path = "../render/gdeflate_mod_guard.rs"]
 pub mod gdeflate_mod_guard;
 pub(crate) mod gradient;
-mod guards;
+pub(crate) mod guards;
 mod hair;
 mod hand_over;
 mod hotspots;
@@ -67,12 +72,19 @@ mod job_wake;
 mod jobpool;
 pub(crate) mod joinwake;
 mod kind_lookup;
+mod late_mark;
+mod light_cache;
+mod loads;
 mod model_check;
 mod model_detail;
 mod lock_retry;
 mod long_session_pools;
+mod many_doors;
 mod map_instances_eh;
 mod masked_stores;
+mod missing_part;
+mod model_waits;
+mod near_detail;
 mod node_lock;
 mod node_wait;
 pub(crate) mod jobs;
@@ -85,6 +97,7 @@ mod page_transitions;
 mod patch_pair;
 mod people;
 mod phone_exposure;
+mod photo_flash;
 mod photo_mode;
 pub(crate) mod pipeline_eh;
 pub mod placement;
@@ -104,11 +117,15 @@ mod record_room;
 mod release_lists;
 mod repairguard;
 mod requests;
+mod reset_pass;
 mod rt_gather;
+mod script_end;
 mod script_fixes;
+mod script_rate;
 mod script_time;
 pub mod shapes;
 mod shared_pages;
+mod shared_shader;
 mod slots;
 mod small;
 mod sound_flags;
@@ -152,6 +169,7 @@ mod view_guard;
 mod view_watch;
 mod visible;
 mod watchdog_table;
+mod water_glass;
 mod water_order;
 mod water_step;
 pub(crate) mod weather;
@@ -160,6 +178,7 @@ mod wheelguard;
 mod wide_clear;
 pub mod wide;
 pub mod wide_interface;
+mod world_clear;
 
 pub use small::leave_out_levels;
 
@@ -195,6 +214,22 @@ pub(crate) unsafe fn before(base: usize, f: &Function, ours: usize, original: &A
 unsafe fn change(base: usize, rva: usize, old: &[u8], new: &[u8], what: &str) -> Result<(), String> {
     // SAFETY: by contract; the bytes are compared.
     unsafe { larp_loader::patch(base + rva, old, new) }.map_err(|e| format!("the engine: {what} at +{rva:#x}: {e}"))
+}
+
+/// The same for a mistake of the engine's that the game can be played with: `switch` set to 0 leaves it, and where the bytes are others (a mod was there
+/// before us, perhaps) they stay, with a word in the log.
+///
+/// # Safety
+/// As [`change`].
+unsafe fn mend(base: usize, switch: &str, rva: usize, old: &[u8], new: &[u8], what: &str) {
+    if !enabled(switch) {
+        tracing::info!("the engine: {what}: left as it is ({switch})");
+        return;
+    }
+    // SAFETY: by contract.
+    if let Err(why) = unsafe { change(base, rva, old, new, what) } {
+        tracing::warn!("{why}; it stays as it is");
+    }
 }
 
 /// The calling thread's block of the program's thread-local data (nought: it has none).
@@ -263,6 +298,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         tables::install(base, hooks)?;
         tick_2628::install(crate::title::BUILD, base)?;
         textures::install(base)?;
+        // (On unless `LARP_MODEL_WAITS=0`.)
+        model_waits::install(base);
         buffer_eh::install(base);
         depth_copy::install(crate::title::BUILD, base)?;
         small::install(base, hooks)?;
@@ -308,6 +345,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (What a frame without projected decals need not do, on unless `LARP_WIDE_CLEAR=0`.)
     wide_clear::install(base);
     // SAFETY: by contract.
+    unsafe { cutscene_question::install(base) };
     csm_tuning::install(crate::title::BUILD, base);
     ultra::install(base);
     // SAFETY: by contract.
@@ -330,6 +368,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Off with `LARP_TITLE_CAP_EH=0`: as many records from the layout on, and the lists of map objects' instances kept as they are for their fires.)
     title_cap_eh::install(crate::title::BUILD, base);
     map_instances_eh::install(crate::title::BUILD, base);
+    // (And a shader that is still drawn with when it is given back.)
+    // SAFETY: by contract.
+    unsafe { shared_shader::install(base) };
     // (And those Tequila's met: pools that run empty, lists that run in a circle, an object that is gone, a repair asked for without end.)
     guards::install(base);
     // SAFETY: by contract.
@@ -369,6 +410,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (The waves of shallow water at one speed at any frame rate, on unless `LARP_WATER_STEP=game`.)
     // SAFETY: by contract.
     unsafe { water_step::install(base) };
+    // SAFETY: by contract.
+    unsafe { countdown_carry::install(base) };
     // (More of the kind, from Suspect Native and Darner: each compares its places first, and is left out where one of them differs.)
     event_pool::install(base);
     vehicle_lod_distances::install(base);
@@ -385,6 +428,27 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         aim_selection::install(base, image::BYTES);
         release_lists::install(base);
     }
+    // (A loop without an end, a teleport while people are placed, a session that ends: from Mandy and Bedrock.)
+    // SAFETY: by contract.
+    unsafe {
+        many_doors::install(base);
+        late_mark::install(base);
+        world_clear::install(base);
+        script_end::install(base);
+    }
+    // (From Mandy, Suspect Native and Bedrock: ends of the game, and what a high frame rate or a change of the settings makes visible.
+    // Each compares its places first and has its own switch.)
+    reset_pass::install(base);
+    missing_part::install(base);
+    broken_halves::install(base);
+    bones::install(base);
+    near_detail::install(base);
+    water_glass::install(base);
+    light_cache::install(base);
+    photo_flash::install(base);
+    script_rate::install(base);
+    loads::install(base);
+    first_speed::install(base);
     // (The streets' globe lamps light the road from afar as well, on unless `LARP_STREET_LAMPS=0`.)
     let clock = larp_game::hooks::hooks(crate::title::BUILD).and_then(|h| h.weather).map_or(0, |w| base + w.globals.clock);
     // SAFETY: by contract.

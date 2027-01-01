@@ -399,6 +399,7 @@ pub(super) fn shown() {
         });
         let (took, usual) = (now.saturating_duration_since(rate.last), SHOWN.usual());
         SHOWN.one(took);
+        crate::engine::guards::say_stops();
         if world_drawn() {
             super::sides::shown(took, usual);
             super::pressure::presented(took.as_micros().min(u128::from(u32::MAX)) as u32);
