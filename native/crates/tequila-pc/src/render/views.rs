@@ -59,6 +59,8 @@ pub(crate) const ARENA: u32 = 606_783;
 /// t252..t255 of every root signature.
 pub(crate) const SYSTEM: u32 = 606_784;
 const RING: u32 = SYSTEM + 4;
+/// The one of [`SYSTEM`]'s views that shows the strides.
+const STRIDES: u32 = 3;
 pub(crate) const SLOTS: u32 = 1_000_000;
 /// Views a recorder takes at a time.
 pub(crate) const BLOCK: u32 = 256;
@@ -612,6 +614,9 @@ impl Visible {
 // and nulls. An older copy cannot be written again until FRAMES counted frames have elapsed.
 struct Deferred {
     others: Vec<Visible>,
+    // The strides (t255) of each of them, which its own system view shows. A program asks the list whether a
+    // slot shows a buffer before it reads it, so the answer has to be that of the heap its list has bound.
+    strides: Vec<Mapped>,
     plain_samplers: Heap,
     active: AtomicUsize,
     // One bit per persistent slot per heap. Serialize writes to the plain source with rotation.
@@ -625,16 +630,23 @@ thread_local! {
 }
 
 impl Deferred {
-    fn new(device: &ID3D12Device, plain: &Heap) -> Result<Self, String> {
+    fn new(device: &ID3D12Device, plain: &Heap, stride_of: &[AtomicU32]) -> Result<Self, String> {
         let mut others = Vec::with_capacity(FRAMES as usize - 1);
+        let mut strides = Vec::with_capacity(FRAMES as usize - 1);
         for _ in 1..FRAMES {
             let heap = Visible::new(device)?;
             // SAFETY: initialization, before any list. The plain heap includes the system views.
             unsafe { device.CopyDescriptorsSimple(SLOTS, heap.seen.at(0), plain.at(0), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) };
+            // (Past its end the card reads 0: nothing there.)
+            let own = Mapped::new(device, u64::from(SLOTS) * 4)?;
+            stride_of.iter().enumerate().for_each(|(slot, stride)| own.put(slot as u32, stride.load(Relaxed)));
+            raw_view(device, &own.resource, 0, (own.bytes / 4) as u32, heap.seen.at(SYSTEM + STRIDES));
             others.push(heap);
+            strides.push(own);
         }
         Ok(Self {
             others,
+            strides,
             plain_samplers: Heap::new(device, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, SAMPLER_SLOTS, false)?,
             active: AtomicUsize::new(0),
             dirty: Mutex::new(std::array::from_fn(|_| vec![0; TITLE.div_ceil(64) as usize])),
@@ -645,10 +657,32 @@ impl Deferred {
         if index == 0 { first } else { &self.others[index - 1] }
     }
 
+    fn strides<'a>(&'a self, first: &'a Mapped, index: usize) -> &'a Mapped {
+        if index == 0 { first } else { &self.strides[index - 1] }
+    }
+
+    /// Tells the heap in use the stride of a slot, as [`Views::write_pair`] does its view: the others hear of it when
+    /// their turn comes, with the view. What is not the title's is never written while a list may read it: all hear of it.
+    fn stride(&self, v: &Views, slot: u32, stride: u32, shadow: &AtomicU32) {
+        let mut dirty = self.dirty.lock().unwrap_or_else(|e| e.into_inner());
+        shadow.store(stride, Relaxed);
+        if slot >= TITLE {
+            return (0..FRAMES as usize).for_each(|i| self.strides(&v.strides, i).put(slot, stride));
+        }
+        let active = self.active.load(Relaxed);
+        self.strides(&v.strides, active).put(slot, stride);
+        for (i, pending) in dirty.iter_mut().enumerate() {
+            if i != active {
+                pending[slot as usize / 64] |= 1 << (slot % 64);
+            }
+        }
+    }
+
     fn rotate(&self, v: &Views) {
         let mut dirty = self.dirty.lock().unwrap_or_else(|e| e.into_inner());
         let next = (self.active.load(Relaxed) + 1) % FRAMES as usize;
         let heap = self.heap(&v.visible, next);
+        let strides = self.strides(&v.strides, next);
         for (word, bits) in dirty[next].iter_mut().enumerate() {
             let mut pending = std::mem::take(bits);
             while pending != 0 {
@@ -657,6 +691,9 @@ impl Deferred {
                 let slot = word as u32 * 64 + first;
                 // SAFETY: adjacent changed slots in an expired heap. The source is protected by dirty.
                 unsafe { v.device.CopyDescriptorsSimple(count, heap.seen.at(slot), v.plain.at(slot), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) };
+                if let Some(of) = &v.stride_of {
+                    (slot..slot + count).for_each(|slot| strides.put(slot, of[slot as usize].load(Relaxed)));
+                }
                 pending &= !(u64::MAX >> (64 - count) << first);
             }
         }
@@ -700,6 +737,19 @@ impl Options {
             clamp: on("LARP_PC_SAMPLER_CLAMP"),
         }
     }
+}
+
+fn raw_view(device: &ID3D12Device, buffer: &ID3D12Resource, first: u64, dwords: u32, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
+    let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
+        Format: DXGI_FORMAT_R32_TYPELESS,
+        ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
+        Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+        Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+            Buffer: D3D12_BUFFER_SRV { FirstElement: first, NumElements: dwords, StructureByteStride: 0, Flags: D3D12_BUFFER_SRV_FLAG_RAW },
+        },
+    };
+    // SAFETY: a view of a live buffer in our own heap.
+    unsafe { device.CreateShaderResourceView(buffer, Some(&desc), at) };
 }
 
 /// See the module.
@@ -1008,7 +1058,7 @@ impl Views {
             tables,
             // The initial null pass must write both mappings even when the first values are zero.
             shift_of: (0..SLOTS).map(|_| AtomicU8::new(u8::MAX)).collect(),
-            stride_of: options.metadata.then(|| (0..SLOTS).map(|_| AtomicU32::new(u32::MAX)).collect()),
+            stride_of: (options.metadata || options.defer).then(|| (0..SLOTS).map(|_| AtomicU32::new(u32::MAX)).collect()),
             kept: options.opt3.then(|| (0..TITLE).map(|_| AtomicBool::new(false)).collect()),
             options,
             short_of: (0..SLOTS).map(|_| AtomicU32::new(0)).collect(),
@@ -1051,12 +1101,13 @@ impl Views {
         let (window, at) = v.space.place_of_any(0).ok_or("the space has no first window")?;
         debug_assert_eq!(at, 0);
         v.raw(ARENA, window, 0, (ARENA_BYTES / 4) as u32);
-        for (n, m) in [(0, &*v.tables), (1, &v.shifts), (3, &v.strides)] {
+        for (n, m) in [(0, &*v.tables), (1, &v.shifts), (STRIDES, &v.strides)] {
             v.raw(SYSTEM + n, &m.resource, 0, (m.bytes / 4) as u32);
         }
         v.says(ARENA, 0, 0, 0, 1);
         if v.options.defer {
-            v.deferred = Some(Box::new(Deferred::new(device, &v.plain)?));
+            let of = v.stride_of.as_ref().ok_or("the strides have no shadow")?;
+            v.deferred = Some(Box::new(Deferred::new(device, &v.plain, of)?));
             tracing::info!("PC renderer: deferring descriptor reuse for {FRAMES} frames (LARP_PC_DEFER_VIEWS=0 disables it)");
         }
         for s in 0..SAMPLER_SLOTS {
@@ -1211,17 +1262,8 @@ impl Views {
     }
 
     fn raw(&self, slot: u32, buffer: &ID3D12Resource, first: u64, dwords: u32) {
-        let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
-            Format: DXGI_FORMAT_R32_TYPELESS,
-            ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
-            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
-            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
-                Buffer: D3D12_BUFFER_SRV { FirstElement: first, NumElements: dwords, StructureByteStride: 0, Flags: D3D12_BUFFER_SRV_FLAG_RAW },
-            },
-        };
         for h in [&self.plain, &self.visible.seen] {
-            // SAFETY: a view of a live buffer in our own heap.
-            unsafe { self.device.CreateShaderResourceView(buffer, Some(&desc), h.at(slot)) };
+            raw_view(&self.device, buffer, first, dwords, h.at(slot));
         }
     }
 
@@ -1237,12 +1279,16 @@ impl Views {
         // The writer owns its ring block or holds making(slot). The shadow survives descriptor copies, just like
         // the mappings: only says_all writes either list. A raw view's shift is 0, 4, 8 or 12 bytes, and a structure has its mark.
         if let Some(strides) = &self.stride_of {
-            if u32::from(self.shift_of[at].load(Relaxed)) * 4 != shift {
+            if !self.options.metadata || u32::from(self.shift_of[at].load(Relaxed)) * 4 != shift {
                 self.shifts.put(slot, shift);
             }
             if strides[at].load(Relaxed) != stride {
-                self.strides.put(slot, stride);
-                strides[at].store(stride, Relaxed);
+                if let Some(d) = &self.deferred {
+                    d.stride(self, slot, stride, &strides[at]);
+                } else {
+                    self.strides.put(slot, stride);
+                    strides[at].store(stride, Relaxed);
+                }
             }
         } else {
             self.shifts.put(slot, shift);
@@ -4036,11 +4082,14 @@ mod tests {
         const READ: &str = r#"ByteAddressBuffer b : register(t0); RWByteAddressBuffer o : register(u0);
             [RootSignature("DescriptorTable(SRV(t0)), UAV(u0)")]
             [numthreads(1,1,1)] void main() { o.Store(0, b.Load(0)); }"#;
-        let (Some(gpu), Some(code)) = (Gpu::get(), crate::render::pipelines::tests::compiled("cs_6_6", READ)) else { return };
+        // The stride the heap's own list gives for slot 63.
+        let stride_read = READ.replace("b.Load(0)", "b.Load(63 * 4)");
+        let compiled = |code: &str| crate::render::pipelines::tests::compiled("cs_6_6", code);
+        let (Some(gpu), Some(code), Some(stride_code)) = (Gpu::get(), compiled(READ), compiled(&stride_read)) else { return };
         let d = &gpu.device;
-        // SAFETY: our own shader with embedded root signature, bound below to live buffers.
-        let (root, state): (ID3D12RootSignature, ID3D12PipelineState) = unsafe {
-            let root: ID3D12RootSignature = d.CreateRootSignature(0, &code).unwrap();
+        // SAFETY: our own shaders with embedded root signature, bound below to live buffers.
+        let program = |code: &[u8]| -> (ID3D12RootSignature, ID3D12PipelineState) { unsafe {
+            let root: ID3D12RootSignature = d.CreateRootSignature(0, code).unwrap();
             let mut desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::ManuallyDrop::new(Some(root.clone())),
                 CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
@@ -4049,7 +4098,8 @@ mod tests {
             let state = d.CreateComputePipelineState(&desc).unwrap();
             std::mem::ManuallyDrop::drop(&mut desc.pRootSignature);
             (root, state)
-        };
+        } };
+        let (view, strides) = (program(&code), program(&stride_code));
         let out = super::super::testgpu::committed(d, D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         let space = Arc::new(Space::new(d).unwrap());
         let address = 9u64 << 30;
@@ -4065,18 +4115,26 @@ mod tests {
             let v = Views::with(d, space.clone(), Arc::new(Textures::new(d).unwrap()), tables, Files::new(d).unwrap(), options).unwrap();
             let slot = 63;
             let install = |address| assert!(v.buffer(slot, &BufferView { unordered: false, form: Form::Raw, address, count: 4, shift: 0, stride: 4 }));
-            let bind = || (v.heaps(), v.card(slot), v.sampler_card(0));
-            let read = |(heaps, handle, _): &([Option<ID3D12DescriptorHeap>; 2], D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE)| {
+            let bind = || (v.heaps(), v.card(slot), v.sampler_card(0), v.card(SYSTEM + STRIDES));
+            type Bound = ([Option<ID3D12DescriptorHeap>; 2], D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE);
+            let run = |(root, state): &(ID3D12RootSignature, ID3D12PipelineState), heaps, handle: D3D12_GPU_DESCRIPTOR_HANDLE| {
                 // SAFETY: the handle belongs to the saved heap and the backing buffers live through execution.
                 gpu.run(|l| unsafe {
                     l.SetDescriptorHeaps(heaps);
-                    l.SetComputeRootSignature(&root);
-                    l.SetPipelineState(&state);
-                    l.SetComputeRootDescriptorTable(0, *handle);
+                    l.SetComputeRootSignature(root);
+                    l.SetPipelineState(state);
+                    l.SetComputeRootDescriptorTable(0, handle);
                     l.SetComputeRootUnorderedAccessView(1, out.GetGPUVirtualAddress());
                     l.Dispatch(1, 1, 1);
                 });
                 gpu.read_buffer(&out, 0, 4)
+            };
+            // What a program reads through its list's heap, and that the heap's strides say of the slot what it shows.
+            let read = |b: &Bound| {
+                let bytes = run(&view, &b.0, b.1);
+                let stride = u32::from_le_bytes(run(&strides, &b.0, b.3).try_into().unwrap());
+                assert_eq!(stride != 0, bytes != [0; 4], "the strides are not those of the heap");
+                bytes
             };
             install(address);
             let first = bind();
