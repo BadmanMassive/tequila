@@ -71,6 +71,8 @@ pub(super) fn room(picture: [u32; 2], memory: u64) -> Result<usize, &'static str
 /// The buffer and the memory it lies in, which has to live as long.
 pub(super) struct World {
     pub(super) buffer: ID3D12Resource,
+    /// Its address on the card, which stays: each pass of ours is given it.
+    pub(super) at: u64,
     _heap: ID3D12Heap,
 }
 
@@ -141,7 +143,8 @@ pub(super) fn made(device: &ID3D12Device, bytes: u64, given_up: &dyn Fn() -> boo
         let buffer = buffer.ok_or("no buffer of paths")?;
         // (A name for whoever looks at a capture.)
         let _ = buffer.SetName(windows::core::w!("VIPT's world"));
-        Ok(World { buffer, _heap: heap })
+        let at = buffer.GetGPUVirtualAddress();
+        Ok(World { buffer, at, _heap: heap })
     }
 }
 
@@ -270,7 +273,7 @@ pub(super) mod tests {
     }
 
     /// The numbers a header defines, worked out as the compiler would.
-    mod values {
+    pub(in super::super) mod values {
         use std::collections::HashMap;
 
         pub fn of(text: &str, defined: &str, name: &str) -> u64 {

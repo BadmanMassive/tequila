@@ -11,6 +11,7 @@ use super::super::vipt::{
 };
 use super::*;
 use crate::render::plan::TableView;
+use std::sync::LazyLock;
 
 /// What was done in the part of the engine's list that is recorded now ([`Recorder::segment`]). (Lists are recorded side by side, also those of two
 /// frames: no count of frames says this.)
@@ -24,11 +25,20 @@ pub(super) struct Segment {
     sun: bool,
 }
 
+/// What follows the programs of [`Recorder::vipt_beside`].
+#[derive(Clone, Copy, PartialEq)]
+enum Then {
+    /// The engine's own work: it sees what they wrote.
+    Theirs,
+    /// Our own programs at once ([`Recorder::vipt_ours`]), which begin by waiting for all there is.
+    Ours,
+}
+
 /// A kind of program, for the times of passes.
 fn kind(name: &str) -> u64 {
-    let mut kind = DefaultHasher::new();
-    name.hash(&mut kind);
-    kind.finish()
+    // (FNV-1a. The lowest numbers are those of the engine's own passes.)
+    let sum = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |sum, b| (sum ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+    sum | 1 << 63
 }
 
 /// The programs of the pixels of lamps that are drawn as bodies: points, spots, capsules, plates, by the numbers lamps of ours have. With each: where
@@ -39,6 +49,20 @@ const LAMPS: [(u64, u32, u32, (u32, u32, u8)); 4] = [
     (0xa885_ba5d_98ce_46bf, 9, 4, (20, 5, 9)),
     (0x1407_289e_381d_f336, 10, 0, (19, 6, 7)),
 ];
+
+/// What is bound for each of [`LAMPS`]. They are made once: what a recorder keeps of a run it keeps by its address, so one that is made for a draw and
+/// gone behind it would be taken for the next one at that place, which may be of another kind of lamps.
+static LAMP_RUNS: LazyLock<[Run; 4]> = LazyLock::new(|| std::array::from_fn(lamp_run));
+
+fn lamp_run(kind_of: usize) -> Run {
+    const TABLE: u32 = 22;
+    let view = |at, slot, entry, shape| (at, TableView { shift_index: if shape == 11 { at as u8 } else { 0xff }, slot, entry, shape });
+    let (_, _, lamps, (at, entry, shape)) = LAMPS[kind_of];
+    let hues = if kind_of == 3 { 14 } else { 15 };
+    let mut views = vec![view(0, 1, lamps, 11), view(1, 0, 25, 11), view(8, 0, 85, 2), view(hues, 0, 138, 2), view(at, 1, entry, shape)];
+    views.sort_by_key(|v| v.0);
+    Run::new(0, TABLE, views)
+}
 
 impl Recorder {
     /// Before a dispatch of the engine's whose pipeline is known. (Only asked where the light can be ours: [`vipt::open`].)
@@ -67,7 +91,7 @@ impl Recorder {
                     let mut near = |entry| at.and_then(|i| self.structure_named(1, i, entry));
                     let near = [near(1), near(3)];
                     HERE.scenes_said(frames, near.map(|at| at.unwrap_or(0)));
-                    self.vipt_beside(&tracer, pipe, program, &[("records", ONCE)]);
+                    self.vipt_beside(&tracer, pipe, program, &[("records", ONCE)], Then::Theirs);
                     // Always record the engine's producer AND consumers. Parallel lists
                     // can straddle a toggle. noProbes/noTiles cull work on the GPU
                     // through the same inputs the engine tests, in submission order.
@@ -76,7 +100,7 @@ impl Recorder {
                 hash::LIGHTS => {
                     if !std::mem::replace(&mut self.vipt.lights, true) {
                         let jobs = [("lampsBegin", ONCE), ("lampsMask", [64, 1, 1]), ("lampsCopy", [4, 1, 1]), ("sky", [4, 4, 1]), ("clouds", [32, 32, 1]), ("skyFine", [32, 32, 1])];
-                        self.vipt_beside(&tracer, pipe, program, &jobs);
+                        self.vipt_beside(&tracer, pipe, program, &jobs, Then::Theirs);
                     }
                     None
                 }
@@ -88,11 +112,11 @@ impl Recorder {
                         hash::SERIES => "series",
                         _ => "nightInputs",
                     };
-                    self.vipt_beside(&tracer, pipe, program, &[(name, ONCE)]);
+                    self.vipt_beside(&tracer, pipe, program, &[(name, ONCE)], Then::Theirs);
                     None
                 }
                 hash::SUN_FIRST => {
-                    self.vipt.sun = HERE.runs(frames) && self.vipt_beside(&tracer, pipe, program, &[("sunInputs", ONCE)]);
+                    self.vipt.sun = HERE.runs(frames) && self.vipt_beside(&tracer, pipe, program, &[("sunInputs", ONCE)], Then::Theirs);
                     None
                 }
                 hash::GATHER_A | hash::GATHER_B => {
@@ -104,7 +128,7 @@ impl Recorder {
                 }
                 hash::PANES | hash::PANES_RAW if HERE.runs(frames) => {
                     let [x, y] = HERE.groups(tracer.level);
-                    let made = self.vipt_beside(&tracer, pipe, program, &[("glassInputs", [x, y, 1])]) && self.vipt_panes(&tracer, false, [x, y], frames);
+                    let made = self.vipt_beside(&tracer, pipe, program, &[("glassInputs", [x, y, 1])], Then::Ours) && self.vipt_panes(&tracer, false, [x, y], frames);
                     made.then_some(tracer)
                 }
                 hash::PANES | hash::PANES_RAW => None,
@@ -112,7 +136,7 @@ impl Recorder {
                 _ if hash::WATER_RAYS.contains(&program) => {
                     if HERE.runs(frames) {
                         let [x, y] = HERE.groups(tracer.level);
-                        if self.vipt_beside(&tracer, pipe, program, &[("waterBegin", ONCE), ("waterInputs", [x, y, 1])]) && self.vipt_panes(&tracer, true, [x, y], frames) {
+                        if self.vipt_beside(&tracer, pipe, program, &[("waterBegin", ONCE), ("waterInputs", [x, y, 1])], Then::Ours) && self.vipt_panes(&tracer, true, [x, y], frames) {
                             HERE.water_made(frames);
                         }
                     }
@@ -167,12 +191,12 @@ impl Recorder {
                 hash::LAMP_TILES => &[("lampsNone", [1, 1, 1]), ("lampsKnown", [16, 1, 1]), ("lampsTaken", [60, 34, 1])],
                 _ => return false,
             };
-            self.vipt_beside(&tracer, pipe, program, jobs)
+            self.vipt_beside(&tracer, pipe, program, jobs, Then::Theirs)
         }
     }
 
     /// Runs programs of ours on what the engine bound for its own. `false`: something it needs is not there, and none of them ran.
-    unsafe fn vipt_beside(&mut self, tracer: &Tracer, pipe: Pipe, program: u64, jobs: &[(&'static str, [u32; 3])]) -> bool {
+    unsafe fn vipt_beside(&mut self, tracer: &Tracer, pipe: Pipe, program: u64, jobs: &[(&'static str, [u32; 3])], then: Then) -> bool {
         let Some(beside) = tracer.beside(program) else { return false };
         // SAFETY: the caller's; a plan that stays, made with its signature; memory and programs that live until no list uses them.
         unsafe {
@@ -186,13 +210,21 @@ impl Recorder {
             self.tracker.restore_uavs();
             self.tracker.emit(&list);
             tracer::all_is_seen(&list);
-            for (name, state, [x, y, z]) in beside.runs(jobs) {
+            let fast = settings::fast_barriers();
+            for (i, (name, state, [x, y, z])) in beside.runs(jobs).enumerate() {
+                if fast && i > 0 && !tracer::beside_the_last(name) {
+                    tracer::next(&list);
+                }
                 self.mark(kind(name), || format!("VIPT {name}"));
                 list.SetPipelineState(state);
                 list.Dispatch(x, y, z);
-                tracer::next(&list);
+                if !fast {
+                    tracer::next(&list);
+                }
             }
-            tracer::all_is_seen(&list);
+            if !(fast && then == Then::Ours) {
+                tracer::all_is_seen(&list);
+            }
         }
         (self.state, self.worked) = (0, true);
         true
@@ -228,7 +260,7 @@ impl Recorder {
 
     /// Records steps of ours in that list, each with its time.
     unsafe fn vipt_steps(&mut self, tracer: &Tracer, list: &ID3D12GraphicsCommandList7, f: impl FnOnce(&mut Steps<'_>)) {
-        f(&mut Steps { tracer, list, mark: &mut |name| self.mark(kind(name), || name.into()) });
+        f(&mut Steps::new(tracer, list, settings::fast_barriers(), &mut |name| self.mark(kind(name), || name.into())));
         tracer::all_is_seen(list);
     }
 
@@ -255,7 +287,7 @@ impl Recorder {
             let [x, y] = begins.groups;
             let every = [x, y, 1];
             let (surfaces, paint) = if program == hash::GATHER_B { ("gbufferFullB", "paintB") } else { ("gbufferFullA", "paintA") };
-            if !self.vipt_beside(tracer, pipe, program, &[(surfaces, every), ("lampsSame", [4, 1, 1]), ("begin", [1, 1, 1]), (paint, every)]) {
+            if !self.vipt_beside(tracer, pipe, program, &[(surfaces, every), ("lampsSame", [4, 1, 1]), ("begin", [1, 1, 1]), (paint, every)], Then::Ours) {
                 return Err("what the engine gathers its light with is not bound".into());
             }
             let words = settings::words(begins.profile, scenes.second, HERE.split());
@@ -273,6 +305,10 @@ impl Recorder {
             Ok(scenes) => scenes,
             Err(why) => {
                 r.why(&format!("VIPT, glass and water: {why}"));
+                // (What was taken over for them just now waits for nobody: [`Then::Ours`].)
+                if let Some(list) = self.list() {
+                    tracer::all_is_seen(&list);
+                }
                 return false;
             }
         };
@@ -307,9 +343,8 @@ impl Recorder {
     /// As [`Self::draw`], with a list open and the engine's barriers told, before the draw's arguments are set.
     pub(super) unsafe fn vipt_lamps(&mut self, work: Work) {
         const COUNTS: (u8, u32) = (0, 22);
-        const TABLE: u32 = 22;
         let Some(pixel) = self.hashes()[2] else { return };
-        let Some((kind_of, &(_, first, lamps, thrown))) = LAMPS.iter().enumerate().find(|(_, l)| l.0 == pixel) else { return };
+        let Some((kind_of, &(_, first, ..))) = LAMPS.iter().enumerate().find(|(_, l)| l.0 == pixel) else { return };
         let Some(tracer) = HERE.tracer() else { return };
         if !HERE.runs(self.shared().space.frames()) {
             return;
@@ -331,13 +366,7 @@ impl Recorder {
             if first == 0 || counts == 0 {
                 return self.shared().why("VIPT: lamps that are drawn without their list");
             }
-            let view = |at, slot, entry, shape| (at, TableView { shift_index: if shape == 11 { at as u8 } else { 0xff }, slot, entry, shape });
-            let hues = if kind_of == 3 { 14 } else { 15 };
-            let (at, entry, shape) = thrown;
-            let mut views = vec![view(0, 1, lamps, 11), view(1, 0, 25, 11), view(8, 0, 85, 2), view(hues, 0, 138, 2), view(at, 1, entry, shape)];
-            views.sort_by_key(|v| v.0);
-            let run = Run::new(0, TABLE, views);
-            let (table, shifts) = self.run(0, &SlotTable::new(&roots, false), &run, &[], false);
+            let (table, shifts) = self.run(0, &SlotTable::new(&roots, false), &LAMP_RUNS[kind_of], &[], false);
             let table = self.r.views.card(table);
             // (Where each begins in its view: views begin on 16 bytes.)
             let words = [instances, kind_of as u32, (shifts & 3) << 2, shifts & 12, (counts % 16) as u32];
@@ -359,5 +388,37 @@ impl Recorder {
             list.Dispatch(instances.div_ceil(64), 1, 1);
         }
         HERE.counts.count(&HERE.counts.lamps);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each kind of lamps finds its own list and pictures, at places of its own, at an address no other kind has: a recorder keeps what it made by that.
+    #[test]
+    fn vipt_lamps_of_each_kind_have_a_run_of_their_own() {
+        for (run, &(_, _, lamps, (at, entry, shape))) in LAMP_RUNS.iter().zip(&LAMPS) {
+            assert!(run.views.len() == 5 && run.views.windows(2).all(|w| w[0].0 < w[1].0) && run.views.iter().all(|v| v.0 < run.count));
+            let of = |place| run.views.iter().find(|v| v.0 == place).unwrap().1;
+            assert_eq!((of(0).slot, of(0).entry, of(0).shape, of(0).shift_index), (1, lamps, 11, 0));
+            assert_eq!((of(at).slot, of(at).entry, of(at).shape), (1, entry, shape));
+        }
+        let at: [usize; 4] = std::array::from_fn(|i| std::ptr::from_ref(&LAMP_RUNS[i]) as usize);
+        assert!(at.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn vipt_passes_are_told_apart_in_the_times() {
+        let names = tracer::JOBS.iter().flat_map(|j| j.1).chain([&"lampsDrawn", &"VIPT begin", &"VIPT hints", &"VIPT aim"]);
+        let mut kinds: Vec<u64> = names.map(|name| kind(name)).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        // (The passes of glass stand in two rows, and so do those of water, the gathers' "lampsSame" and "begin".)
+        let mut all: Vec<_> = tracer::JOBS.iter().flat_map(|j| j.1).collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(kinds.len(), all.len() + 4);
+        assert!(kinds.iter().all(|k| *k >= NOTHING));
     }
 }
