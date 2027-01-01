@@ -3,6 +3,39 @@
 Tequila is free and open-source software distributed under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)).
 In addition to Tequila's own development (**recompdev**, **Xmarc**), Tequila builds upon and adapts code and fixes from the following upstream open-source projects and community contributors:
 
+## Pull requests in the 2.0.0-rc1 and Legacy release notes
+
+The names below are the people who submitted the pull requests. Some changes were integrated in part or adapted from other projects. The [changelog](CHANGELOG.md) identifies individual changes and their sources. The Classic renderer changes are for 2.0.0-legacy.
+
+### Ememas07/tequila
+
+- **r3d (3DpCode)** — #101
+- **aa-stdioh** — #109, #131, #132, #157, #160
+- **albiiced** — #124, #134, #162, #163, #167, #169, #170, #172
+- **Alfex (AlfexDev)** — #133
+- **zadyma (aspyr1g)** — #83, #174
+- **breakwinz** — #158, #161
+- **freshdyn0** — #159, #166, #173
+- **itsvynys** — #171
+- **KevinParnell** — #99
+- **kole07139** — #155, #156
+- **PETETHEGREEK516** — #168
+
+### recompdev/tequila
+
+- **BadmanMassive** — #658
+- **BUZZARDGTA** — #620, #621, #622, #624, #625, #626, #628, #630, #631, #632, #633, #634, #635, #636, #637, #638, #639, #642
+- **napfkuchen1** — #615, #653, #662, #663, #667
+- **ranyery** — #544, #548, #669, #671, #672, #674, #675, #676, #677, #679, #681, #682
+- **rx9009** — #657
+- **SPIN0ZAi** — #613
+
+### Tequila development (dev)
+
+- **thefrizzynero** — #375–411
+
+Kole (kole07139) also tested the Liquid Glass launcher. The DualSense car feedback came from MochaMishu’s LarpSandwich Native, contributed by BailufanSy.
+
 ## Upstream Projects
 - **EngineHook** (GPL-3.0-or-later) supplied the design of two frame pacing features of Native. The wait for the card before a tick reads its input (`crates/enginehook-d3d12/src/present/input_wait.rs`: the window of nine frames, the lead and the card's time, the room that grows when the queue ran empty, and its numbers) is adapted in `render/input_wait.rs` to Tequila's own tick, submission and pacing hooks. The limit on texture preparation in a frame (`crates/enginehook-adapter/src/dstorage/textures/frame_limit.rs` and `sites/texture-stream.toml`: the job's frame gate, the one millisecond and the eight waiting jobs) is adapted in `render/tex_frame_budget.rs` to Tequila's replacement of the same function.
 - **Enhanced DualSense** (formerly Enhanced Triggers, commit `448cfee`, by **lagman**, kGierek/enhanced-triggers, GPL-3.0-or-later): the pulls of the guns, the pulses on the brake, the steps of a gear change and where the game keeps the weapon, the gear and the kind of ground under a wheel, in `crates/larp-triggers` (`LARP_DS_TRIGGER_STYLE`, `LARP_DS_ROAD_FEEL`, and by its notes `LARP_DS_KNOCKS`). By its notes the gear and the steps of its change are by **mitschud**, and the game's trigger effects are from VIctory-xmem#273.

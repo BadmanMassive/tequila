@@ -2,16 +2,18 @@
 
 ## v2.0.0-rc1 (not released yet)
 
-**Shaders are prepared again once (Classic and Native),** because the recipe for `render.pack` changed. **The Fast-Stream Cache fills again from the start,** see below.
+**This release runs Native only.** For the Classic renderer, use **2.0.0-legacy**. Both launcher layouts are still available. The launcher keeps existing saves, settings and bindings.
+
+**Shaders are prepared again once,** because the recipe for `render.pack` changed. **The Fast-Stream Cache fills again from the start,** see below.
 
 ### New
-- **A new look for the launcher (Launcher, `Ememas07#174`):** a Home page, glass cards, a tree for the settings and rows you can star for Quick settings. Settings can be kept as profiles and the size goes from 75 to 150%. By **zadyma**, tested by **Kole**. **Launcher look** in the launcher's settings brings the Classic look back.
-- **Full press of the triggers (Classic and Native, every controller, `Ememas07#173`):** a worn trigger that no longer reaches its end can count as fully pressed from 20 to 90% on. In the launcher under Controls, or `LARP_TRIGGER_FULL_AT=100,70` (left, right). By **freshdyn0**.
-- **DualSense beside DS4Windows or Steam Input (Classic and Native, `Ememas07#173`):** triggers and haptics are sent again every quarter of a second while a remapper shows the same controller as an Xbox one, and the motors stay with the DualSense. The log says when another program hides the controller. By **freshdyn0**.
-- **Controller speaker with vibration at 0 (Classic and Native, `Ememas07#173`):** the in-game Vibration & Haptics Strength at 0 no longer silences the DualSense's speaker. By **freshdyn0**.
-- **Trigger Style for the DualSense (Classic and Native, on by default, `Ememas07#173`):** Enhanced gives each kind of gun its own trigger pull, makes the brake pulse while the wheels lock, and lets a change of gear be felt on the gas. `PS5 (game)` in the launcher under Controls, or `LARP_DS_TRIGGER_STYLE=ps5`, brings the game's own back. Adapted from Enhanced DualSense by **lagman**, without needing a mod. By **freshdyn0**.
-- **Hits and the car's door in the grips of a DualSense (Classic and Native, on by default, `Ememas07#173`):** a hit taken on foot is a blow, harder the more it hurts, and the door of the car just left is felt as it falls shut. The game has no vibration for that door. Beside a strong effect of the game's own they step back. Hits and Doors in the launcher under Controls, or `LARP_DS_KNOCKS=0`, turns it off. By **freshdyn0**.
-- **Road Feel for the DualSense (Classic and Native, on by default, `Ememas07#173`):** asphalt, paving, dirt, gravel, grass, sand and mud each feel different in the grips while driving, each hand for the wheels on its side. Off, Normal or Strong in the launcher under Controls, or `LARP_DS_ROAD_FEEL=off` / `strong`. By **freshdyn0**.
+- **A new look for the launcher (Launcher, `Ememas07#174`):** a Home page, glass cards, a tree for the settings and rows you can star for Quick settings. Settings can be kept as profiles and the size goes from 75 to 150%. By **zadyma (aspyr1g)**, tested by **Kole (kole07139)**. **Launcher look** in the launcher's settings brings the Classic look back.
+- **Full press of the triggers (Native, every controller, `Ememas07#173`):** a worn trigger that no longer reaches its end can count as fully pressed from 20 to 90% on. In the launcher under Controls, or `LARP_TRIGGER_FULL_AT=100,70` (left, right). By **freshdyn0**.
+- **DualSense beside DS4Windows or Steam Input (Native, `Ememas07#173`):** triggers and haptics are sent again every quarter of a second while a remapper shows the same controller as an Xbox one, and the motors stay with the DualSense. The log says when another program hides the controller. By **freshdyn0**.
+- **Controller speaker with vibration at 0 (Native, `Ememas07#173`):** the in-game Vibration & Haptics Strength at 0 no longer silences the DualSense's speaker. By **freshdyn0**.
+- **Trigger Style for the DualSense (Native, on by default, `Ememas07#173`):** Enhanced gives each kind of gun its own trigger pull, makes the brake pulse while the wheels lock, and lets a change of gear be felt on the gas. `PS5 (game)` in the launcher under Controls, or `LARP_DS_TRIGGER_STYLE=ps5`, brings the game's own back. Adapted from Enhanced DualSense by **lagman**, without needing a mod. By **freshdyn0**.
+- **Hits and the car's door in the grips of a DualSense (Native, on by default, `Ememas07#173`):** a hit taken on foot is a blow, harder the more it hurts, and the door of the car just left is felt as it falls shut. The game has no vibration for that door. Beside a strong effect of the game's own they step back. Hits and Doors in the launcher under Controls, or `LARP_DS_KNOCKS=0`, turns it off. By **freshdyn0**.
+- **Road Feel for the DualSense (Native, on by default, `Ememas07#173`):** asphalt, paving, dirt, gravel, grass, sand and mud each feel different in the grips while driving, each hand for the wheels on its side. Off, Normal or Strong in the launcher under Controls, or `LARP_DS_ROAD_FEEL=off` / `strong`. By **freshdyn0**.
 - **Opt-in tests for Native, all by thefrizzynero:**
   - `LARP_PREINPUT_GPU_WAIT=1` waits for the graphics card before the controls are read, for less input lag without Reflex, Anti-Lag 2 or frame generation (`dev#399`).
   - `LARP_PACK_STEADY_HALOS=1` for steadier halos and `LARP_PACK_MOVING_LIGHT=1`. Both prepare the shaders again (`dev#402`).
@@ -38,8 +40,8 @@
 - **"Free VRAM now" in F10 (Native, `Ememas07#131`):** gives unused video memory back without loading the save again. By **aa-stdioh**.
 - **Session journal (Native, `Ememas07#132`):** writes down why the game stuttered, popped in or flickered (`TEQUILA_JOURNAL=<level>`). By **aa-stdioh**.
 - **Tequila Mod Tool and Mod Host (`Ememas07#134`):** a tool to install and check mods, an interface for mods with code, and a Discard button for a broken search for the bad mod. Mods with many files are shown as one pack, which can be deleted in one go. Costume and character files (`.ttpf`, `.costume`, `.character`, `.shape`, `.dtx`) are installed too. By **albiiced**.
-- **Cars and people in reflections from farther away (Classic and Native, off by default, `Ememas07#166`):** `LARP_RT_FARTHER_OBJECTS=1`. It costs more of the graphics card; how much is not measured. In Native, turn on Far RT Reflections too, or the game's own check still leaves many of them out. By **freshdyn0**.
-- **Options for Classic, all off by default, all by BUZZARDGTA:**
+- **Cars and people in reflections from farther away (Native, off by default, `Ememas07#166`):** `LARP_RT_FARTHER_OBJECTS=1`. It costs more of the graphics card; how much is not measured. In Native, turn on Far RT Reflections too, or the game's own check still leaves many of them out. By **freshdyn0**.
+- **Options for Classic in 2.0.0-legacy, all off by default, all by BUZZARDGTA:**
   - AMD Anti-Lag 2 on Radeon cards (`LARP_ANTI_LAG=1`, `recompdev#635`). It waits while frame generation is on.
   - AMD FSR Ray Regeneration on RDNA 4, with the library you bring (`LARP_RAYREGEN=1`, `recompdev#642`).
   - Smoother fog (`LARP_FOG_SMOOTHING=1`, `recompdev#639`).
@@ -64,15 +66,16 @@
 - **Lighting on two threads (Native, `dev#376`):** where the lighting was not split before. It turns itself off after a crash, and `LARP_PC_LIGHT_HALVES=0` turns it off by hand. By **thefrizzynero**, after **Xiaohu**.
 - **Hair memory in pieces (Native, `Ememas07#157`):** hair takes video memory only where it is used, in place of 90 MiB at once. `LARP_PC_DYNAMIC_HAIR=0` goes back. By **aa-stdioh**.
 - **Memory, pacing and stutter (Native, part of `Ememas07#124`).** By **albiiced**.
-- **Classic:** room for 8 audio commands in place of 2 (`LARP_AUDIO_RING_8=0` goes back, `recompdev#633`) and a faster 16-bit version of one shader on cards that can run it (`LARP_MAX_HALF_PRODUCT=0`, `recompdev#638`, with **NeonHeron**). Classic may prepare its shaders again once. By **BUZZARDGTA**.
-- **F9 shows AL2 (Native, part of `Ememas07#83`)** while AMD Anti-Lag 2 works, and the launcher's memory estimate knows FSR Native AA on Series S. By **zadyma**.
-- **F9 (Classic and Native):** the small card shows the version at the top left. **Max RT** shows while Max Ray Tracing makes the picture, and in Native **PT** while path tracing does, side by side when both do. Both cards now update four times a second in place of two.
+- **Classic in 2.0.0-legacy:** room for 8 audio commands in place of 2 (`LARP_AUDIO_RING_8=0` goes back, `recompdev#633`) and a faster 16-bit version of one shader on cards that can run it (`LARP_MAX_HALF_PRODUCT=0`, `recompdev#638`, with **NeonHeron**). Classic may prepare its shaders again once. By **BUZZARDGTA**.
+- **F9 shows AL2 (Native, part of `Ememas07#83`)** while AMD Anti-Lag 2 works, and the launcher's memory estimate knows FSR Native AA on Series S. By **zadyma (aspyr1g)**.
+- **F9 (Native):** the small card shows the version at the top left. **Max RT** shows while Max Ray Tracing makes the picture, and in Native **PT** while path tracing does, side by side when both do. Both cards now update four times a second in place of two.
 - **Small Intel processors with two kinds of cores (Native, off by default, part of `Ememas07#169`):** with `LARP_PC_PLACEMENT_OPT=1` the game's main threads prefer the fast cores there too, for example 6P+4E. Ray tracing memory that is no longer needed also goes on a thread of its own. Not measured in the game yet. By **albiiced**.
 - **Variable Rate Shading (Native, off by default, `Ememas07#170`):** `LARP_VRS_ALLOW=1` follows the game's own coarser shading on cards that can. It can soften shadows and reflections. Not tried in the game yet. By **albiiced**.
 - **FPS cap (Launcher, `recompdev#662`):** the text now says that Auto keeps the console's 30 FPS. By **napfkuchen1**.
 - **A shorter Mods page (Launcher, `Ememas07#134`):** it has a button for Tequila Mod Tool, which now does all the work with mods, and one row for VISE Runner. It opens without holding up the window. By **albiiced**.
 
 ### Fixes
+- **Launcher stats:** the play timer and frame statistics appear once the game starts. In Liquid Glass the numbers and labels have room to wrap on smaller windows.
 - **High frame rates (Native, `dev#400`):** shallow water, ropes, rain drops, timed fades and the flash of the phone's camera go by the clock, and so do the timers of 32 more script functions. Not seen in the game yet. By **thefrizzynero**, after **EngineHook**.
 - **The graphics card no longer hangs at the start (Native, `recompdev#681`):** now and then the game stood still at its fifth frame with the card at 100%, and only a restart of Windows helped. By **ranyery**.
 - **A game that has ended but cannot be removed (Launcher, `recompdev#682`):** when a hung graphics driver holds its process, the launcher no longer waits for ever. It says after about 15 seconds that Windows has to be restarted. By **ranyery**.
@@ -86,8 +89,8 @@
 - **The log names the place where a graphics card stopped (Native, `dev#404`),** in long lists too, and says whether DirectStorage was still working. By **thefrizzynero**.
 - **Textures the game writes as raw numbers (Native, `Ememas07#172`)** are bound as such. `LARP_PC_RAW_UAV_TWIN=0` goes back. By **albiiced**.
 - **Frame generation, pacing and NVIDIA driver settings (Native, part of `Ememas07#167`):** settings that were being tried when the game crashed are taken back at the next start. `LARP_NV_CLEAR_FORCED_FG=1` clears a frame generation multiplier forced in the driver. By **albiiced**.
-- **DualSense over Bluetooth comes less late (Classic and Native, `recompdev#669`):** less is stored before it plays. If haptics or the speaker stutter, raise `LARP_DS_BT_BUFFER` (16 to 255, 64 by itself). By **ranyery**.
-- **The on-foot keys (F5) end with the ride they were for (Classic and Native, `recompdev#671`).** `LARP_ON_FOOT_KEYS_STAY=1` goes back. By **ranyery**.
+- **DualSense over Bluetooth comes less late (Native, `recompdev#669`):** less is stored before it plays. If haptics or the speaker stutter, raise `LARP_DS_BT_BUFFER` (16 to 255, 64 by itself). By **ranyery**.
+- **The on-foot keys (F5) end with the ride they were for (Native, `recompdev#671`).** `LARP_ON_FOOT_KEYS_STAY=1` goes back. By **ranyery**.
 - **PS5 Pro stays chosen with another upscaler mode (Launcher, `recompdev#674`).** By **ranyery**.
 - **Wrong advice is gone:** nothing about the Windows pagefile under Wine (`recompdev#675`), and nothing about Resizable BAR on cards above 64 GB (Native, `recompdev#676`). By **ranyery**.
 - **The map's video memory comes back every time (Native, `recompdev#667`):** after the second opening it stayed taken much longer, partly for good. By **napfkuchen1**.
@@ -116,15 +119,15 @@
 - **No trail of shade or light beside fast vehicles (Native, with Steady Indirect Light, `Ememas07#158`):** the next lane and the pavement stayed darker or brighter for up to a second. It costs some more of the graphics card; how much is not measured. RTX 50 cards also get the steadier light on plants of `Ememas07#133` now, which their own version of this shader lacked. By **breakwinz**.
 - **Fewer shader freezes (`Ememas07#159`), by freshdyn0:**
   - Native: Windows' shader cache sometimes drops finished shaders, and each one missing froze the game for 0.1 s and more. Between two full checks the game now writes down which ones it missed, and the next start makes only those. With more than 256 in one run it does not, as Windows would not keep them. `LARP_PC_STALE_CACHE_REPAIR=0` turns both off. Not tried in the game yet.
-  - Classic: likely shaders are loaded ahead on PCs with 16 GB too. Up to 128 in a run need 768 MB of free memory, and 1 GB with the page file. `LARP_SHADER_KIN_LOW_RAM=0` turns this off.
+  - Classic in 2.0.0-legacy: likely shaders are loaded ahead on PCs with 16 GB too. Up to 128 in a run need 768 MB of free memory, and 1 GB with the page file. `LARP_SHADER_KIN_LOW_RAM=0` turns this off.
 - **Guards against crashes and mistakes at high frame rates (Native, part of `Ememas07#99`):** each checks the game's code first and has a switch of its own (`LARP_FAULT_GUARD=0` for the largest group). By **KevinParnell**.
 - **Mods reach Native completely (Launcher, after `recompdev#613`):** Play now also copies the textures, models, packages and profiles of mods you added by hand or from Marketplace, when a mod loader is installed in Native. Where your drive allows it, data files take no extra space. When you turn a mod off or remove it, its copies go too, and files you changed in Native stay. Marketplace mods are no longer listed twice. After **SPIN0ZAi**.
 - **Trees no longer vanish before their distant pictures begin (Native, `dev#377`)** above Medium tree quality. `LARP_TREE_GAP=0` goes back. By **thefrizzynero**, after **Xiaohu** and **EngineHook**.
-- **Mirrors no longer shake with Max Ray Tracing (Native, `Ememas07#101`).** By **r3d**.
-- **Plants let go of old light together after a door opens or a lamp goes on (Native, `Ememas07#133`).** By **Alfex**, after **Denny**.
+- **Mirrors no longer shake with Max Ray Tracing (Native, `Ememas07#101`).** By **r3d (3DpCode)**.
+- **Plants let go of old light together after a door opens or a lamp goes on (Native, `Ememas07#133`).** By **Alfex (AlfexDev)**, after **Denny**.
 - **Thin leaves and light ropes stay clear with DLSS (Native, `recompdev#615`):** DLSS took the picture for brighter than it is when it found the exposure itself. Not with Ray Reconstruction. `LARP_DLSS_EXPOSURE_SCALE=1` brings the old picture back. By **napfkuchen1**.
 - **Arrow keys move between the launcher's pages again**, with Home and End, when a tab at the top has the focus.
-- **Classic, all by BUZZARDGTA:**
+- **Classic in 2.0.0-legacy, all by BUZZARDGTA:**
   - Saves that are still being written are finished before a graphics card failure ends the game (`recompdev#625`).
   - The picture no longer flashes when the phone is opened or closed; `LARP_PHONE_EXPOSURE=0` turns that off (`recompdev#632`).
   - Guards for a crash on the title screen (`LARP_KIND_LOOKUP_GUARD=0` turns it off, `recompdev#630`) and for a missing object in the game's scripts (`LARP_SCRIPT_NULL=0`, also safer in Native, `recompdev#626`).
