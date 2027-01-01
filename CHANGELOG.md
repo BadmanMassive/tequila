@@ -77,6 +77,7 @@
 - **Mirrors no longer shake with Max Ray Tracing (Native, `Ememas07#101`).** By **r3d**.
 - **Plants let go of old light together after a door opens or a lamp goes on (Native, `Ememas07#133`).** By **Alfex**, after **Denny**.
 - **Thin leaves and light ropes stay clear with DLSS (Native, `recompdev#615`):** DLSS took the picture for brighter than it is when it found the exposure itself. Not with Ray Reconstruction. `LARP_DLSS_EXPOSURE_SCALE=1` brings the old picture back. By **napfkuchen1**.
+- **Arrow keys move between the launcher's pages again**, with Home and End, when a tab at the top has the focus.
 - **Classic, all by BUZZARDGTA:**
   - Saves that are still being written are finished before a graphics card failure ends the game (`recompdev#625`).
   - The picture no longer flashes when the phone is opened or closed; `LARP_PHONE_EXPOSURE=0` turns that off (`recompdev#632`).

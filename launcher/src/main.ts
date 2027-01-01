@@ -32,6 +32,7 @@ import type { FgMaker, FgMode, OptiCard, OptiInput, OptiOutput } from './frame-g
 import { externalFields, externalUsed, xemfgOwnChain } from './external-settings'
 import type { ExternalField, ExternalSettings, ExternalTool } from './external-settings'
 import { MODEL_PAIRS, modelChange, modelNow } from './model-choice'
+import { tabForKey } from './tab-keys.js'
 import { foldSection, settingsLayout, tabKeys } from './settings-layout'
 import {
   ANR_GET, ANR_NATIVE_ONLY, ANR_NOT_INT8, ANR_ONE_MODEL, ANR_ONLY_ABOVE_4X,
@@ -9219,27 +9220,12 @@ function wireEvents(): void {
       return
     }
 
-    if (!(event.target instanceof HTMLElement) || !event.target.closest('.rail-nav[role="tablist"]')) return
-    const tabIds = TABS.map(t => t.id)
-    const index = tabIds.indexOf(tab)
-    switch (event.key) {
-      case 'ArrowUp':
-      case 'ArrowLeft':
-        selectTab(tabIds[(index + tabIds.length - 1) % tabIds.length], true)
-        break
-      case 'ArrowDown':
-      case 'ArrowRight':
-        selectTab(tabIds[(index + 1) % tabIds.length], true)
-        break
-      case 'Home':
-        selectTab(tabIds[0], true)
-        break
-      case 'End':
-        selectTab(tabIds[tabIds.length - 1], true)
-        break
-      default:
-        return
-    }
+    if (!(event.target instanceof HTMLElement) || event.ctrlKey || event.altKey || event.metaKey) return
+    const from = event.target.closest<HTMLElement>('.top-tabs[role="tablist"] [data-tab]')
+    if (!from) return
+    const to = tabForKey(event.key, TABS.findIndex(t => t.id === from.dataset.tab), TABS.length)
+    if (to < 0) return
+    selectTab(TABS[to].id, true)
     event.preventDefault()
   }, true)
 
