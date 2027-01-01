@@ -142,7 +142,9 @@ void gbufferFull(uint3 id : SV_DispatchThreadID)
     float z = linearDepth(id.xy, c8, c68);
     float4 t = normalTex.Load(int3(id.xy, 0));
     uint at = OFF_FG + (id.y * f.x + id.x) * 16u;
-    world.Store3(at, uint3(asuint(z), z > 0.0 ? packNormal(decodeOct24(t.xyz)) : 0u, uint(saturate(t.w) * 255.0 + 0.5)));
+    // (Bit 8 of the third word, for a pixel without a second layer, which has that one's normal there: the title's stencil
+    // has 8. That is what lets light through, and where its lighting takes the place for indoors whatever else says.)
+    world.Store3(at, uint3(asuint(z), z > 0.0 ? packNormal(decodeOct24(t.xyz)) : 0u, uint(saturate(t.w) * 255.0 + 0.5) | ((sorts.Load(int3(id.xy, 0)).y & 8u) ? 256u : 0u)));
     // How open the place is: "wideCone" kept it before it changed it.
     uint3 c = uint3(saturate(bentTex.Load(int3(id.xy, 0)).xyz) * 255.0 + 0.5);
     uint cone = (world.Load(OFF_PATH + 392u) & 4u) ? world.Load(at + 12u) & 0xffffffu : c.x | c.y << 8 | c.z << 16;
@@ -173,7 +175,8 @@ void paint(uint3 id : SV_DispatchThreadID)
         // Leaves and curtains are told before they are lit ("leaves"), not only after
         // ("putLight"): when the camera turns they come to tiles that had none, and
         // were lit there for a frame as a wall is, in squares.
-        world.Store(OFF_LEAF + ((id.y >> 3) * ((f.x + 7u) >> 3) + (id.x >> 3)) * 4u, world.Load(0));
+        uint tile = OFF_LEAF + ((id.y >> 3) * ((f.x + 7u) >> 3) + (id.x >> 3)) * 4u;
+        world.Store(tile, (world.Load(tile) & 0xffff0000u) | leafStamp(world.Load(0)));
         return;
     }
     float4 t = layer.Load(int3(id.xy, 0));
