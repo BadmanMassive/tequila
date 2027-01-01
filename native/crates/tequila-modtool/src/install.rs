@@ -56,7 +56,7 @@ const PROTECTED: [&str; 7] = [
 ];
 const ANCHORS: [&str; 4] = ["mods", "plugins", "scripts", "profiles"];
 /// Data that mods keep beside themselves. At the top of a package only the first `SETTINGS` of these are taken.
-const SUPPORT: [&str; 43] = [
+const SUPPORT: [&str; 62] = [
     "ini",
     "json",
     "tsv",
@@ -100,6 +100,25 @@ const SUPPORT: [&str; 43] = [
     "rpf",
     "pack",
     "meta",
+    "ttpf",
+    "costume",
+    "zdd",
+    "ztd",
+    "zbn",
+    "zcd",
+    "zft",
+    "zpt",
+    "zvr",
+    "zmap",
+    "zfd",
+    "zmmd",
+    "zmt",
+    "panim",
+    "mp3",
+    "flac",
+    "opus",
+    "rel",
+    "webp",
 ];
 const SETTINGS: usize = 6;
 /// What `remove` takes out of a mod folder.
@@ -1868,6 +1887,21 @@ mod tests {
         let mut expected = files.to_vec();
         expected.sort_unstable();
         assert_eq!(temp.files(), expected);
+    }
+
+    #[test]
+    fn costume_mod_files_are_installed() {
+        let temp = Temp::new("costume");
+        let files = [
+            "mods/doom/doom.costume",
+            "mods/doom/doom_body.ttpf",
+            "mods/doom/doom_open.costume",
+        ];
+        let zip = temp.zip("doom.zip", &files.map(|name| (name, b"x".as_slice())));
+        let report = install(&temp.root(), &[zip], true);
+        assert!(report.applied, "{report:?}");
+        assert!(report.items.iter().all(|i| i.action == Action::Add));
+        assert_eq!(temp.files(), files);
     }
 
     #[test]
