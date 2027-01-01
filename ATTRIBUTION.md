@@ -343,3 +343,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Native resolution
+
+Tequila Native’s `render/true_native.rs` follows **EngineHook** (`SavageCore/EngineHook` at `d20f72b` and `Volteone/EngineHook-Revamped` at `8246067`,
+GPL-3.0-or-later) for the temporal technique’s scene and output scales and the verified `technique_scales` site. It uses Tequila’s existing
+upscaler selection and frame reset derived from **Darner** (GPL-3.0-or-later).
