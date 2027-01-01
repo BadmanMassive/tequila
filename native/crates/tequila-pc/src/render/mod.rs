@@ -82,6 +82,7 @@ mod finished;
 mod gbuffer_fast;
 mod gdeflate_store;
 pub(crate) mod gdeflate_loader;
+pub mod gdeflate_encode;
 pub mod generate;
 mod given_back;
 pub(crate) mod files;

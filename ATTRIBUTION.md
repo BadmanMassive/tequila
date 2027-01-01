@@ -393,3 +393,5 @@ The software-only shader tests in **EngineHook** ([SavageCore/EngineHook](https:
 WARP dispatch and draw tests, and output readback. Tequila's implementation compares two compiled programs using
 reflected layouts and deterministic inputs. Credit also goes to Gamerviciado and the Darner contributors for
 related work in this project family. These upstream projects are licensed under GPL-3.0-or-later.
+## Native DirectStorage conversion
+The optional encoder in `native/crates/tequila-pc/src/render/gdeflate_encode.rs` follows **EngineHook** (`SavageCore/EngineHook` at `d20f72b`, GPL-3.0-or-later) for the DirectStorage codec, copyable texture footprints and resumable archive-piece conversion. **EngineHook Revamped** (`Volteone/EngineHook-Revamped` at `8246067`, GPL-3.0-or-later) informed the distinction between bounded on-demand work and full conversion in `dstorage/tern.rs`. Credit also goes to the EngineHook community, including **Gamerviciado**, and to **Darner** by TrustNo1 and contributors for upstream work (GPL-3.0-or-later).
