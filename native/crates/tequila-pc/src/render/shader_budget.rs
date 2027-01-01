@@ -8,8 +8,6 @@
 //!
 //! Nothing here holds or frees an object. [`plan_evictions`] answers with keys; the caller takes those entries out of its maps while it holds its
 //! locks, and drops their COM objects after it has released them.
-// Nothing calls this until the pipeline cache is wired to it.
-#![cfg_attr(not(test), allow(dead_code))]
 
 /// What the driver keeps if its profile says nothing.
 pub(super) const DEFAULT_HEAP_BYTES: u64 = 512 << 20;

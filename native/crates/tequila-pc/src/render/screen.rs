@@ -505,6 +505,12 @@ impl State {
                     tracing::warn!(why, "PC renderer: overlay prewarm failed; falling back to lazy init");
                 }
                 let make = |owner| Chain::new(&self.device, queue, window, size, shown, owner, dlss);
+                if hands != Hands::Windows {
+                    crate::settings::trial_begin(crate::settings::trials::Group::FrameGen);
+                    if let Some(card) = super::card::get() {
+                        super::driver_profile::recheck_driver_fg_multiplier_now(card.vendor, &card.device, generate::asked().0 > 0);
+                    }
+                }
                 self.chain = Some(make_chain(hands, make, streamline::leave)?);
                 window
             }
@@ -529,6 +535,12 @@ impl State {
             chain.change(&self.device, size, shown, &mut self.pass, &mut self.sheets)?;
         }
         if let Some(through) = chain.streamline.as_mut().filter(|t| t.is_news(dlss)) {
+            if dlss {
+                crate::settings::trial_begin(crate::settings::trials::Group::FrameGen);
+                if let Some(card) = super::card::get() {
+                    super::driver_profile::recheck_driver_fg_multiplier_now(card.vendor, &card.device, generate::asked().0 > 0);
+                }
+            }
             let _its = lock(&turn);
             through.asked(dlss);
         }
@@ -737,10 +749,23 @@ impl State {
             more = through.presented(told, done.is_ok());
         }
         done?;
+        presented(more > 0);
         frames::given_with(more);
         super::rr::sync_glass_rays();
         self.shown += 1;
         Ok(true)
+    }
+}
+
+/// Records one real present for startup trial rollback and periodically re-checks NVIDIA's FG multiplier override.
+pub(super) fn presented(fg_ran: bool) {
+    static LAST_EVAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let eval = super::dlss::evaluated();
+    let upscaler_ran = LAST_EVAL.swap(eval, std::sync::atomic::Ordering::Relaxed) != eval;
+    crate::settings::trial_tick_present(crate::settings::trials::Group::Upscaler, upscaler_ran);
+    crate::settings::trial_tick_present(crate::settings::trials::Group::FrameGen, fg_ran);
+    if let Some(card) = super::card::get() {
+        super::driver_profile::maybe_recheck_driver_fg_multiplier(card.vendor, &card.device, fg_ran || generate::asked().0 > 0);
     }
 }
 

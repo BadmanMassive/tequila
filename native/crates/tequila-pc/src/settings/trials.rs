@@ -6,9 +6,6 @@
 //!
 //! [`TrialsState`] is the whole of the rules and touches no file and no environment; [`Trials`] keeps it on disk.
 
-// Until the renderer is wired to it.
-#![allow(dead_code)]
-
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};

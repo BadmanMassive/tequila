@@ -8,6 +8,7 @@
 //! The separate ReBAR profile request can take effect on a later launch. Its size setting is
 //! a minimum we request, not a guarantee that a particular GPU_UPLOAD allocation will fit.
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Once, OnceLock};
 
 use windows::Win32::Graphics::Direct3D12::ID3D12Device;
@@ -238,6 +239,39 @@ fn fg_calls(vendor: u32) -> Option<FgCalls> {
 fn fg_refused(why: &str) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| tracing::warn!("PC renderer: could not check or clear the driver's frame generation multiplier: {why}"));
+}
+
+/// The driver can force a multiplier at any time, so it is looked for again after this many frames.
+pub(crate) const FG_RECHECK_INTERVAL_FRAMES: u32 = 120;
+
+/// Frames left until the next look.
+static FG_RECHECK_COUNTDOWN: AtomicU32 = AtomicU32::new(FG_RECHECK_INTERVAL_FRAMES);
+
+/// Counts one frame. True when the interval has run out, which starts it again.
+fn fg_recheck_due(countdown: &AtomicU32) -> bool {
+    let next = |left| if left <= 1 { FG_RECHECK_INTERVAL_FRAMES } else { left - 1 };
+    // (The closure always gives a value, so the update cannot fail.)
+    countdown.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| Some(next(left))).is_ok_and(|left| left <= 1)
+}
+
+/// For every frame: asks the driver only once in [`FG_RECHECK_INTERVAL_FRAMES`]. Frames with `fg_active` (this program's own frame generation, whose
+/// multiplier the driver may report) are neither counted nor looked at. The multiplier that was cleared, if one was.
+#[allow(dead_code)]
+pub(crate) fn maybe_recheck_driver_fg_multiplier(vendor: u32, device: &ID3D12Device, fg_active: bool) -> Option<u32> {
+    if fg_active || !fg_recheck_due(&FG_RECHECK_COUNTDOWN) {
+        return None;
+    }
+    clear_driver_fg_multiplier(vendor, device)
+}
+
+/// For when frame generation starts or is switched: starts the interval again and, unless `fg_active`, clears at once.
+#[allow(dead_code)]
+pub(crate) fn recheck_driver_fg_multiplier_now(vendor: u32, device: &ID3D12Device, fg_active: bool) -> Option<u32> {
+    FG_RECHECK_COUNTDOWN.store(FG_RECHECK_INTERVAL_FRAMES, Ordering::Relaxed);
+    if fg_active {
+        return None;
+    }
+    clear_driver_fg_multiplier(vendor, device)
 }
 
 /// The number of frames the driver says it shows for each one drawn (1: no more than drawn). None if it cannot be asked.
@@ -577,6 +611,20 @@ mod tests {
             |_| 0,
         );
         assert!(matches!(cleared, Ok(Some((3, 8333)))));
+    }
+
+    #[test]
+    fn the_driver_is_asked_again_once_an_interval() {
+        let countdown = AtomicU32::new(FG_RECHECK_INTERVAL_FRAMES);
+        for _ in 0..2 {
+            assert!((1..FG_RECHECK_INTERVAL_FRAMES).all(|_| !fg_recheck_due(&countdown)));
+            assert_eq!(countdown.load(Ordering::Relaxed), 1);
+            assert!(fg_recheck_due(&countdown));
+            assert_eq!(countdown.load(Ordering::Relaxed), FG_RECHECK_INTERVAL_FRAMES);
+        }
+        countdown.store(0, Ordering::Relaxed);
+        assert!(fg_recheck_due(&countdown));
+        assert_eq!(countdown.load(Ordering::Relaxed), FG_RECHECK_INTERVAL_FRAMES);
     }
 
     #[test]

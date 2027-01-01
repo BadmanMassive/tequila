@@ -150,6 +150,7 @@ fn end_then(why: &str, then: impl FnOnce() + Send + 'static) {
         }
         in_good_order();
         last_things();
+        crate::settings::trial_clean_exit();
         then();
         gone(0);
     };
@@ -204,6 +205,7 @@ extern "system" fn leave(code: i32) -> ! {
     tracing::info!("the game ends itself ({code}), asked at {}", from());
     if code == 0 {
         in_good_order();
+        crate::settings::trial_clean_exit();
     }
     last_things();
     gone(code as u32)

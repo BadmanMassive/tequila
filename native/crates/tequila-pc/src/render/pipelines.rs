@@ -340,6 +340,11 @@ pub(super) const ROOMY: u64 = 2 << 30;
 
 /// So many turns a state stays at least after a draw wanted it.
 pub(crate) const STAYS: u32 = 60;
+/// A turn is a second or so: what a turn counts for where the shader budget wants milliseconds.
+const TURN_MS: u64 = 1_000;
+/// The estimate of what a state no draw ever wanted fills of the driver's shader heap. One that was drawn with fills
+/// [`super::shader_budget::ESTIMATED_STATE_BYTES`].
+const UNDRAWN_STATE_BYTES: u64 = 100_000;
 
 /// How memory was ([`Pipelines::turn`]). While it is short no state goes on a PC with more than 20 GB: the driver does not give the memory of one back to
 /// Windows, and each that is wanted later comes from disk while a frame waits for it. (On a PC with 32 GB and other programs beside the game 6,924 of them
@@ -721,6 +726,8 @@ struct Shared {
     /// States taken away, and when: lists begun before that may still have them.
     going: Mutex<VecDeque<Retired>>,
     gone: AtomicU64,
+    /// [`super::shader_budget::Plan::retry_floor`] of the last plan.
+    retry_floor: AtomicU64,
     /// Who makes something ahead now, and [`Stats::raised`].
     makers: Mutex<Vec<Maker>>,
     raised: AtomicU64,
@@ -879,6 +886,7 @@ impl Pipelines {
             there: Mutex::default(),
             going: Mutex::default(),
             gone: AtomicU64::new(0),
+            retry_floor: AtomicU64::new(0),
             makers: Mutex::default(),
             raised: AtomicU64::new(0),
         });
@@ -1133,7 +1141,7 @@ impl Pipelines {
     }
 
     /// How many states may stay in this turn, `count` being there. Sees to it that memory goes back where it can when it gets short.
-    fn stay_now(&self, count: usize, free: u64, all_stay: bool) -> usize {
+    fn stay_now(&self, count: usize, free: u64, all_stay: bool, heap_mib: Option<u32>) -> usize {
         let mut s = lock(&self.shortage);
         if s.look(free) {
             crate::system::trim::pressed();
@@ -1142,7 +1150,7 @@ impl Pipelines {
             }
         }
         drop(s);
-        let most = super::shader_budget::states_allowed(self.most, crate::rows::shader_heap());
+        let most = super::shader_budget::states_allowed(self.most, heap_mib);
         if !all_stay && count > KEPT.min(most) && (1..ROOMY / 2).contains(&free) { KEPT.min(most) } else { most }
     }
 
@@ -1151,7 +1159,8 @@ impl Pipelines {
         made.want(self.shared.turn.load(Ordering::Relaxed))
     }
 
-    /// A turn is over (a second or so). When there are too many states, those nobody wanted for longest are taken away; and those taken away
+    /// A turn is over (a second or so). When there are too many states, or they fill too much of the driver's shader heap
+    /// ([`super::shader_budget`]), those nobody wanted for longest are taken away; and those taken away
     /// earlier are given back to the driver as soon as `through` says that the card is through with all lists begun before a time.
     ///
     /// # Safety
@@ -1166,6 +1175,16 @@ impl Pipelines {
     /// # Safety
     /// As for [`Self::turn`].
     unsafe fn turn_with(&self, through: &dyn Fn(Instant) -> bool, free_now: u64, all_stay: bool) -> u32 {
+        // SAFETY: the caller's.
+        unsafe { self.turn_in(through, free_now, all_stay, crate::rows::shader_heap()) }
+    }
+
+    /// [`Self::turn_with`] with a driver shader heap of `heap_mib`. None: its size is not known, and only the count limits.
+    ///
+    /// # Safety
+    /// As for [`Self::turn`].
+    unsafe fn turn_in(&self, through: &dyn Fn(Instant) -> bool, free_now: u64, all_stay: bool, heap_mib: Option<u32>) -> u32 {
+        use super::shader_budget::{self, Candidate};
         /// So many at a time: this goes on beside the game.
         const AT_A_TIME: usize = 256;
         let s = &*self.shared;
@@ -1181,42 +1200,77 @@ impl Pipelines {
             drop(free);
         }
         let count = lock(&s.there).len();
-        let most = self.stay_now(count, free_now, all_stay);
+        let most = self.stay_now(count, free_now, all_stay, heap_mib);
         // (Only while memory is short: with enough of it the limit is for all of them, as ever.)
         let compute_stays = self.compute_stays && !all_stay && (1..ROOMY / 2).contains(&free_now);
         let count = if compute_stays { lock(&s.there).iter().filter(|m| !m.is_compute()).count() } else { count };
-        if count <= most || now <= STAYS || ALL_STAY.load(Ordering::Relaxed) {
+        if (count <= most && heap_mib.is_none()) || now <= STAYS || ALL_STAY.load(Ordering::Relaxed) {
             return now;
         }
-        // (Some more than need be, or every new one would bring the next look at all of them.)
-        let over = (count - most + most / 16).min(AT_A_TIME);
         let until = now - STAYS;
+        let may_go = |m: &Made, last: u32| {
+            last <= until && (last == 0 || !self.drawn) && !(self.keep_graphics && !m.is_compute()) && !(compute_stays && m.is_compute())
+        };
         let mut there = std::mem::take(&mut *lock(&s.there));
-        let mut idle: Vec<(u32, usize)> = there
-            .iter()
-            .enumerate()
-            .map(|(i, m)| {
+        // Indices into `there`.
+        let mut going: Vec<usize> = Vec::new();
+        if count > most {
+            // (Some more than need be, or every new one would bring the next look at all of them.)
+            let over = (count - most + most / 16).min(AT_A_TIME);
+            let mut idle: Vec<(u32, usize)> = there
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| {
+                    let last = m.last.load(Ordering::Relaxed);
+                    // Speculative preloads are appended after drawn.bin/often.bin; evict the
+                    // highest-index unused entries first so startup-named gameplay PSOs stay resident.
+                    may_go(m, last).then_some((last, if last == 0 { usize::MAX - i } else { i }))
+                })
+                .collect();
+            going.extend(oldest(&mut idle, over).iter().map(|&(last, key)| if last == 0 { usize::MAX - key } else { key }));
+        }
+        if let Some(mib) = heap_mib {
+            let candidate = |(i, m): (usize, &Arc<Made>)| {
                 let last = m.last.load(Ordering::Relaxed);
-                // Speculative preloads are appended after drawn.bin/often.bin; evict the
-                // highest-index unused entries first so startup-named gameplay PSOs stay resident.
-                let key = if last == 0 { usize::MAX - i } else { i };
-                (last, key)
-            })
-            .filter(|&(last, key)| {
-                let i = if last == 0 { usize::MAX - key } else { key };
-                last <= until && (last == 0 || !self.drawn) && !(self.keep_graphics && !there[i].is_compute()) && !(compute_stays && there[i].is_compute())
-            })
-            .collect();
-        let (mut went, states): (Vec<usize>, Vec<_>) = oldest(&mut idle, over)
-            .iter()
-            .filter_map(|&(last, key)| {
-                let i = if last == 0 { usize::MAX - key } else { key };
-                Some((i, there[i].take(until)?))
-            })
+                Candidate {
+                    key: i,
+                    bytes: if last == 0 { UNDRAWN_STATE_BYTES } else { shader_budget::ESTIMATED_STATE_BYTES },
+                    last_used_ms: u64::from(last) * TURN_MS,
+                    evictable: may_go(m, last),
+                }
+            };
+            // The planner keeps this order among equals: as above, unused ones from the highest index, the others from the lowest.
+            let unused = there.iter().enumerate().rev().filter(|(_, m)| m.last.load(Ordering::Relaxed) == 0);
+            let used = there.iter().enumerate().filter(|(_, m)| m.last.load(Ordering::Relaxed) != 0);
+            let candidates: Vec<_> = unused.chain(used).map(candidate).collect();
+            let plan = shader_budget::plan_evictions(
+                &candidates,
+                candidates.iter().map(|c| c.bytes).sum(),
+                shader_budget::budget_of(shader_budget::heap_limit(Some(u64::from(mib) << 20), 0)),
+                s.retry_floor.load(Ordering::Relaxed),
+                u64::from(now) * TURN_MS,
+                shader_budget::DEFAULT_IDLE_MS,
+            );
+            // A plan cut short says nothing about what will be left.
+            let floor = if plan.evict.len() > AT_A_TIME { 0 } else { plan.retry_floor };
+            s.retry_floor.store(floor, Ordering::Relaxed);
+            going.extend(plan.evict.into_iter().take(AT_A_TIME));
+            // Both limits take from the same order, so together they are no more than the larger of the two.
+            going.sort_unstable();
+            going.dedup();
+        }
+        let (mut went, states): (Vec<usize>, Vec<_>) = going
+            .into_iter()
+            .filter_map(|i| Some((i, there[i].take(until)?)))
             .unzip();
         went.sort_unstable();
         went.iter().rev().for_each(|&i| drop(there.swap_remove(i)));
-        lock(&s.there).append(&mut there);
+        {
+            // (Those made meanwhile go behind: the order says which unused ones go first.)
+            let mut all = lock(&s.there);
+            there.append(&mut all);
+            *all = there;
+        }
         if !states.is_empty() {
             s.gone.fetch_add(states.len() as u64, Ordering::AcqRel);
             lock(&s.going).push_back((Instant::now(), states));
@@ -3518,6 +3572,32 @@ pub(crate) mod tests {
         turns(2 * STAYS);
         assert!(gfx.iter().all(|m| m.state().is_some()), "warmed graphics pipelines stay resident even with last == 0");
         assert!(compute.state().is_none(), "compute pipelines still follow normal eviction when idle");
+    }
+
+    #[test]
+    fn a_turn_keeps_within_the_shader_budget_by_least_recent_use() {
+        let (Some(device), Some(pack)) = (device(), small_pack("budget")) else { return };
+        let pipelines = Pipelines::new(&device, pack, 1).unwrap();
+        let all = [0, 1, 2, 3].map(|sample_mask| pipelines.prepare(&described(V_TRIANGLE, None, Graphics { sample_mask, ..depth_alone() }), false));
+        assert!(all.iter().all(|m| m.wait(Duration::from_secs(20)).is_some()));
+        counted(&pipelines, 4);
+        // SAFETY: nothing here has a state in a list.
+        let turn = |heap| _ = unsafe { pipelines.turn_in(&|_| false, 8 << 30, false, heap) };
+        let there = || all.each_ref().map(|m| m.state().is_some());
+        // The third was wanted a turn before the others.
+        assert!(pipelines.want(&all[2]));
+        turn(None);
+        assert!([0, 1, 3].iter().all(|&i| pipelines.want(&all[i])));
+        (0..2 * STAYS).for_each(|_| turn(None));
+        assert_eq!(there(), [true; 4], "no heap size, no budget");
+        // 3 MiB: room for four by count, but four drawn ones are above the low mark of the budget. One has to go.
+        assert_eq!(super::super::shader_budget::states_allowed(KEPT, Some(3)), 4);
+        turn(Some(3));
+        assert_eq!(there(), [true, true, false, true]);
+        turn(Some(3));
+        assert_eq!((there(), pipelines.stats().gone), ([true, true, false, true], 1));
+        // It waits for the card like any other.
+        assert_eq!(lock(&pipelines.shared.going).iter().map(|g| g.1.len()).sum::<usize>(), 1);
     }
 
     /// Three that draw and two that compute, none ever wanted, with room for one: which are there after a while with so much memory free.
