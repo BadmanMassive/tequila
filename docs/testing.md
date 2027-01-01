@@ -120,13 +120,37 @@ Of 22 whole runs of `tequila-pc` that went through with the device there, unless
 | `cold_keep_hands_off_only_temporary_states_after_copying_their_blobs` | Fixed: it compared the bytes of two blobs of one state, of which NVIDIA's driver leaves four as the memory was, with a checksum over them. It now asks Direct3D whose a blob is. Before, on v1.1.0: 7 of 10 alone |
 | `many_rows_at_once_lie_where_they_should_and_go_again` | A worker thread had not come far enough yet. 9 of 22 |
 | `what_is_left_goes_on_beside_the_game` | All 24 pipelines were made before it could be told to stop. 8 of 22, and alone too: 14 of 108 |
-| `exact_wake_with_dekker_fence_never_loses_a_wake_under_contention` (`engine::futex`) | `a sleeping worker missed queued work`. 2 of 22. Not looked into: whether only the test is at fault is open |
+| `exact_wake_with_dekker_fence_never_loses_a_wake_under_contention` (`engine::futex`) | `a sleeping worker missed queued work`. 2 of 22. Corrected: the test was at fault, see below |
 | `a_contact_sheet_shows_what_is_in_the_textures` | The picture it wants to read is not there. 2 of 22, passed alone |
 | `neither_a_late_list_nor_a_pending_mapping_can_age_out` | 2 of 22, passed alone |
 | `they_go_in_only_over_the_code_...` (`tick_4dcd`), `rollback_restores_every_other_site_...` (`audio_cmd_ring`), `direct_lists_keep_queue_boundaries_...` (`streamed_geom_eh`) | No free page near the test's own image (`no free page near`, `NoRoom`). Each 1 of 22, passed alone |
 | `a_thread_that_stands_still_keeps_its_number`, `nothing_stays_behind_when_the_program_ends`, `a_state_somebody_draws_with_does_not_go`, `structures_compaction_and_retired_scratch_...`, `a_list_says_how_long_the_card_took_...`, `the_titles_processor_finds_what_the_card_wrote`, `an_upscaler_mode_chosen_in_f10_...` | Each 1 of 22. Not looked into |
 | `fast_startup_auto_claim_binds_free_pad_once_without_a_press` (`tequila-input`) | 2 of 6 |
 | `the_longest_wait_for_the_card_counts` | Reads a value that is one for the whole process. 1 of 6 |
+
+**`exact_wake_with_dekker_fence_never_loses_a_wake_under_contention`** called a wake lost when one worker had returned from `park_timeout` twice and older work was still there. No wake was lost:
+
+- In all 6 failures that were measured, the work lay with other workers that were awake already (5 or 6 where the log shows it), and they took all of it. The worker in question was left asleep for the check, and nobody had to wake it.
+- It had not waited its 200 ms either, but a few microseconds. `WaitOnAddress`, on which `park` is built, also returns when somebody wakes another address of the same 128 groups (address / 32) in the process. Measured with words that nobody changes: 15 of 15 sleepers in a group that was being woken returned early, and 0 of 273 in other groups. So it failed only beside other tests.
+- For the game this is harmless: a worker that gets up for nothing looks for work and sleeps again. The wake does not go to the neighbour instead of its own sleeper (0 of 14 million).
+
+The test now goes by what the workers say and not by time: a wake is lost when there is work and every worker sleeps after a last look that found none. Measured in debug builds, the starts of whole runs without `render::`, three at a time:
+
+| | Failed | Workers woken in a run (median) |
+| --- | --- | --- |
+| Before | 13 of 300 | 512 to 800, and none at all in 43 runs |
+| After | 0 of 300 | about 30,000 |
+
+It also finds more. With `wake_exact` broken on purpose, in a copy of both outside the crate:
+
+| Fault | Before | After |
+| --- | --- | --- |
+| Without the fence, optimized | 0 of 100 | 33 of 60 |
+| Without the fence, debug | 0 of 100 | 4 of 60 |
+| One wake too few | 0 of 20 | 24 of 24 |
+| One `unpark` in 200 left out | 1 of 20 | 24 of 24 |
+
+With the fence, 96 million single wakes at the moment workers go to sleep lost none.
 
 ## The launcher
 
