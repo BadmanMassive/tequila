@@ -19,7 +19,7 @@ import { createReleaseNotesPage } from './release-notes-page'
 import { askBeforeReset } from './reset-dialog'
 import { askForTestPassword } from './test-lock-dialog'
 import { askBeforePrebuild } from './fast-stream-dialog'
-import { allowsNative, parseResolution, recommendedPresetFor, upscalerModeChoices } from './preset'
+import { allowsNative, parseResolution, presetMatches, recommendedPresetFor, upscalerModeChoices } from './preset'
 import { asyncComputeNote, withoutAsyncOn } from './async-compute'
 import { agreeMultiplier, optiscalerFollows } from './optiscaler-multiplier'
 import { settleMultiplier, xemfgActive } from './xemfg-multiplier'
@@ -3361,22 +3361,13 @@ function exportSettingsDisabled(): boolean {
   return !config.paths.dataDir || presetBusy
 }
 
-function presetActive(presetValues: Values | null): boolean {
-  if (!presetValues) return false
-  const preset = Object.entries(presetValues)
-  // A PS5 Pro file from before Beer RR has no line for it: that is off.
-  return preset.length > 0 && preset.every(([key, value]) =>
-    values[key] === value || (key === 'ray_reconstruction' && value === 'on' && isRayReconstructionOn(values[key])) ||
-    (['beer_rr', 'path_tracing', 'standalone_rtao', 'vipt', 'sharper_textures'].includes(key) && value === 'off' && (values[key] ?? 'default') === 'default'))
-}
-
 function renderPs5ProPills(): string {
   const disabled = presetDisabled() ? ' disabled' : ''
   const undo = hasSettingsBackup
     ? `<button type="button" class="ps5-undo" data-action="restore-settings-backup" title="Restore previous settings" aria-label="Restore previous settings"${disabled}>${icons.revert}</button>`
     : ''
   const pill = (action: string, name: string, presetValues: Values | null, title: string, extraClass = '') =>
-    `<button type="button" class="ps5-pill${extraClass ? ` ${extraClass}` : ''}" data-action="${action}" aria-pressed="${presetActive(presetValues)}" title="${title}"${disabled}><span class="ps5-pill-glyph">${icons.spark}</span><span class="ps5-pill-text">${name}</span></button>`
+    `<button type="button" class="ps5-pill${extraClass ? ` ${extraClass}` : ''}" data-action="${action}" aria-pressed="${presetMatches(values, presetValues)}" title="${title}"${disabled}><span class="ps5-pill-glyph">${icons.spark}</span><span class="ps5-pill-text">${name}</span></button>`
   return `<span class="ps5-sep" aria-hidden="true"></span>${
     pill('apply-ps5-pro-preset', 'PS5 Pro', ps5PresetValues, 'Tuned RTX graphics for 60 FPS with DLSS Quality and Ray Reconstruction. Your current settings are saved first.')
   }${
