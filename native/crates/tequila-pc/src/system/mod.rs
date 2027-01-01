@@ -7,6 +7,7 @@ mod bars;
 pub(crate) mod comfort;
 pub(crate) mod ending;
 mod files;
+pub(crate) use files::has_modded_ttpf;
 mod heap_check;
 mod heap_watch;
 mod icon;

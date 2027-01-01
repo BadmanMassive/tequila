@@ -31,7 +31,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority,
 
 use super::{files_tiles, limit};
 
-fn enabled() -> bool {
+pub(crate) fn enabled() -> bool {
     std::env::var_os("LARP_PC_GDEFLATE_ENCODE").is_some_and(|v| v == "1")
 }
 
@@ -66,7 +66,7 @@ impl Drop for Module {
     }
 }
 
-struct Codec {
+pub(crate) struct Codec {
     // Fields drop in declaration order. Release the COM object before either DLL.
     object: IUnknown,
     _loader: Option<Module>,
@@ -74,7 +74,7 @@ struct Codec {
 }
 
 impl Codec {
-    fn open(dir: &Path) -> Option<Self> {
+    pub(crate) fn open(dir: &Path) -> Option<Self> {
         type Create = unsafe extern "system" fn(u8, u32, *const GUID, *mut *mut c_void) -> HRESULT;
         const IID: GUID = GUID::from_u128(0x84ef5121_9b43_4d03_b5c1_cc34606b262d);
         let core = Module::load(dir, "dstoragecore.dll")?;
@@ -106,7 +106,7 @@ impl Codec {
         unsafe { &**self.object.as_raw().cast::<*const Methods>() }
     }
 
-    fn compress(&mut self, bytes: &[u8], level: i32) -> io::Result<Vec<u8>> {
+    pub(crate) fn compress(&mut self, bytes: &[u8], level: i32) -> io::Result<Vec<u8>> {
         let this = self.object.as_raw();
         let methods = self.methods();
         // SAFETY: live, exclusively used codec, validated nonempty request.

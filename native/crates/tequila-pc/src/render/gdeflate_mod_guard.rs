@@ -58,6 +58,39 @@ impl Source {
     }
 }
 
+/// Whether streamed `.ttpf` textures are clean to read/write in the Fast-Stream Cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextureGuard {
+    /// No active texture mods affect `.ttpf` pools; mix this mod-order digest into every cache key.
+    Clean([u8; 32]),
+    /// Fail closed: guard inactive, VISE/DGTX/storage client active, or a `.ttpf` file is replaced/overlaid.
+    Blocked,
+}
+
+impl Guard {
+    fn texture_state(&self, storage_client: bool, modded_ttpf: bool) -> TextureGuard {
+        if self.textures
+            || storage_client
+            || modded_ttpf
+            || self.loose.iter().any(|k| k.ends_with(".ttpf"))
+            || self.archives.keys().any(|k| k.ends_with(".ttpf"))
+        {
+            TextureGuard::Blocked
+        } else {
+            TextureGuard::Clean(self.order)
+        }
+    }
+}
+
+/// Live admission check for `.ttpf` textures in the Fast-Stream Cache.
+/// Fails closed if `start()` did not succeed or if any texture mod is active.
+pub(crate) fn texture_state() -> TextureGuard {
+    let Some(guard) = ACTIVE.get() else {
+        return TextureGuard::Blocked;
+    };
+    guard.texture_state(crate::system::storage::client_connected(), crate::system::has_modded_ttpf())
+}
+
 /// A title file name, before hashing. A host path (including a profile's
 /// redirected file), unknown drive or unresolved source is never stock.
 pub fn open(name: &str) -> Option<Source> {

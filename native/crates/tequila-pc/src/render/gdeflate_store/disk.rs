@@ -33,6 +33,13 @@ pub(super) fn segment_id(name: &str) -> Option<u64> {
     name.strip_prefix("gdeflate-v1-")?.strip_suffix(".data")?.parse().ok()
 }
 
+/// Share mode allowing concurrent DirectStorage reads and background deletion/rename.
+const SHARE_ALL: u32 = 1 | 2 | 4;
+
+fn is_sharing_violation(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(32) || e.kind() == ErrorKind::PermissionDenied
+}
+
 struct Room {
     segment: Arc<Segment>,
     /// The file's length in whole pages, and what of it is named.
@@ -60,10 +67,14 @@ pub(super) struct Disk {
     journal: Option<File>,
     journal_len: u64,
     rooms: BTreeMap<u64, Room>,
+    /// When true (all live `Store` instances), published segments are sealed immediately on flush
+    /// and never reopened for write so DirectStorage `OpenFile` (`FILE_SHARE_READ`) never hits a sharing violation.
+    seal_on_commit: bool,
     /// The segment that is appended to. Nothing else is ever written to.
     active: Option<u64>,
-    /// A segment's file with bytes in it that were not flushed.
-    unflushed: Option<Arc<File>>,
+    /// Open write handle for `active` during a commit; closed on `flush_data()` before `publish()`
+    /// so DirectStorage `OpenFile` never hits a sharing violation on published segments.
+    active_writer: Option<(u64, File)>,
     next: u64,
     live: BTreeMap<Key, Arc<Slot>>,
     live_bytes: u64,
@@ -168,8 +179,9 @@ impl Disk {
             journal: Some(journal),
             journal_len: found.end,
             rooms: BTreeMap::new(),
+            seal_on_commit: limits.seal_on_commit,
             active: None,
-            unflushed: None,
+            active_writer: None,
             next,
             live: BTreeMap::new(),
             live_bytes: 0,
@@ -217,15 +229,20 @@ impl Disk {
                 self.remove_file(path, pages(len));
                 continue;
             };
-            let file = OpenOptions::new().read(true).write(true).open(&path)?;
             if len > end {
+                let file = OpenOptions::new().read(true).write(true).share_mode(SHARE_ALL).open(&path)?;
                 file.set_len(end)?;
             }
+            let file = OpenOptions::new().read(true).share_mode(SHARE_ALL).open(&path)?;
             let len = pages(end);
             self.held += len;
             self.rooms.insert(id, Room { segment: Arc::new(Segment::new(id, path, file)), len, live: 0 });
         }
-        self.active = self.rooms.iter().next_back().filter(|(_, room)| room.len < self.limits.segment).map(|(id, _)| *id);
+        self.active = if self.seal_on_commit {
+            None
+        } else {
+            self.rooms.iter().next_back().filter(|(_, room)| room.len < self.limits.segment).map(|(id, _)| *id)
+        };
         Ok(())
     }
 
@@ -277,36 +294,62 @@ impl Disk {
     /// Writes one payload behind the others. Nothing names it yet.
     fn append(&mut self, bytes: &[u8]) -> io::Result<(Arc<Segment>, u64)> {
         let size = pages(bytes.len() as u64);
-        if self.active.and_then(|id| self.rooms.get(&id)).is_none_or(|room| room.len + size > self.limits.segment) {
+        let need_new = match self.active.and_then(|id| self.rooms.get(&id)) {
+            Some(room) if room.len + size <= self.limits.segment => {
+                if self.active_writer.as_ref().is_none_or(|(w, _)| *w != room.segment.id) {
+                    match OpenOptions::new().read(true).write(true).share_mode(SHARE_ALL).open(&room.segment.path) {
+                        Ok(writer) => {
+                            self.active_writer = Some((room.segment.id, writer));
+                            false
+                        }
+                        Err(e) if is_sharing_violation(&e) => {
+                            // Another reader (e.g. DirectStorage) holds a read-only share on this segment.
+                            self.active = None;
+                            true
+                        }
+                        Err(e) => return Err(e),
+                    }
+                } else {
+                    false
+                }
+            }
+            _ => true,
+        };
+        if need_new {
             self.flush_data()?;
             let id = self.next;
             let path = self.dir.join(segment_name(id));
-            let file = OpenOptions::new().read(true).write(true).create_new(true).open(&path)?;
+            let writer = OpenOptions::new().read(true).write(true).create_new(true).share_mode(SHARE_ALL).open(&path)?;
+            let reader = OpenOptions::new().read(true).share_mode(SHARE_ALL).open(&path)?;
             self.next += 1;
-            self.rooms.insert(id, Room { segment: Arc::new(Segment::new(id, path, file)), len: 0, live: 0 });
+            self.rooms.insert(id, Room { segment: Arc::new(Segment::new(id, path, reader)), len: 0, live: 0 });
             self.active = Some(id);
+            self.active_writer = Some((id, writer));
         }
         let Some(room) = self.active.and_then(|id| self.rooms.get_mut(&id)) else { return Err(ErrorKind::NotFound.into()) };
-        let Some(file) = room.segment.file() else { return Err(ErrorKind::NotFound.into()) };
+        let Some((_, writer)) = &self.active_writer else { return Err(ErrorKind::NotFound.into()) };
         let at = room.len;
-        let written = write_at(&file, bytes, at);
+        let written = write_at(writer, bytes, at);
         if written.is_err() {
             // What stays of it counts, and nothing more is written to this file.
-            let _ = file.set_len(at);
-            room.len = at.max(pages(file.metadata().map_or(at + size, |m| m.len())));
+            let _ = writer.set_len(at);
+            room.len = at.max(pages(writer.metadata().map_or(at + size, |m| m.len())));
             self.active = None;
+            self.active_writer = None;
         } else {
             room.len += size;
         }
         self.held += room.len - at;
         let segment = room.segment.clone();
-        self.unflushed = Some(file);
         self.grown(0);
         written.map(|()| (segment, at))
     }
 
     fn flush_data(&mut self) -> io::Result<()> {
-        self.unflushed.take().map_or(Ok(()), |file| file.sync_data())
+        if self.seal_on_commit {
+            self.active = None;
+        }
+        self.active_writer.take().map_or(Ok(()), |(_, file)| file.sync_data())
     }
 
     fn append_records(&mut self, records: &[Record], flush: bool) -> io::Result<()> {
@@ -390,7 +433,9 @@ impl Disk {
         if let Some(room) = self.rooms.remove(&id) {
             if self.active == Some(id) {
                 self.active = None;
-                self.unflushed = None;
+            }
+            if self.active_writer.as_ref().is_some_and(|(w, _)| *w == id) {
+                self.active_writer = None;
             }
             room.segment.close();
             self.remove_file(room.segment.path.clone(), room.len);

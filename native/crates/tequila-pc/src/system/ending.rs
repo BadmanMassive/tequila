@@ -164,6 +164,9 @@ fn in_good_order() {
 }
 
 fn last_things() {
+    if !within(REST, crate::render::flush_gdeflate_cache) {
+        tracing::warn!("Fast-Stream Cache: not flushed in time before exit");
+    }
     if !saves::settle(SAVES) {
         tracing::warn!("saves: not everything handed in is on disk yet, and the game ends");
     }

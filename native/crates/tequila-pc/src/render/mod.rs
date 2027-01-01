@@ -80,6 +80,7 @@ pub(crate) mod figures;
 mod filling;
 mod finished;
 mod gbuffer_fast;
+mod gdeflate_bridge;
 mod gdeflate_store;
 pub(crate) mod gdeflate_loader;
 pub mod gdeflate_encode;
@@ -229,6 +230,16 @@ pub fn card() -> Result<(), String> {
     let made = card::make().map_err(|e| format!("PC renderer: {e}"));
     driver_cache_eh::settled();
     made
+}
+
+/// Opens the optional DirectStorage Fast-Stream Cache store & background encoder after all mods are known.
+pub(crate) fn start_gdeflate_cache(cache_root: &std::path::Path) {
+    gdeflate_bridge::start(cache_root);
+}
+
+/// Stops background GDeflate encoding and flushes the Fast-Stream Cache store cleanly before process exit.
+pub(crate) fn flush_gdeflate_cache() {
+    gdeflate_bridge::flush();
 }
 
 /// Replaces the engine's graphics functions ([`start::install`]), and then how it fills the tables its passes share ([`desc_eh`]).

@@ -1518,12 +1518,12 @@ impl Files {
             self.counts.failed.fetch_add(1, Relaxed);
             self.odd("a read that failed", || format!("{} bytes at {:#x} of {:#x}", b.bytes, b.offset, b.handle));
         }
-        let (layout, shift, tex, new, plain) = {
+        let (layout, shift, tex, new, plain, content, key, shifted) = {
             let mut books = self.books();
             let Books { all, store, .. } = &mut *books;
             let Some(r) = record(all, b.handle) else { return };
             let front = r.changes.front().map(|c| c.id);
-            let (cpu_read, shifted, kind, key, held) = (r.cpu_read, r.shifted, r.kind, r.key, r.latest.as_ref().map(|t| t.held));
+            let (cpu_read, shifted, kind, key, content, held) = (r.cpu_read, r.shifted, r.kind, r.key, r.content, r.latest.as_ref().map(|t| t.held));
             let Some(c) = r.changes.iter_mut().find(|c| Some(c.id) == b.change) else { return };
             // Two handles can miss the same Name at open. Reuse only a whole texture
             // already published by the worker. Keep the usual ordered hit job, including
@@ -1551,7 +1551,7 @@ impl Files {
                     let all = b.offset == 0 && b.bytes as u64 >= l.size && kind == Kind::InPlace && !shifted && !tiles::volume(&l);
                     let more = all && c.new.0 < c.new.1 && c.new.1 < l.desc.mips && (held.is_none_or(|h| h > c.new.1) || front != Some(c.id));
                     let new = if more { (c.first, l.desc.mips) } else { c.new };
-                    (l, shift, tex, new, cpu_read)
+                    (l, shift, tex, new, cpu_read, content, key, shifted)
                 }
                 _ => {
                     // (There is nothing to lay out: the change goes on without it.)
@@ -1574,6 +1574,9 @@ impl Files {
             self.odd("a read with levels cut in two", || format!("{} bytes at {:#x} of {:#x} for {new:?} of {:?}, slices of {:#x}", b.bytes, b.offset, b.handle, layout.desc, layout.slice_size));
         }
         let laid = if pieces.is_empty() { None } else { self.card.lay(&tex, &read, &pieces) };
+        if !pieces.is_empty() && image.is_none() {
+            super::gdeflate_bridge::note_live_read(content, key, plain, shifted, &layout, b.offset, bytes, &pieces);
+        }
         let slices: Vec<(u32, Vec<u8>)> = if plain { pieces.iter().filter(|p| p.0 == 0).filter_map(|&p| Some((p.1, plain_rows(&read, p)?))).collect() } else { Vec::new() };
         self.counts.laid.fetch_add(b.bytes as u64, Relaxed);
         self.counts.laying.fetch_add(began.elapsed().as_micros() as u64, Relaxed);

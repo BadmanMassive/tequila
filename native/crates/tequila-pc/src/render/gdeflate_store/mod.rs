@@ -45,7 +45,9 @@ const EVERYTHING: u64 = 190;
 /// Payloads waiting for the writer, at most.
 const QUEUE: u64 = 256 << 20;
 /// What is written and flushed together, at most.
-const BATCH: u64 = 16 << 20;
+const BATCH: u64 = 64 << 20;
+/// How long the writer waits to coalesce incoming puts into one sealed immutable segment.
+const COALESCE: Duration = Duration::from_secs(2);
 /// How often the order of use is written down while the game runs.
 const USE_EVERY: Duration = Duration::from_secs(300);
 
@@ -94,6 +96,8 @@ struct Limits {
     /// Room on the drive that puts leave to others.
     keep_free: u64,
     free: fn(&Path) -> Option<u64>,
+    /// Seal each segment on flush so published segments are never reopened for write.
+    seal_on_commit: bool,
 }
 
 impl Limits {
@@ -105,7 +109,7 @@ impl Limits {
         };
         // Small enough that one beside the others takes little of the cap, large enough that the whole title is some hundred files.
         let segment = (cap / 32).clamp(256 << 10, 256 << 20) & !(journal::PAGE - 1);
-        Some(Self { cap, segment, keep_free: 4 * GIB, free: free_space })
+        Some(Self { cap, segment, keep_free: 4 * GIB, free: free_space, seal_on_commit: false })
     }
 }
 
@@ -177,7 +181,8 @@ impl Store {
         Limits::of(mode).map(|limits| Self::with(dir, limits)).transpose()
     }
 
-    fn with(dir: &Path, limits: Limits) -> io::Result<Self> {
+    fn with(dir: &Path, mut limits: Limits) -> io::Result<Self> {
+        limits.seal_on_commit = true;
         let (disk, hear) = Disk::open(dir, limits)?;
         let shared = disk.shared.clone();
         let batch = BATCH.min(limits.segment / 4);
@@ -252,14 +257,18 @@ fn write(mut disk: Disk, hear: &Receiver<Msg>, batch: u64) {
             Msg::Put(put) => {
                 let mut bytes = put.stored.len() as u64;
                 let mut puts = vec![put];
-                // What else waits goes along, until something else or too much does.
-                while next.is_none() && let Ok(msg) = hear.try_recv() {
-                    match msg {
-                        Msg::Put(put) if bytes + put.stored.len() as u64 <= batch => {
+                let deadline = Instant::now() + COALESCE;
+                // Coalesce puts up to `batch` or `COALESCE` so immutable segments stay large,
+                // while committing immediately on Flush, Stop, or Damaged.
+                while next.is_none() && bytes < batch {
+                    let Some(wait) = deadline.checked_duration_since(Instant::now()) else { break };
+                    match hear.recv_timeout(wait) {
+                        Ok(Msg::Put(put)) if bytes + put.stored.len() as u64 <= batch => {
                             bytes += put.stored.len() as u64;
                             puts.push(put);
                         }
-                        other => next = Some(other),
+                        Ok(other) => next = Some(other),
+                        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
                     }
                 }
                 disk.commit(puts);

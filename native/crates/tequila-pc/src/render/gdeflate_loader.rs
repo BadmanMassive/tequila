@@ -68,9 +68,31 @@ fn asked_for(value: Option<&str>) -> bool {
 }
 
 /// `LARP_PC_GDEFLATE_CACHE=1`. Unset or anything else: nothing here is made, loaded or kept.
-fn on() -> bool {
+pub(crate) fn on() -> bool {
     static ON: LazyLock<bool> = LazyLock::new(|| asked_for(std::env::var("LARP_PC_GDEFLATE_CACHE").ok().as_deref()));
     *ON
+}
+
+/// Trusted directory holding `dstorage.dll` and `dstoragecore.dll`: `LARP_PC_DSTORAGE_DIR` if set,
+/// else beside the executable (or its parent if launched from a `native/` subfolder).
+pub(crate) fn dstorage_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("LARP_PC_DSTORAGE_DIR").filter(|v| !v.is_empty()).map(PathBuf::from) {
+        return dir.is_absolute().then_some(dir);
+    }
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_owned();
+    if !exe_dir.is_absolute() {
+        return None;
+    }
+    if exe_dir.join("dstorage.dll").is_file() && exe_dir.join("dstoragecore.dll").is_file() {
+        return Some(exe_dir);
+    }
+    if let Some(parent) = exe_dir.parent().filter(|p| p.is_absolute())
+        && parent.join("dstorage.dll").is_file()
+        && parent.join("dstoragecore.dll").is_file()
+    {
+        return Some(parent.to_owned());
+    }
+    Some(exe_dir)
 }
 
 // ---- The cache on the disk.
@@ -103,7 +125,6 @@ pub(crate) struct Entry {
     pub(crate) levels: Vec<Option<Region>>,
 }
 
-#[allow(dead_code, reason = "the cache answers with it")]
 pub(crate) enum Found {
     Here(Arc<Entry>),
     Missing,
@@ -123,7 +144,6 @@ pub(crate) trait Store: Send + Sync {
 static STORE: OnceLock<Arc<dyn Store>> = OnceLock::new();
 
 /// From here on this one is asked. `false`: another one is already.
-#[allow(dead_code, reason = "the cache's own module calls it")]
 pub(crate) fn serve(store: Arc<dyn Store>) -> bool {
     STORE.set(store).is_ok()
 }
@@ -817,12 +837,7 @@ mod direct {
 
     /// A library of DirectStorage's: from beside the program, or where `LARP_PC_DSTORAGE_DIR` says, and from nowhere else.
     fn library(name: &str) -> Result<windows::Win32::Foundation::HMODULE, String> {
-        let folder = std::env::var_os("LARP_PC_DSTORAGE_DIR")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| Some(std::env::current_exe().ok()?.parent()?.to_owned()))
-            .filter(|f| f.is_absolute())
-            .ok_or("there is no folder to look for DirectStorage in")?;
+        let folder = dstorage_dir().ok_or("there is no folder to look for DirectStorage in")?;
         let path: PathBuf = folder.components().chain(Path::new(name).components()).collect();
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         // SAFETY: a path that ends with a nought.
@@ -1007,6 +1022,11 @@ mod direct {
             }
         }
     }
+}
+
+#[cfg(test)]
+pub(super) fn test_direct_open(device: &ID3D12Device) -> Result<Box<dyn Wire>, String> {
+    direct::Direct::open(device, STAGING[0]).map(|w| Box::new(w) as Box<dyn Wire>)
 }
 
 #[cfg(test)]

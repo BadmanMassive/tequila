@@ -330,6 +330,8 @@ fn set_up() -> Result<Option<usize>, String> {
     // Load NativeQuit after every plugin so exit_game sees it only when active.
     // SAFETY: the title image is mapped and nothing of it has run yet.
     unsafe { engine::install_exit_game(base) };
+    // Fast-Stream Cache opens after gdeflate_mod_guard::start() has indexed all profiles, overlays, and late plugins.
+    render::start_gdeflate_cache(&at.cache.cache_dir);
     // (After every mod that starts before the game: ours go in front of theirs, and the last row is then ours.)
     if achievements::pause::asked() || achievements::pause::exit_wanted() {
         let size = image.info().size_of_image as usize;

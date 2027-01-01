@@ -639,3 +639,29 @@ fn readers_and_the_writer_at_once() {
     drop(store);
     assert_eq!(verify(&folder.0, Mode::Bounded(cap)).unwrap(), 0);
 }
+
+#[test]
+fn published_segments_are_immutable_for_read_only_share_readers() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let folder = Folder::new("dstorage-share");
+    let store = Store::with(&folder.0, limits(8 * MIB)).unwrap();
+    let mut reader = store.reader();
+    store.put(key(1), 10_000, payload(1, 0, 5000)).unwrap();
+    store.flush().unwrap();
+    let found1 = reader.find(&key(1)).unwrap();
+    let path1 = found1.place().0.to_path_buf();
+
+    // DirectStorage IDStorageFactory::OpenFile opens with FILE_SHARE_READ only (share_mode(1)).
+    // Hold that handle open across subsequent commits and also re-open it mid-commit.
+    let _ds_hold = fs::OpenOptions::new().read(true).share_mode(1).open(&path1).unwrap();
+    for n in 2..20 {
+        store.put(key(n), 10_000, payload(n, 0, 5000)).unwrap();
+    }
+    store.flush().unwrap();
+    // Re-opening segment 1 with FILE_SHARE_READ only must always succeed, and new puts landed in a new segment.
+    let _ds_again = fs::OpenOptions::new().read(true).share_mode(1).open(&path1).unwrap();
+    let found2 = reader.find(&key(2)).unwrap();
+    assert_ne!(found2.place().0, path1.as_path(), "published segment must not be reopened for write");
+    assert_eq!(store.stats().refused, 0);
+}

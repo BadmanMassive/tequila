@@ -187,6 +187,29 @@ impl Reader {
         }
         Some(Found { slot, shared: self.shared.clone() })
     }
+
+    /// Reads and BLAKE3-verifies the payload at `(path, offset, stored)`, reporting damage to the writer on mismatch.
+    /// Used only on the worker fallback path after a DirectStorage read fails.
+    pub(crate) fn read_place(&mut self, path: &Path, offset: u64, stored: u32) -> Option<Vec<u8>> {
+        let version = self.shared.version.load(Acquire);
+        if version != self.seen && let Ok(current) = self.shared.current.try_lock() {
+            self.manifest = current.clone();
+            self.seen = version;
+        }
+        let matches = |slot: &Arc<Slot>| slot.segment.path == path && slot.offset == offset && slot.stored == stored;
+        let slot = self
+            .manifest
+            .recent
+            .iter()
+            .filter_map(|(_, slot)| slot.as_ref())
+            .find(|slot| matches(slot))
+            .or_else(|| self.manifest.base.iter().map(|(_, slot)| slot).find(|slot| matches(slot)))?
+            .clone();
+        let found = Found { slot, shared: self.shared.clone() };
+        let mut out = Vec::with_capacity(stored as usize);
+        found.read(&mut out).ok()?;
+        Some(out)
+    }
 }
 
 /// Why a payload that was found cannot be had. The caller reads the title's own file instead.
