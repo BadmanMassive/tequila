@@ -25,6 +25,7 @@ use std::sync::OnceLock;
 use super::desc::Stage;
 
 pub(super) mod leaves;
+pub(super) mod normals;
 
 /// What the frames before leave of the light from other surfaces.
 const LIGHT: u64 = 0x34fb_51b8_a031_2e82;
@@ -113,7 +114,7 @@ pub(super) fn named() -> super::compiled::Name {
     let stays = light_stays();
     let choice = light_choice(stays, steady_leaves(), super::raw::wanted());
     let base = named_for(choice);
-    leaves::named(with_cones(base, use_signed_cones()))
+    normals::named(leaves::named(with_cones(base, use_signed_cones())))
 }
 
 fn named_for(light: Option<&'static [u8]>) -> super::compiled::Name {
@@ -190,7 +191,7 @@ pub(super) fn of(hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> 
     if hash == LIGHT {
         return light_of(stage, code, light_stays(), steady_leaves(), super::raw::wanted());
     }
-    of_with(hash, stage, code, true)
+    of_with(hash, stage, code, true).or_else(|| normals::of(hash, stage, code))
 }
 
 fn light_of(stage: Stage, code: &[u8], stays: bool, leaves: bool, raw: bool) -> Option<&'static [u8]> {

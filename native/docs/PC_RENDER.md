@@ -1026,9 +1026,14 @@ functions of both kinds of contexts), `shaders/rays.hlsl`.
   engine asks for the copy.
 * **Packed geometry.** Triangles packed by the console's tool and positions of 8 bytes are unpacked on the card before the build
   (`triangles`, `corners` of `rays.hlsl`).
-* **Corners.** One program (reflections) also looks up where the corners of the triangle lie that a ray hit. Each structure of triangles has them
+* **Corners.** Six programs (reflections) also look up the triangle a ray hit. Each structure of triangles has them
   in a pool (`u254`), and a top level has a list, one word for each instance, of where (`u248`, `u249`). The word is `all ones` where there is
-  none: the program has a path for it.
+  none: the program has a path for it. All six want the corners for nothing but the direction the triangle faces, so that is what is kept: 8 bytes
+  a triangle (`rays_normals.hlsl`, `renewed/normals.rs`) in place of 36. The six read both forms (`shaders/programs/kept_normals.hlsli`); the
+  highest bit of the first word says which it is. The corners are kept as before with `LARP_PC_RT_NORMALS=0`, with path tracing on at the start,
+  where one of the six is not ours, and where a shader the six are made from was changed since: `build_normals.rs` sees that and warns, and
+  `shaders/programs/build_normals.py` makes them anew. (For the change of #147 a second program is there, and the build takes it.) Path tracing switched on
+  later finds no corners and goes without them.
 * **Smaller copies.** A finished size is written into the engine's own buffer for it; nought there means "not yet, ask again". On NVIDIA cards an update
   neither carries the flag for this nor asks for a size: the driver may hang.
   On NVIDIA under Wine a structure that takes updates keeps its full size: the engine reads that as the smaller one, and the copy is a clone. Updates of
