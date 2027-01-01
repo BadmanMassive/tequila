@@ -801,6 +801,7 @@
 {"name": "LARP_PC_BUF_SIMD_OPT", "in": "native", "about": "LARP_PC_BUF_SIMD_OPT=0 restores the locked registry walks and the original diff dispatch."},
 {"name": "LARP_PC_BUSY_THREADS", "in": "native", "about": "Which of the process's threads work and which wait: every EVERY seconds a line with the busiest ones, each with its share of one processor, and how busy all processors are with the game and with everything (docs/PC_RENDER.md, \"Busy threads\"). LARP_PC_BUSY_THREADS=0: none.", "value": "0"},
 {"name": "LARP_PC_BVH_MEM_EH", "in": "native", "about": "LARP_PC_BVH_MEM_EH=0: the engine deals out its stretch and writes its lists of instances by itself.", "value": "0"},
+{"name": "LARP_PC_CABLE_WIDTH", "in": "native", "about": "Power cables are drawn as wide as they are. 0: the game's own state for them, which draws every pixel a cable touches, so thin ones look like ropes with an upscaler.", "value": "0"},
 {"name": "LARP_PC_CACHED_SHARDS", "in": "native", "about": "# Safety Both are len bytes of nought, mapped for as long as this lives, and lie alike within a LINE."},
 {"name": "LARP_PC_CACHED_SMALL_COPY", "in": "native", "about": "# Safety Both are len bytes of nought, mapped for as long as this lives, and lie alike within a LINE."},
 {"name": "LARP_PC_CARD_POLL_CACHE", "in": "native", "about": "A frame ended: whether the card's memory is short is looked at anew."},

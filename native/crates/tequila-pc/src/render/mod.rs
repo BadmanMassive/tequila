@@ -30,6 +30,7 @@ mod broken;
 mod budget_news;
 pub(crate) mod buffers;
 pub(crate) mod busy;
+mod cables;
 mod cached;
 pub(crate) mod canvas;
 mod capture;
