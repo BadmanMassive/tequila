@@ -38,6 +38,11 @@ came from `dxcompiler.dll` 1.9.2602.17: 1.8 gives the same instructions and othe
 applied to dark colors before the optional power curve. `programs/build_night_shadows.py` makes it; `--verify-compile`
 applies the same edits in a temporary copy before running Windows SDK 10.0.26100.0 `dxc`.
 
+`programs/*_normals.dxil` and `programs/6d7fe7745ab9c6d8_normals_147.dxil` are programs of `shaders/replace` and `shaders/native-replace` that read the direction
+of a triangle in the place of its corners. `programs/build_normals.py` changes the sources; `--verify-compile` does so too.
+They and `rays_normals.dxil` came from `dxcompiler.dll` 1.9.2602.17: 1.8 gives other bytes, and in two of them (`41d9434155880e8a`,
+`6d7fe7745ab9c6d8`) the same `phi`s in another order.
+
 ## Single-value lamp shadows
 
 Gamerviciado's correction in SavageCore/EngineHook `5d3fec2` (GPL-3.0-or-later) applies to five v0.7.1 compute
@@ -74,10 +79,12 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
   (LF line ends). The version in commit `934d72a5` is another one and gives other programs.
 - `64ea0f3428db6a24.quad-mask-pixel`: made with `-D QUAD_MASK=1`, but the source tests `QUAD_MASK`. The tracked program is
   therefore byte for byte the pixel program and has no coverage mask. `-D QUAD_MASK=1` compiles the masked path.
+- `programs/6d7fe7745ab9c6d8_normals`: made before that shader had the better leaves in reflections, and only used with a
+  source from then. The command gives `6d7fe7745ab9c6d8_normals_147`, which is the one in use now.
 - `3e6992c064c72c10.mesh`: after `restore_mad`, the unreferenced `t255, space1` view and an empty primitive signature were
   added to the listing by hand. No script here does that, so the bytes are not reproduced.
 
-## Programs new or changed since `207a096c` (307)
+## Programs new or changed since `207a096c` (318)
 
 | DXIL | HLSL source | Profile | Entry | Defines | After dxc | Command |
 |---|---|---|---|---|---|---|
@@ -336,17 +343,26 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `clean_pair.dxil` | `native/crates/tequila-pc/shaders/clean_pair.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo clean_pair.dxil native/crates/tequila-pc/shaders/clean_pair.hlsl` |
 | `estimate_gather.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `gather` | - | - | `dxc -HV 2018 -T cs_6_6 -E gather -Fo estimate_gather.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `estimate_gather_more.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `gather_more` | - | - | `dxc -HV 2018 -T cs_6_6 -E gather_more -Fo estimate_gather_more.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
+| `estimate_keep.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `keep` | - | - | `dxc -HV 2018 -T cs_6_6 -E keep -Fo estimate_keep.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `estimate_place.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `place` | - | - | `dxc -HV 2018 -T cs_6_6 -E place -Fo estimate_place.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `fog_even.dxil` | `native/crates/tequila-pc/shaders/fog_even.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo fog_even.dxil native/crates/tequila-pc/shaders/fog_even.hlsl` |
 | `guides.dxil` | `native/crates/tequila-pc/shaders/guides.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo guides.dxil native/crates/tequila-pc/shaders/guides.hlsl` |
 | `neural.dxil` | `native/crates/tequila-pc/shaders/neural.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -Fo neural.dxil native/crates/tequila-pc/shaders/neural.hlsl` |
 | `plain.dxil` | `native/crates/tequila-pc/shaders/plain.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo plain.dxil native/crates/tequila-pc/shaders/plain.hlsl` |
+| `programs/08e50a381bf0a55d_normals.dxil` | `shaders/native-replace/08e50a381bf0a55d.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -D LARP_SUN_BLOCK=1 -I native/crates/tequila-pc/shaders/programs -I shaders/native-replace -I shaders/replace -Fo 08e50a381bf0a55d_normals.dxil shaders/native-replace/08e50a381bf0a55d.compute.hlsl` |
 | `programs/0e90505eff274aa4.dxil` | `native/crates/tequila-pc/shaders/programs/0e90505eff274aa4.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Fo 0e90505eff274aa4.dxil native/crates/tequila-pc/shaders/programs/0e90505eff274aa4.compute.hlsl` |
+| `programs/0fa0a1fcb90a8d21_normals.dxil` | `shaders/native-replace/0fa0a1fcb90a8d21.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -D LARP_SUN_BLOCK=1 -I native/crates/tequila-pc/shaders/programs -I shaders/native-replace -I shaders/replace -Fo 0fa0a1fcb90a8d21_normals.dxil shaders/native-replace/0fa0a1fcb90a8d21.compute.hlsl` |
 | `programs/117143a278e9a631.dxil` | `shaders/replace/117143a278e9a631.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Fo 117143a278e9a631.dxil shaders/replace/117143a278e9a631.compute.hlsl` |
 | `programs/34fb51b8a0312e82.dxil` | `native/crates/tequila-pc/shaders/programs/34fb51b8a0312e82.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Gis -Fo 34fb51b8a0312e82.dxil native/crates/tequila-pc/shaders/programs/34fb51b8a0312e82.compute.hlsl` |
 | `programs/34fb51b8a0312e82_leaves.dxil` | `native/crates/tequila-pc/shaders/programs/34fb51b8a0312e82.compute.hlsl` | `cs_6_6` | `main` | `STEADY_LEAVES=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Gis -D STEADY_LEAVES=1 -Fo 34fb51b8a0312e82_leaves.dxil native/crates/tequila-pc/shaders/programs/34fb51b8a0312e82.compute.hlsl` |
 | `programs/34fb51b8a0312e82_short.dxil` | `native/crates/tequila-pc/shaders/programs/34fb51b8a0312e82.compute.hlsl` | `cs_6_6` | `main` | `SHORT_HISTORY=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Gis -D SHORT_HISTORY=1 -Fo 34fb51b8a0312e82_short.dxil native/crates/tequila-pc/shaders/programs/34fb51b8a0312e82.compute.hlsl` |
+| `programs/34fb51b8a0312e82_straight.dxil` | `native/crates/tequila-pc/shaders/programs/34fb51b8a0312e82.compute.hlsl` | `cs_6_6` | `main` | `GLOSS_STRAIGHT=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Gis -D GLOSS_STRAIGHT=1 -Fo 34fb51b8a0312e82_straight.dxil native/crates/tequila-pc/shaders/programs/34fb51b8a0312e82.compute.hlsl` |
+| `programs/381ef16494cc782d_normals.dxil` | `shaders/replace/381ef16494cc782d.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -D LARP_SUN_BLOCK=1 -I native/crates/tequila-pc/shaders/programs -I shaders/native-replace -I shaders/replace -Fo 381ef16494cc782d_normals.dxil shaders/replace/381ef16494cc782d.compute.hlsl` |
+| `programs/41d9434155880e8a_normals.dxil` | `shaders/replace/41d9434155880e8a.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -D LARP_SUN_BLOCK=1 -I native/crates/tequila-pc/shaders/programs -I shaders/native-replace -I shaders/replace -Fo 41d9434155880e8a_normals.dxil shaders/replace/41d9434155880e8a.compute.hlsl` |
+| `programs/6d7fe7745ab9c6d8_normals.dxil` | `shaders/replace/6d7fe7745ab9c6d8.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -D LARP_SUN_BLOCK=1 -I native/crates/tequila-pc/shaders/programs -I shaders/native-replace -I shaders/replace -Fo 6d7fe7745ab9c6d8_normals.dxil shaders/replace/6d7fe7745ab9c6d8.compute.hlsl` |
+| `programs/6d7fe7745ab9c6d8_normals_147.dxil` | `shaders/replace/6d7fe7745ab9c6d8.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -D LARP_SUN_BLOCK=1 -I native/crates/tequila-pc/shaders/programs -I shaders/native-replace -I shaders/replace -Fo 6d7fe7745ab9c6d8_normals_147.dxil shaders/replace/6d7fe7745ab9c6d8.compute.hlsl` |
 | `programs/7c649c422f6208e4.pixel.dxil` | `shaders/replace/7c649c422f6208e4.pixel.hlsl` | `ps_6_6` | `main` | - | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Fo 7c649c422f6208e4.pixel.dxil shaders/replace/7c649c422f6208e4.pixel.hlsl` |
+| `programs/8e5d070d8d4793ea_normals.dxil` | `shaders/replace/8e5d070d8d4793ea.compute.hlsl` | `cs_6_6` | `main` | `LARP_SUN_BLOCK=1` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -D LARP_SUN_BLOCK=1 -I native/crates/tequila-pc/shaders/programs -I shaders/native-replace -I shaders/replace -Fo 8e5d070d8d4793ea_normals.dxil shaders/replace/8e5d070d8d4793ea.compute.hlsl` |
 | `programs/rays_corners4.dxil` | `native/crates/tequila-pc/shaders/programs/rays.hlsl` | `cs_6_6` | `corners4` | - | - | `dxc -T cs_6_6 -E corners4 -Fo rays_corners4.dxil native/crates/tequila-pc/shaders/programs/rays.hlsl` |
 | `pt/pt_ao_apply.dxil` | `native/crates/tequila-pc/shaders/pt/pt_ao_apply.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -WX -I native/crates/tequila-pc/shaders/pt -Fo pt_ao_apply.dxil native/crates/tequila-pc/shaders/pt/pt_ao_apply.hlsl` |
 | `pt/pt_ao_trace.dxil` | `native/crates/tequila-pc/shaders/pt/pt_standalone_ao.hlsl` | `cs_6_6` | `main` | `HALF_RES_TRACE` | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -WX -D HALF_RES_TRACE -I native/crates/tequila-pc/shaders/pt -Fo pt_ao_trace.dxil native/crates/tequila-pc/shaders/pt/pt_standalone_ao.hlsl` |
@@ -376,6 +392,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `raw_layers.dxil` | `native/crates/tequila-pc/shaders/raw_layers.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo raw_layers.dxil native/crates/tequila-pc/shaders/raw_layers.hlsl` |
 | `rays_corners_vector.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `corners` | `RAYS_VECTOR` | - | `dxc -T cs_6_6 -D RAYS_VECTOR -E corners -Fo rays_corners_vector.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
 | `rays_instances_vector.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `instances` | `RAYS_VECTOR` | - | `dxc -T cs_6_6 -D RAYS_VECTOR -E instances -Fo rays_instances_vector.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
+| `rays_normals.dxil` | `native/crates/tequila-pc/shaders/rays_normals.hlsl` | `cs_6_6` | `normals` | - | - | `dxc -T cs_6_6 -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -E normals -Fo rays_normals.dxil native/crates/tequila-pc/shaders/rays_normals.hlsl` |
 | `rays_positions_vector.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `positions` | `RAYS_VECTOR` | - | `dxc -T cs_6_6 -D RAYS_VECTOR -E positions -Fo rays_positions_vector.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
 | `rays_triangles_vector.dxil` | `native/crates/tequila-pc/shaders/rays.hlsl` | `cs_6_6` | `triangles` | `RAYS_VECTOR` | - | `dxc -T cs_6_6 -D RAYS_VECTOR -E triangles -Fo rays_triangles_vector.dxil native/crates/tequila-pc/shaders/rays.hlsl` |
 | `rr_objects_ask.dxil` | `native/crates/tequila-pc/shaders/rr_objects.hlsl` | `cs_6_0` | `ask` | - | - | `dxc -T cs_6_0 -E ask -Fo rr_objects_ask.dxil native/crates/tequila-pc/shaders/rr_objects.hlsl` |
@@ -399,7 +416,6 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `estimate_bound_light.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `bound_light` | - | - | `dxc -HV 2018 -T cs_6_6 -E bound_light -Fo estimate_bound_light.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `estimate_clear_air.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `clear_air` | - | - | `dxc -HV 2018 -T cs_6_6 -E clear_air -Fo estimate_clear_air.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `estimate_corner.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `vs_6_6` | `corner` | - | - | `dxc -HV 2018 -T vs_6_6 -E corner -Fo estimate_corner.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
-| `estimate_keep.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `keep` | - | - | `dxc -HV 2018 -T cs_6_6 -E keep -Fo estimate_keep.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `estimate_mean.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `mean` | - | - | `dxc -HV 2018 -T cs_6_6 -E mean -Fo estimate_mean.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `estimate_measured.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `measured` | - | - | `dxc -HV 2018 -T cs_6_6 -E measured -Fo estimate_measured.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `estimate_mirror.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `ps_6_6` | `mirror` | - | - | `dxc -HV 2018 -T ps_6_6 -E mirror -Fo estimate_mirror.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
