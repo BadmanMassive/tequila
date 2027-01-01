@@ -954,7 +954,7 @@ pub fn anothers_value(key: &str, value: &str) -> bool {
 }
 
 /// So many of [`SETTINGS`], the first ones, are Tequila's; those after them only this way to run the game has.
-pub const TEQUILAS: usize = 157;
+pub const TEQUILAS: usize = 158;
 
 /// Every option, in the order of the file and the menu. Left out of the
 /// title's graphics, advanced graphics and video parts: what the layer's

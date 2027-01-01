@@ -666,7 +666,7 @@ mod tests {
         let constants = D3D12_ROOT_PARAMETER1 {
             ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
             Anonymous: D3D12_ROOT_PARAMETER1_0 { Constants: D3D12_ROOT_CONSTANTS { Num32BitValues: 23, ..Default::default() } },
-            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
         };
         let sampler = D3D12_STATIC_SAMPLER_DESC {
             Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
@@ -695,7 +695,7 @@ mod tests {
             let code = |b: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: b.as_ptr().cast(), BytecodeLength: b.len() };
             let mut pipeline = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
                 pRootSignature: ManuallyDrop::new(Some(root.clone())),
-                VS: code(include_bytes!("../../shaders/screen_corner.dxil")),
+                VS: code(include_bytes!("../../shaders/screen_laid_corner.dxil")),
                 PS: code(include_bytes!("../../shaders/screen_texel.dxil")),
                 SampleMask: u32::MAX,
                 RasterizerState: D3D12_RASTERIZER_DESC { FillMode: D3D12_FILL_MODE_SOLID, CullMode: D3D12_CULL_MODE_NONE, ..Default::default() },

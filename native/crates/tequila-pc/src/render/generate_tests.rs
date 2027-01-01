@@ -357,14 +357,23 @@ fn a_point_is_where_the_other_camera_sees_it() {
     assert!(View::of(&camera_at([f32::NAN; 3], 0.0), [900.0, 0.2], fov, true).is_none());
 }
 
-/// The game asks DLSS for 2x and something else makes the pictures: the menu says so, and not "2x by DLSS".
+/// The game asks DLSS for 3x and something else makes the pictures: the menu says what was counted, else what it was set to, and never one for the other.
 #[test]
 fn the_menu_says_who_makes_them_in_the_place_of_dlss() {
-    let said = |optiscaler, xemfg| super::in_place_of_dlss(3, optiscaler, xemfg);
-    assert_eq!(said(false, false), None);
+    let said = |optiscaler, xemfg, counted, set| super::in_place_of_dlss(3, optiscaler, xemfg, counted, set).unwrap_or_default();
+    assert_eq!(super::in_place_of_dlss(3, false, false, Some(3), Some(5)), None);
     for xemfg in [false, true] {
-        assert_eq!(said(true, xemfg).unwrap(), "Frame generation: 3x by OptiScaler with Intel XeSS");
+        // What was counted goes before what was set.
+        for set in [None, Some(5)] {
+            assert_eq!(said(true, xemfg, Some(3), set), "Frame generation: 3x shown by OptiScaler with Intel XeSS");
+            assert_eq!(said(true, xemfg, Some(6), set), "Frame generation: 3x is asked for, OptiScaler shows 6x");
+        }
+        assert_eq!(said(true, xemfg, None, Some(5)), "Frame generation: 3x asked for; OptiScaler is set to 5x, not counted yet");
+        assert_eq!(said(true, xemfg, None, None), "Frame generation: 3x asked for; OptiScaler makes them with Intel XeSS");
     }
-    assert_eq!(said(false, true).unwrap(), "Frame generation: 3x asked for; MFG Unlocker makes them with Intel XeSS");
-    assert!([said(true, false), said(false, true)].iter().flatten().all(|line| line.len() <= 74), "one row of the menu");
+    assert_eq!(said(false, true, Some(3), Some(5)), "Frame generation: 3x asked for; MFG Unlocker makes them with Intel XeSS");
+    let lines = [said(true, false, Some(3), None), said(true, false, Some(6), None), said(true, false, None, Some(5)), said(true, false, None, None), said(false, true, None, None)];
+    assert!(lines.iter().all(|line| line.len() <= 74), "one row of the menu");
+    // Counted for another number than the one asked for now, or not at all: nothing is known.
+    assert_eq!([super::counted(3, 3 << 4 | 5), super::counted(3, 3 << 4 | 3), super::counted(4, 3 << 4 | 5), super::counted(3, 0)], [Some(5), Some(3), None, None]);
 }
