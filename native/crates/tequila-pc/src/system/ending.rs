@@ -167,6 +167,9 @@ fn last_things() {
     if !within(REST, crate::render::flush_gdeflate_cache) {
         tracing::warn!("Fast-Stream Cache: not flushed in time before exit");
     }
+    if !within(REST, crate::render::write_missed_pipelines) {
+        tracing::warn!("PC renderer: what the driver shader cache dropped was not written down in time before exit");
+    }
     if !saves::settle(SAVES) {
         tracing::warn!("saves: not everything handed in is on disk yet, and the game ends");
     }

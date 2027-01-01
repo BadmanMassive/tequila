@@ -774,8 +774,11 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
   offers when it tidies up, there is another file afterwards, and nothing counts as finished.
   The file can also stay and lack some of what it is to have. A report of 12-28 (RTX 5080, everything prepared) had 36 draws that waited for 50 ms and
   more of the driver's work, for pipelines from disk. The game counts those; six in one run, and the next step before play goes through all names once more.
-  What Windows has is loaded in a millisecond or two, what it lacks is made from its first half. That is done once for each of Windows' files, and the log
-  says when it did not help. Why Windows lacks them is not known.
+  What Windows has is loaded in a millisecond or two, what it lacks is made from its first half. That is done three times at the most for each of
+  Windows' files, and not within a day of the last time. Why Windows lacks them is not known.
+  A run that misses six or more in between, or after the last time, writes down which ones it missed (`missed-<number>.bin`), up to 256, and the next step
+  before play makes those alone. Where it misses more, Windows keeps next to nothing, and nothing is made. A thread of its own writes the list, two seconds
+  behind the first new one and at the end of the game. The list goes once the names are replaced, so what fails is tried again at the next start.
 * **With AMD's cards it is with the driver.** There a blob is less than a KiB (2 MiB for 3,072 of them in the log of an RX 7600, 12-28; NVIDIA's have
   32 KiB each), and what it stands for is in files of the driver's own, `AMD\DxcCache\<number>.*.parc` in the user's `AppData\Local`. The number is made
   of the name of the program's file alone, wherever it lies: `34b286d2` is `tequila.exe` (FNV-1a over its UTF-16). Whoever empties that folder, as AMD's

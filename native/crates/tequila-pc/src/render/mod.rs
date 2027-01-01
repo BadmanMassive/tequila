@@ -301,6 +301,11 @@ pub fn contact_sheet(path: &std::path::Path) {
     sheet::ask(path);
 }
 
+/// The game ends: what the run missed of Windows' shader cache goes to disk.
+pub(crate) fn write_missed_pipelines() {
+    finished::ends();
+}
+
 /// The run ends with a crash at `place` (a library and a place in it).
 pub(crate) fn crashed(place: &str) {
     neural::crashed(place);

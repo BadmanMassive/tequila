@@ -18,7 +18,7 @@
 - **Finer hair shadows (Native, experimental, off by default):** `LARP_PC_HAIR_RAYS=1` makes ray-traced shadows and mirror images of long hair from thinner strands in place of a few wide bands. Needs Finer hair. Not seen in the game yet. It takes 8 to 14 MB more video memory for the strands and some more for ray tracing, which is not measured.
 - **"Free VRAM now" in F10 (Native, `Ememas07#131`):** gives unused video memory back without loading the save again. By **aa-stdioh**.
 - **Session journal (Native, `Ememas07#132`):** writes down why the game stuttered, popped in or flickered (`TEQUILA_JOURNAL=<level>`). By **aa-stdioh**.
-- **Tequila Mod Tool and Mod Host (`Ememas07#134`):** a tool to install and check mods, an interface for mods with code, and a Discard button for a broken search for the bad mod. Mods with many files are shown as one pack, which can be deleted in one go. Costume and character files (`.ttpf`, `.costume`, `.character`) are installed too. By **albiiced**.
+- **Tequila Mod Tool and Mod Host (`Ememas07#134`):** a tool to install and check mods, an interface for mods with code, and a Discard button for a broken search for the bad mod. Mods with many files are shown as one pack, which can be deleted in one go. Costume and character files (`.ttpf`, `.costume`, `.character`, `.shape`, `.dtx`) are installed too. By **albiiced**.
 - **Options for Classic, all off by default, all by BUZZARDGTA:**
   - AMD Anti-Lag 2 on Radeon cards (`LARP_ANTI_LAG=1`, `recompdev#635`). It waits while frame generation is on.
   - AMD FSR Ray Regeneration on RDNA 4, with the library you bring (`LARP_RAYREGEN=1`, `recompdev#642`).
@@ -35,6 +35,10 @@
 - **F9 shows AL2 (Native, part of `Ememas07#83`)** while AMD Anti-Lag 2 works, and the launcher's memory estimate knows FSR Native AA on Series S. By **zadyma**.
 
 ### Fixes
+- **No trail of shade or light beside fast vehicles (Native, with Steady Indirect Light, `Ememas07#158`):** the next lane and the pavement stayed darker or brighter for up to a second. It costs some more of the graphics card; how much is not measured. RTX 50 cards also get the steadier light on plants of `Ememas07#133` now, which their own version of this shader lacked. By **breakwinz**.
+- **Fewer shader freezes (`Ememas07#159`), by freshdyn0:**
+  - Native: Windows' shader cache sometimes drops finished shaders, and each one missing froze the game for 0.1 s and more. Between two full checks the game now writes down which ones it missed, and the next start makes only those. With more than 256 in one run it does not, as Windows would not keep them. `LARP_PC_STALE_CACHE_REPAIR=0` turns both off. Not tried in the game yet.
+  - Classic: likely shaders are loaded ahead on PCs with 16 GB too. Up to 128 in a run need 768 MB of free memory, and 1 GB with the page file. `LARP_SHADER_KIN_LOW_RAM=0` turns this off.
 - **Guards against crashes and mistakes at high frame rates (Native, part of `Ememas07#99`):** each checks the game's code first and has a switch of its own (`LARP_FAULT_GUARD=0` for the largest group). By **KevinParnell**.
 - **Mods reach Native completely (Launcher, after `recompdev#613`):** Play now also copies the textures, models, packages and profiles of mods you added by hand or from Marketplace, when a mod loader is installed in Native. Where your drive allows it, data files take no extra space. When you turn a mod off or remove it, its copies go too, and files you changed in Native stay. Marketplace mods are no longer listed twice. After **SPIN0ZAi**.
 - **Trees no longer vanish before their distant pictures begin (Native, `dev#377`)** above Medium tree quality. `LARP_TREE_GAP=0` goes back. By **thefrizzynero**, after **Xiaohu** and **EngineHook**.
