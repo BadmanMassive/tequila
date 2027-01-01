@@ -96,6 +96,8 @@ struct Limits {
     /// Room on the drive that puts leave to others.
     keep_free: u64,
     free: fn(&Path) -> Option<u64>,
+    /// Give back a retired segment held open by the loader's file cache.
+    release_file: fn(&Path) -> bool,
     /// Seal each segment on flush so published segments are never reopened for write.
     seal_on_commit: bool,
 }
@@ -109,7 +111,7 @@ impl Limits {
         };
         // Small enough that one beside the others takes little of the cap, large enough that the whole title is some hundred files.
         let segment = (cap / 32).clamp(256 << 10, 256 << 20) & !(journal::PAGE - 1);
-        Some(Self { cap, segment, keep_free: 4 * GIB, free: free_space, seal_on_commit: false })
+        Some(Self { cap, segment, keep_free: 4 * GIB, free: free_space, release_file: super::gdeflate_loader::release_file, seal_on_commit: false })
     }
 }
 

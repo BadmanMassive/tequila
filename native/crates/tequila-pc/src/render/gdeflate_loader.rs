@@ -288,6 +288,10 @@ pub(super) enum Came {
 
 /// What the loader needs of DirectStorage.
 pub(super) trait Wire: Send + Sync {
+    /// Drop an idle handle only after the last batch that uses it has completed.
+    fn release_file(&self, _path: &Path) -> bool {
+        false
+    }
     /// Asks for a level to be read and unpacked into a part of a texture.
     fn request(&self, path: &Path, region: Region, into: &ID3D12Resource, part: u32) -> Result<(), String>;
     /// Ends a batch: where its status goes, and the fence's value after it. All that was asked for goes now.
@@ -344,6 +348,11 @@ pub(super) struct Loader {
 }
 
 static SHARED: OnceLock<Arc<Loader>> = OnceLock::new();
+
+/// A retired segment must not stay pinned until enough other files displace it.
+pub(super) fn release_file(path: &Path) -> bool {
+    SHARED.get().is_some_and(|loader| loader.wire.release_file(path))
+}
 
 #[cfg(test)]
 thread_local! {
@@ -759,6 +768,17 @@ struct OpenFiles<T> {
     most: usize,
 }
 
+/// The writer can retire a segment between enqueue and submission. A removed
+/// device reports MAX even if its requests never finished. In either case the
+/// store keeps the file charged and retries deletion later.
+pub(super) fn remove_cached<T>(files: &mut VecDeque<(PathBuf, T, u64)>, path: &Path, reached: u64) -> Option<T> {
+    if reached == u64::MAX {
+        return None;
+    }
+    let at = files.iter().position(|(p, _, batch)| p == path && *batch <= reached)?;
+    files.remove(at).map(|(_, file, _)| file)
+}
+
 impl<T> Default for OpenFiles<T> {
     fn default() -> Self {
         OpenFiles { all: VecDeque::new(), ended: 0, most: 0 }
@@ -1017,6 +1037,11 @@ mod direct {
     }
 
     impl Wire for Direct {
+        fn release_file(&self, path: &Path) -> bool {
+            let removed = remove_cached(&mut lock(&self.files).all, path, self.reached());
+            removed.is_some()
+        }
+
         fn request(&self, path: &Path, region: Region, into: &ID3D12Resource, part: u32) -> Result<(), String> {
             let file = self.file(path)?;
             let request = request(file.as_raw() as u64, region, into.as_raw() as u64, part);
@@ -1360,6 +1385,51 @@ mod tests {
         const { assert!(3 * UNDERWAY < CAPACITY as u32 - 1) };
         let all: HashSet<u32> = (5..5 + u64::from(UNDERWAY) + 1).map(status_of).collect();
         assert_eq!(all.len() as u32, UNDERWAY + 1);
+    }
+
+    /// A file that requests on their way read stays open, however many others are asked for; one that is through goes, the longest unused first.
+    #[test]
+    fn a_file_closes_only_when_its_requests_are_over() {
+        let name = |n: usize| PathBuf::from(format!("{n}"));
+        let has = |f: &OpenFiles<Arc<usize>>| f.all.iter().map(|(_, n, _)| **n).collect::<Vec<_>>();
+        let mut f = OpenFiles::default();
+        let files: Vec<Arc<usize>> = (0..2 * OPEN + 2).map(Arc::new).collect();
+        for n in 0..2 * OPEN {
+            assert!(f.take(&name(n)).is_none());
+            f.put(&name(n), files[n].clone(), 0);
+            f.ended += 1;
+        }
+        assert_eq!(f.all.len(), 2 * OPEN, "nothing is over");
+        assert!(files[..2 * OPEN].iter().all(|n| Arc::strong_count(n) == 2));
+        // The first file is read again in the batch that is open.
+        assert_eq!(f.take(&name(0)).as_deref(), Some(&0));
+        // A card that is gone: what it reads stays.
+        f.put(&name(2 * OPEN), files[2 * OPEN].clone(), u64::MAX);
+        assert_eq!(f.all.len(), 2 * OPEN + 1);
+        // All batches that were ended are over: those go until there is room, and not the first file.
+        f.put(&name(2 * OPEN + 1), files[2 * OPEN + 1].clone(), f.ended);
+        let stays: Vec<usize> = (OPEN + 3..2 * OPEN).chain([0, 2 * OPEN, 2 * OPEN + 1]).collect();
+        assert_eq!(has(&f), stays);
+        assert_eq!((f.all.len(), Arc::strong_count(&files[1]), Arc::strong_count(&files[0])), (OPEN, 1, 2));
+        assert_eq!(f.most, 2 * OPEN + 1, "the log tells of the most");
+    }
+
+    #[test]
+    fn store_retirement_waits_for_the_last_read_even_below_the_file_limit() {
+        let mut files = OpenFiles::default();
+        let (a, b) = (Path::new("a"), Path::new("b"));
+        files.put(a, 1, 0);
+        files.put(b, 2, 0);
+        assert_eq!(remove_cached(&mut files.all, a, 0), None);
+        files.ended = 1;
+        assert_eq!(files.take(a), Some(1)); // reused by the next, still open batch
+        assert_eq!(remove_cached(&mut files.all, a, 1), None);
+        assert_eq!(remove_cached(&mut files.all, b, 1), Some(2));
+        files.ended = 2;
+        assert_eq!(remove_cached(&mut files.all, a, 1), None);
+        assert_eq!(remove_cached(&mut files.all, a, u64::MAX), None);
+        assert_eq!(remove_cached(&mut files.all, a, 2), Some(1));
+        assert_eq!(remove_cached(&mut files.all, a, 2), None);
     }
 
     /// A file that requests on their way read stays open, however many others are asked for; one that is through goes, the longest unused first.
