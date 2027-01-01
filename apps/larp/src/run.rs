@@ -619,6 +619,8 @@ fn before_the_device(temp: &Path) {
     }
     // Which processors title threads run on, before anything starts one.
     larp_hle::modules::placement::start();
+    // A copy of the saves, before the title has them.
+    larp_backups::make(&larp_hle::runtime::title().saves());
     // The settings file before the hooks that read it.
     larp_hle::settings::load(larp_hle::runtime::title().settings_file());
     larp_loader::report_crashes();

@@ -29,6 +29,8 @@ tequila-pc = { path = "crates/tequila-pc" }
 tequila-sound = { path = "crates/tequila-sound" }
 larp-core = { path = "crates/larp-core" }
 larp-pe = { path = "crates/larp-pe" }
+# A copy of the saves at each start; the classic version has it too.
+larp-backups = { path = "../crates/larp-backups" }
 larp-loader = { path = "crates/larp-loader" }
 larp-formats = { path = "crates/larp-formats" }
 larp-game = { path = "crates/larp-game" }

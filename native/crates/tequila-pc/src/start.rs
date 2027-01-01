@@ -239,6 +239,8 @@ fn set_up() -> Result<Option<usize>, String> {
     trainer::rows::load(&at.data.join("settings.ini"));
     crashes(&at, base);
     let game = game(&at)?;
+    // (Before the engine has them; those of the player's profile.)
+    larp_backups::make(&game.saves);
     session::begins(&game, &at.data);
     engine::fast_startup::before_device(&is, base, image.info());
     let host = tequila_input::Host { image: image.clone(), frame: render::frames::now, world_drawn: render::frames::world_drawn, held_out: panels::open, first_look: achievements::pause::first_look, ask: panels::asked, tell: panels::brief, controls_ready: trainer::controls_ready, hold: trainer::hold_controls };
