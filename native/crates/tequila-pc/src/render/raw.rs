@@ -381,11 +381,19 @@ pub(super) fn begins() -> bool {
     armed() && PICTURE.load(Relaxed) != 1 + u8::from(goes())
 }
 
+/// Whether this is the first picture after a warning. The log has to say so: the warning alone reads as if
+/// Ray Reconstruction stayed away for the rest of the run.
+fn back(warned: &AtomicBool) -> bool {
+    warned.load(Relaxed) && warned.swap(false, Relaxed)
+}
+
 /// It made a picture, or did not.
 pub(super) fn made(it: bool) {
     PICTURE.store(if it { 1 + u8::from(goes()) } else { 0 }, Relaxed);
     if it {
-        WARNED_WITHOUT_RR.store(false, Relaxed);
+        if back(&WARNED_WITHOUT_RR) {
+            tracing::info!(target: "dlss_state", "Ray Reconstruction makes the pictures again");
+        }
     } else {
         without_rr("sr_fallback");
     }
@@ -1132,6 +1140,17 @@ mod status_tests {
         }
         assert_eq!([stays(Who::Dlss, true, true), stays(Who::Anr, true, true)], [Who::Dlss, Who::Anr]);
         assert_eq!(stays(Who::Anr, true, false), Who::Dlss, "one that does no Ray Reconstruction here");
+    }
+
+    #[test]
+    fn a_return_is_said_once_after_each_warning() {
+        let warned = AtomicBool::new(false);
+        assert!(!back(&warned));
+        for _ in 0..2 {
+            warned.store(true, Relaxed);
+            assert!(back(&warned));
+            assert!(!back(&warned));
+        }
     }
 
     #[test]
