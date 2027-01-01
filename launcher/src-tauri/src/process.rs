@@ -453,41 +453,43 @@ pub fn renew_xemfg_pair(root: &Path, config: &Config) {
     }
 }
 
-/// What makes the frames behind OptiScaler in a start: the chosen one, or XeSS where that does not work on the card.
-fn optiscaler_output(config: &Config, route: optiscaler_xefg::Route) -> optiscaler_xefg::Output {
+/// What goes into OptiScaler and what makes the frames in a start: the chosen two, or XeSS where they do not work.
+fn optiscaler_pair(config: &Config, route: optiscaler_xefg::Route) -> optiscaler_xefg::Pair {
     let launch = &config.launch;
-    optiscaler_xefg::Output::of(&launch.optiscaler_fg_output, route, crate::hardware::detect().gpu.as_deref(), launch.optiscaler_f5)
+    optiscaler_xefg::Pair::of(&launch.optiscaler_fg_input, &launch.optiscaler_fg_output, route, crate::hardware::detect().gpu.as_deref())
 }
 
-/// Its multiplier: the chosen one, as far as that output goes.
+/// Its multiplier: the chosen one, as far as those two go.
 fn optiscaler_times(config: &Config, route: optiscaler_xefg::Route) -> u32 {
-    let most = optiscaler_output(config, route).most(crate::hardware::detect().gpu.as_deref());
+    let most = optiscaler_pair(config, route).most(route, crate::hardware::detect().gpu.as_deref(), config.launch.optiscaler_f5);
     config.launch.optiscaler_xefg_multiplier.clamp(optiscaler_xefg::MIN_MULTIPLIER, most)
 }
 
 /// The files of the OptiScaler mode: v10's, or OptiScaler-F5's where that is chosen. None: something is missing.
 fn optiscaler_sources(root: &Path, config: &Config, route: optiscaler_xefg::Route) -> Option<optiscaler_xefg::Sources> {
     let game_dir = &config.paths.game_dir;
-    let output = optiscaler_output(config, route);
+    let pair = optiscaler_pair(config, route);
     if !config.launch.optiscaler_f5 {
-        return optiscaler_xefg::find_sources(root, game_dir, route, output);
+        return optiscaler_xefg::find_sources(root, game_dir, route, pair);
     }
     let rtx50 = crate::hardware::detect().gpu.is_some_and(|gpu| gpu.contains("RTX 50"));
-    optiscaler_xefg::find_f5_sources(root, game_dir, route, rtx50, output)
+    optiscaler_xefg::find_f5_sources(root, game_dir, route, rtx50, pair)
 }
 
 /// The runtimes a start with OptiScaler needs, as the page names them.
 fn optiscaler_needs(config: &Config, route: optiscaler_xefg::Route) -> String {
-    let maker = match optiscaler_output(config, route) {
+    let pair = optiscaler_pair(config, route);
+    let maker = match pair.output {
+        optiscaler_xefg::Output::Xess if pair.direct_xess(route) => ", Intel XeSS",
         optiscaler_xefg::Output::Xess => ", dlssg-to-xefg, Intel XeSS",
-        optiscaler_xefg::Output::Xefg => ", Intel XeSS, the complete Streamline runtime",
         optiscaler_xefg::Output::Dlss => "",
         optiscaler_xefg::Output::Fsr => ", AMD FSR",
     };
+    let streamline = if pair.input == optiscaler_xefg::Input::Streamline { ", the complete Streamline runtime" } else { "" };
     if config.launch.optiscaler_f5 {
-        format!("OptiScaler-F5{maker} and the DLSS 5 Neural Rendering runtime for your card")
+        format!("OptiScaler-F5{maker}{streamline} and the DLSS 5 Neural Rendering runtime for your card")
     } else {
-        format!("OptiScaler{maker}, and for AMD/Intel the complete Streamline runtime")
+        format!("OptiScaler{maker}{streamline}, and for AMD/Intel the complete Streamline runtime")
     }
 }
 
@@ -499,11 +501,12 @@ fn anr_generates(config: &Config, settings: &Values) -> bool {
 }
 
 /// Whether a start leaves OptiScaler out because of ANR: the same question as `anrWithoutOptiscaler` in launcher/src/anr.js.
-/// On a GeForce card OptiScaler takes DLSS's generated frames, on others the upscaler's input, and ANR gives it neither.
+/// On a GeForce card OptiScaler takes DLSS's generated frames, on others (and on a GeForce if that is chosen) the upscaler's
+/// input, and ANR gives it neither.
 fn anr_without_optiscaler(config: &Config, settings: &Values, vendor_id: Option<u32>) -> bool {
     let upscales = native::chosen(config) && settings.get("upscaler").map(String::as_str) == Some("anr");
     anr_generates(config, settings)
-        || upscales && optiscaler_xefg::route_for_vendor(vendor_id) == Some(optiscaler_xefg::Route::CrossVendor)
+        || upscales && optiscaler_xefg::route_for_vendor(vendor_id).is_some_and(|route| !optiscaler_pair(config, route).takes_the_games_frames(route))
 }
 
 /// The same with what is saved now.
@@ -544,7 +547,7 @@ pub fn sync_optiscaler_xefg(root: &Path, config: &Config, vendor_id: Option<u32>
         if let Err(error) = optiscaler_xefg::refresh_ini(active_dir, optiscaler_times(config, route), route) {
             eprintln!("OptiScaler XeFG settings: {error:#}");
         }
-        let (output, needs) = (optiscaler_output(config, route).label(), optiscaler_needs(config, route));
+        let (output, needs) = (optiscaler_pair(config, route).output.label(), optiscaler_needs(config, route));
         if config.launch.optiscaler_f5 {
             return Some(format!(
                 "OptiScaler-F5 with {output} is enabled, but one or more runtimes are missing (install {needs}), or the card is not a GeForce RTX."
@@ -1383,17 +1386,23 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
                 }
             };
             if let Some(route) = route.filter(|_| optiscaler_ready) {
+                let pair = optiscaler_pair(config, route);
                 // (An engine from before `LARP_OPTISCALER_FG` does not read it: it only names the maker.)
                 child
                     .env("LARP_OPTISCALER_XEFG", "1")
                     .env("LARP_OPTISCALER_XEFG_MULT", optiscaler_times(config, route).to_string())
-                    .env("LARP_OPTISCALER_FG", optiscaler_output(config, route).name());
+                    .env("LARP_OPTISCALER_FG", pair.output.name());
                 if launch.optiscaler_f5 {
                     // (One Neural Rendering at a time: the engine's own stays off for this start, whatever its setting says.)
                     child.env("LARP_NEURAL_RENDERING", "0");
                 }
-                if native::chosen(config) && !route.engine_streamline() {
+                let games_frames = pair.takes_the_games_frames(route);
+                if native::chosen(config) && (!route.engine_streamline() || !games_frames) {
                     child.env("LARP_NATIVE_STREAMLINE", "0");
+                }
+                if route == optiscaler_xefg::Route::NvidiaNative && !games_frames {
+                    // (OptiScaler makes them from what the upscaler gets. The game's own, still on in its settings, would be a second time.)
+                    child.env("LARP_FRAME_GENERATION", "off");
                 }
             }
         }
@@ -2268,7 +2277,7 @@ impl Runner {
                 .is_none_or(|route| optiscaler_sources(&root, &config, route).is_none());
         let optiscaler_with = optiscaler_xefg::route_for_vendor(crate::hardware::detect().vendor_id)
             .filter(|_| kind == Kind::Play && config.launch.optiscaler_xefg && !optiscaler_out)
-            .map(|route| (optiscaler_output(&config, route), optiscaler_times(&config, route), optiscaler_needs(&config, route)));
+            .map(|route| (optiscaler_pair(&config, route), optiscaler_times(&config, route), optiscaler_needs(&config, route)));
         let own_int8 = (kind == Kind::Play)
             .then(|| {
                 let native = native::folder(&config.paths.larp_exe).filter(|_| native::chosen(&config));
@@ -2361,10 +2370,10 @@ impl Runner {
                 output.note("OptiScaler + dlssg-to-xefg MFG is on but not used in this start: it has no part in ANR's Frame Generation, and on AMD and Intel cards none in ANR's upscaling.");
             }
             if let Some((with, times, _)) = &optiscaler_with {
-                output.note(format!("OptiScaler FG Output: {} at {times}x", with.label()));
-                if with.name() != config.launch.optiscaler_fg_output {
+                output.note(format!("OptiScaler FG Input: {}, FG Output: {} at {times}x", with.input.label(), with.output.label()));
+                if with.output.name() != config.launch.optiscaler_fg_output {
                     let chosen = optiscaler_xefg::Output::named(&config.launch.optiscaler_fg_output).unwrap_or_default();
-                    output.note(format!("{} was chosen, but it does not work with this card and this OptiScaler.", chosen.label()));
+                    output.note(format!("{} was chosen, but it does not work with this card and FG Input.", chosen.label()));
                 }
             }
             if optiscaler_missing {
@@ -3900,6 +3909,13 @@ mod tests {
 
         choose("dlss", "anr", "off");
         assert!(sync_optiscaler_xefg(&root, &config, nvidia).is_none() && proxy.is_file(), "no frames are ANR's");
+        // With the upscaler as the input a GeForce is as the others: ANR's upscaler gives it nothing.
+        config.launch.optiscaler_fg_input = "upscaler".into();
+        assert!(!optiscaler_left_out(&config, nvidia));
+        choose("anr", "dlss", "off");
+        assert!(optiscaler_left_out(&config, nvidia) && optiscaler_left_out(&config, amd));
+        config.launch.optiscaler_fg_input = "streamline".into();
+        assert!(!optiscaler_left_out(&config, nvidia));
         config.launch.engine = config::ENGINE_CLASSIC.into();
         assert!(!optiscaler_left_out(&config, amd), "Classic has no ANR");
     }
@@ -4048,15 +4064,30 @@ mod tests {
         assert_eq!(env(&config, "LARP_OPTISCALER_XEFG").is_some(), route.is_some());
         let off = route.is_some_and(|route| !route.engine_streamline());
         assert_eq!(env(&config, "LARP_NATIVE_STREAMLINE"), off.then(|| "0".into()));
+        assert_eq!(env(&config, "LARP_FRAME_GENERATION"), None);
+
+        // From the upscaler's input OptiScaler makes the frames by itself: nothing of the game's own is on, in either engine.
+        let nvidia = route == Some(optiscaler_xefg::Route::NvidiaNative);
+        config.launch.optiscaler_fg_input = "streamline".into();
+        assert_eq!(env(&config, "LARP_FRAME_GENERATION"), None);
+        config.launch.optiscaler_fg_input = "upscaler".into();
+        assert_eq!(env(&config, "LARP_NATIVE_STREAMLINE"), route.map(|_| "0".into()));
+        assert_eq!(env(&config, "LARP_FRAME_GENERATION"), nvidia.then(|| "off".into()));
+        config.launch.engine = config::ENGINE_CLASSIC.into();
+        assert_eq!(env(&config, "LARP_NATIVE_STREAMLINE"), None);
+        assert_eq!(env(&config, "LARP_FRAME_GENERATION"), nvidia.then(|| "off".into()));
+        config.launch.engine = config::ENGINE_NATIVE.into();
 
         config.launch.optiscaler_xefg = false;
-        assert_eq!(env(&config, "LARP_NATIVE_STREAMLINE"), None);
+        for name in ["LARP_NATIVE_STREAMLINE", "LARP_FRAME_GENERATION"] {
+            assert_eq!(env(&config, name), None, "{name}");
+        }
     }
 
-    /// Every output with OptiScaler v10 and with F5: the files, the settings and what the engine is told are of the same one.
+    /// Every input with every output, with OptiScaler v10 and with F5: the files, the settings and what the engine is told are of the same one.
     #[test]
-    fn the_chosen_optiscaler_output_is_what_a_start_gets() {
-        use optiscaler_xefg::{FSR_FILES, Output, Route};
+    fn the_chosen_optiscaler_input_and_output_are_what_a_start_gets() {
+        use optiscaler_xefg::{FSR_FILES, Input, Output, Pair, Route};
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("launcher");
         let game = temp.path().join("game");
@@ -4084,7 +4115,7 @@ mod tests {
         config.launch.optiscaler_xefg = true;
         config.launch.optiscaler_xefg_multiplier = 4;
         let nvidia = Some(0x10de);
-        // (Which outputs there are is the card's of the PC the test runs on: `Output::works` has the others.)
+        // (Which outputs there are is the card's of the PC the test runs on: `Pair::works` has the others.)
         let gpu = crate::hardware::detect().gpu;
 
         // What is missing is named, and only that output's.
@@ -4105,18 +4136,23 @@ mod tests {
         put("dlssg-to-xefg", optiscaler_xefg::PLUGIN_DLL_NAME);
         for f5 in [false, true] {
             config.launch.optiscaler_f5 = f5;
-            for chosen in Output::ALL {
+            for (input, chosen) in Input::ALL.into_iter().flat_map(|input| Output::ALL.map(|output| (input, output))) {
+                config.launch.optiscaler_fg_input = input.name().into();
                 config.launch.optiscaler_fg_output = chosen.name().into();
-                let output = Output::of(chosen.name(), Route::NvidiaNative, gpu.as_deref(), f5);
-                assert_eq!(sync_optiscaler_xefg(&root, &config, nvidia), None, "{chosen:?} {f5}");
+                let pair = Pair::of(input.name(), chosen.name(), Route::NvidiaNative, gpu.as_deref());
+                assert_eq!(pair.input, input, "on a GeForce every input is to be had");
+                assert_eq!(sync_optiscaler_xefg(&root, &config, nvidia), None, "{input:?} {chosen:?} {f5}");
                 let ini = fs::read_to_string(root.join(optiscaler_xefg::CONFIG_FILE)).unwrap();
                 let times = optiscaler_times(&config, Route::NvidiaNative);
-                assert_eq!(times, 4.min(output.most(gpu.as_deref())));
+                assert_eq!(times, 4.min(pair.most(Route::NvidiaNative, gpu.as_deref(), f5)));
                 assert!(ini.contains(&format!("OverrideInterpolationCount={}\r\n", times - 1)), "{ini}");
                 assert!(ini.contains("Dx12Upscaler=dlss\r\n"), "DLSS upscales with each: {ini}");
-                assert_eq!(ini.contains("FGInput=dlssg\r\nFGOutput=xefg\r\n"), output == Output::Xefg, "{ini}");
-                assert_eq!(root.join(optiscaler_xefg::PLUGIN_REL).exists(), output == Output::Xess);
-                assert_eq!(root.join("OptiScaler").join(FSR_FILES[1]).exists(), output == Output::Fsr);
+                let word = match input { Input::Nvngx => "nvngxfg", Input::Streamline => "dlssg", Input::Upscaler => "upscaler" };
+                assert!(ini.contains(&format!("FGInput={word}\r\n")), "{ini}");
+                let direct = pair.output == Output::Xess && input != Input::Nvngx;
+                assert_eq!(ini.contains("FGOutput=xefg\r\n"), direct, "{ini}");
+                assert_eq!(root.join(optiscaler_xefg::PLUGIN_REL).exists(), pair.output == Output::Xess && !direct);
+                assert_eq!(root.join("OptiScaler").join(FSR_FILES[1]).exists(), pair.output == Output::Fsr);
             }
         }
 
@@ -4128,7 +4164,7 @@ mod tests {
         config.launch.optiscaler_f5 = false;
         config.launch.optiscaler_fg_output = "fsr".into();
         if let Some(route) = optiscaler_xefg::route_for_vendor(crate::hardware::detect().vendor_id) {
-            assert_eq!(env(&config, "LARP_OPTISCALER_FG"), Some(optiscaler_output(&config, route).name().into()));
+            assert_eq!(env(&config, "LARP_OPTISCALER_FG"), Some(optiscaler_pair(&config, route).output.name().into()));
             assert_eq!(env(&config, "LARP_OPTISCALER_XEFG_MULT"), Some(optiscaler_times(&config, route).to_string().into()));
         }
         config.launch.optiscaler_xefg = false;

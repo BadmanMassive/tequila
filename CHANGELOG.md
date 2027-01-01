@@ -4,11 +4,13 @@
 
 ### New
 - **Neural Rendering by OptiScaler-F5 (Launcher, experimental, off by default):** DLSS 5 from **janblade**'s fork of OptiScaler instead of Tequila's own, which stays off meanwhile. Works in the OptiScaler mode under Frame generation, on GeForce RTX cards. The Runtimes page downloads it from the project's own release, and Insert opens its menu while you play. `LARP_NEURAL_RENDERING=0` is set for such a start.
-- **FG Output for OptiScaler (Launcher, experimental):** in the OptiScaler mode you now choose what makes the frames, with OptiScaler v10 and with OptiScaler-F5. Your upscaler stays as it is, DLSS too.
-  - Intel XeSS FG: as before and still the default, 2x to 6x on every card.
-  - Intel XeSS FG (Streamline): the same library, fed from the game's Streamline by OptiScaler itself, without dlssg-to-xefg. 2x to 6x, GeForce with OptiScaler-F5 only.
-  - NVIDIA DLSS FG: 2x on RTX 40, up to 6x on RTX 50.
-  - AMD FSR FG: 2x on GeForce cards.
+- **FG Input and FG Output for OptiScaler (Launcher, experimental):** in the OptiScaler mode you now choose what the frames are made from and what makes them, with OptiScaler v10 and with OptiScaler-F5. Your upscaler stays as it is, DLSS too.
+  - Input DLSS (NVNGX): as before and still the default on GeForce cards. Works with every output.
+  - Input DLSS (Streamline): the same frames of the game, taken from its Streamline without dlssg-to-xefg. For XeSS and FSR. More than 2x needs OptiScaler-F5.
+  - Input Upscaler: the game's own frame generation stays off. For XeSS and FSR; the HUD may smear. More than 2x needs OptiScaler-F5 on a GeForce. AMD and Intel cards always use this one, up to 6x with XeSS.
+  - Output Intel XeSS FG: still the default, 2x to 6x on every card.
+  - Output NVIDIA DLSS FG: 2x on RTX 40, up to 6x on RTX 50.
+  - Output AMD FSR FG: 2x on GeForce cards.
 - **DLSS Frame Generation at 5x and 6x on RTX 50 (Native):** in Normal mode, as far as your driver offers it. If it fails, the game goes back to 4x. With MFG-Unlocker or DLSS INT8 4x stays the most. Not tried on an RTX 50 yet.
 - **Apex Neural Rendering (Native, experimental, off by default, `Ememas07#109`):** an optional upscaler, Ray Reconstruction and frame generation from 2x to 6x. Tequila does not come with it: you bring the files of ANR 0.2.0. 5x and 6x work with it on any card. By **aa-stdioh**, with **Apex Compute**'s library.
 - **"Tune my PC" (Native, `dev#379`):** a page in F10 that measures a copy of your game and finds the best-looking settings for 60 fps, your screen's rate or 40 fps. One row puts your old settings back. `LARP_PC_TUNE=0` turns it off. By **thefrizzynero**, after **Xiaohu**.

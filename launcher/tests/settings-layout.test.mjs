@@ -76,15 +76,19 @@ test("the tools' settings are shown only where the tool uses them", () => {
   hasNot(shown('mfg', { ...rtx40, maker: 'dlss', values: { 'mfg.mode': 'on' } }), 'reflexFrameLimitFps', 'xemfgBlockHudless')
 })
 
-test("dlssg-to-xefg's settings and the dynamic multiplier go with the outputs that use them", () => {
-  const shown = output => externalFields.filter(f => f.tool === 'optiscaler' && externalUsed(f, { nvidia: true, rtx50: true, maker: 'optiscaler', output, values: {} })).map(f => f.id)
-  const has = output => [shown(output).some(id => id.includes('dlssg-to-xefg')), shown(output).includes('opti.DLSSG.OverrideForceDMFG')]
-  assert.deepEqual(['xess', 'xefg', 'dlss', 'fsr'].map(has), [[true, true], [false, false], [false, true], [false, false]])
+test("dlssg-to-xefg's settings and the dynamic multiplier go with the inputs and outputs that use them", () => {
+  const shown = (output, input) => externalFields.filter(f => f.tool === 'optiscaler' && externalUsed(f, { nvidia: true, rtx50: true, maker: 'optiscaler', input, output, values: {} })).map(f => f.id)
+  const has = (output, input = 'nvngx') => [shown(output, input).some(id => id.includes('dlssg-to-xefg')), shown(output, input).includes('opti.DLSSG.OverrideForceDMFG')]
+  assert.deepEqual(['xess', 'dlss', 'fsr'].map(output => has(output)), [[true, true], [false, true], [false, false]])
+  for (const input of ['streamline', 'upscaler']) assert.deepEqual(has('xess', input), [false, false])
 })
 
-test('the outputs are the same on both sides', () => {
+test('the inputs and outputs are the same on both sides', () => {
   const rust = fs.readFileSync(new URL('../src-tauri/src/optiscaler_xefg.rs', import.meta.url), 'utf8')
-  const field = launchFields.find(f => f.key === 'optiscalerFgOutput')
-  for (const [name, label] of field.choices) assert.ok(rust.includes(`=> "${name}",`) && rust.includes(`=> "${label}",`), name)
-  assert.ok(settingsLayout.framegen[0].keys.includes('optiscalerFgOutput'), 'shown, not only owned')
+  for (const key of ['optiscalerFgInput', 'optiscalerFgOutput']) {
+    const field = launchFields.find(f => f.key === key)
+    assert.equal(field.choices.length, 3)
+    for (const [name, label] of field.choices) assert.ok(rust.includes(`=> "${name}",`) && rust.includes(`=> "${label}",`), name)
+    assert.ok(settingsLayout.framegen[0].keys.includes(key), 'shown, not only owned')
+  }
 })

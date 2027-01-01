@@ -109,6 +109,10 @@ test('OptiScaler is left out where ANR gives it nothing', () => {
   // On a GeForce card it takes DLSS's frames, whoever upscales. On others it takes the upscaler's input.
   assert.equal(why({ upscaler: 'anr' }), '')
   assert.match(why({ upscaler: 'anr', nvidia: false, frameGeneration: 'off' }), /FSR or XeSS/)
+  // And on a GeForce too, if that is the input chosen. The way out is another input.
+  assert.match(why({ upscaler: 'anr', input: 'upscaler', frameGeneration: 'off' }), /FG Input/)
+  for (const input of ['nvngx', 'streamline']) assert.equal(why({ upscaler: 'anr', input }), '')
+  assert.equal(why({ upscaler: 'dlss', input: 'upscaler' }), '')
   for (const upscaler of ['fsr', 'xess', 'default']) assert.equal(why({ upscaler, nvidia: false }), '')
   // Classic has no ANR, whatever is saved.
   assert.equal(why({ engine: 'classic', upscaler: 'anr', generator: 'anr', nvidia: false }), '')

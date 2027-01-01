@@ -262,6 +262,9 @@ pub struct LaunchOptions {
     pub optiscaler_xefg_multiplier: u32,
     /// OptiScaler-F5 in OptiScaler's place, with its DLSS 5 Neural Rendering instead of the engine's own. Off by default.
     pub optiscaler_f5: bool,
+    /// What OptiScaler makes them from: one of `optiscaler_xefg::Input`'s names. Missing in files from before 1.2.0-rc3:
+    /// what the game's DLSS asks NVIDIA's library for.
+    pub optiscaler_fg_input: String,
     /// What makes the frames behind OptiScaler: one of `optiscaler_xefg::Output`'s names. Missing in files from before
     /// 1.2.0-rc3: XeSS. One that does not work on the card is kept, and a start takes XeSS.
     pub optiscaler_fg_output: String,
@@ -448,6 +451,7 @@ impl Default for LaunchOptions {
             optiscaler_xefg: false,
             optiscaler_xefg_multiplier: crate::optiscaler_xefg::DEFAULT_MULTIPLIER,
             optiscaler_f5: false,
+            optiscaler_fg_input: crate::optiscaler_xefg::Input::default().name().into(),
             optiscaler_fg_output: crate::optiscaler_xefg::Output::default().name().into(),
             fg_camera: FG_CAMERA_REAL.into(),
             frame_cap: FRAME_CAP_OFF.into(),
@@ -832,6 +836,14 @@ impl Config {
         if !crate::optiscaler_xefg::valid_multiplier(launch.optiscaler_xefg_multiplier) {
             launch.optiscaler_xefg_multiplier = defaults.optiscaler_xefg_multiplier;
         }
+        // (Test builds of 1.2.0-rc3 had the two in one: "Intel XeSS FG (Streamline)".)
+        if launch.optiscaler_fg_output == "xefg" {
+            launch.optiscaler_fg_input = crate::optiscaler_xefg::Input::Streamline.name().into();
+            launch.optiscaler_fg_output = crate::optiscaler_xefg::Output::Xess.name().into();
+        }
+        if crate::optiscaler_xefg::Input::named(&launch.optiscaler_fg_input).is_none() {
+            launch.optiscaler_fg_input = defaults.optiscaler_fg_input;
+        }
         if crate::optiscaler_xefg::Output::named(&launch.optiscaler_fg_output).is_none() {
             launch.optiscaler_fg_output = defaults.optiscaler_fg_output;
         }
@@ -904,6 +916,10 @@ impl Config {
         ensure!(
             crate::optiscaler_xefg::valid_multiplier(options.optiscaler_xefg_multiplier),
             "Choose an OptiScaler XeFG multiplier between 2x and 6x"
+        );
+        ensure!(
+            crate::optiscaler_xefg::Input::named(&options.optiscaler_fg_input).is_some(),
+            "Choose a supported OptiScaler FG Input"
         );
         ensure!(
             crate::optiscaler_xefg::Output::named(&options.optiscaler_fg_output).is_some(),
@@ -1800,6 +1816,37 @@ mod tests {
         assert_eq!(wrong.validate().unwrap_err().to_string(), "Choose a supported OptiScaler FG Output");
         assert!(wrong.repair_values());
         assert_eq!(wrong.launch.optiscaler_fg_output, "xess");
+    }
+
+    #[test]
+    fn optiscalers_input_is_kept_and_the_streamline_choice_of_the_test_builds_goes_on() {
+        // As a test build left it: one choice for both, and all else of the mode beside it.
+        let text = r#"{"launch":{"optiscalerXefg":true,"optiscalerXefgMultiplier":3,"optiscalerF5":true,"optiscalerFgOutput":"xefg"}}"#;
+        let mut old: Config = serde_json::from_str(text).unwrap();
+        assert!(old.repair_values());
+        let launch = &old.launch;
+        assert_eq!((launch.optiscaler_fg_input.as_str(), launch.optiscaler_fg_output.as_str()), ("streamline", "xess"));
+        assert!(launch.optiscaler_xefg && launch.optiscaler_f5 && launch.optiscaler_xefg_multiplier == 3);
+        old.validate().unwrap();
+        assert!(!old.repair_values(), "once");
+        // The other choices of then mean what they did.
+        for output in ["xess", "dlss", "fsr"] {
+            let mut config: Config = serde_json::from_str(&text.replace("xefg\"}", &format!("{output}\"}}"))).unwrap();
+            assert!(!config.repair_values());
+            assert_eq!((config.launch.optiscaler_fg_input.as_str(), config.launch.optiscaler_fg_output.as_str()), ("nvngx", output));
+        }
+        for input in crate::optiscaler_xefg::Input::ALL {
+            let mut config = old.clone();
+            config.launch.optiscaler_fg_input = input.name().into();
+            config.validate().unwrap();
+            assert!(!config.repair_values());
+            let saved = serde_json::to_string(&config).unwrap();
+            assert!(saved.contains(&format!(r#""optiscalerFgInput":"{}""#, input.name())), "{saved}");
+        }
+        old.launch.optiscaler_fg_input = "fsrfg".into();
+        assert_eq!(old.validate().unwrap_err().to_string(), "Choose a supported OptiScaler FG Input");
+        assert!(old.repair_values());
+        assert_eq!(old.launch.optiscaler_fg_input, "nvngx");
     }
 
     #[test]

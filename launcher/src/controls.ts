@@ -312,11 +312,18 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'optiscalerFgInput',
+    label: 'FG Input',
+    description: 'What OptiScaler makes the frames from. DLSS (NVNGX) is right for almost everyone on a GeForce card. DLSS (Streamline) takes the same from the game without dlssg-to-xefg. Upscaler needs no frame generation in the game, but the HUD may smear. Your upscaler stays as it is. From the next start.',
+    control: 'segmented',
+    choices: [['nvngx', 'DLSS (NVNGX)'], ['streamline', 'DLSS (Streamline)'], ['upscaler', 'Upscaler']],
+  },
+  {
     key: 'optiscalerFgOutput',
     label: 'FG Output',
-    description: 'What makes the frames in the OptiScaler mode. Your upscaler stays as it is, DLSS too. Intel XeSS FG: 2× to 6× on every card. Intel XeSS FG (Streamline): without dlssg-to-xefg, with OptiScaler-F5 only. NVIDIA DLSS FG: RTX 40 (2×) and RTX 50 (up to 6×). AMD FSR FG: 2× on GeForce cards. From the next start.',
+    description: 'What makes the frames in the OptiScaler mode. Your upscaler stays as it is, DLSS too. Intel XeSS FG: 2× to 6× on every card. With another FG Input than DLSS (NVNGX), a GeForce needs OptiScaler-F5 for more than 2×. NVIDIA DLSS FG: RTX 40 (2×) and RTX 50 (up to 6×). AMD FSR FG: 2× on GeForce cards. From the next start.',
     control: 'segmented',
-    choices: [['xess', 'Intel XeSS FG'], ['xefg', 'Intel XeSS FG (Streamline)'], ['dlss', 'NVIDIA DLSS FG'], ['fsr', 'AMD FSR FG']],
+    choices: [['xess', 'Intel XeSS FG'], ['dlss', 'NVIDIA DLSS FG'], ['fsr', 'AMD FSR FG']],
   },
   {
     key: 'optiscalerXefgMultiplier',

@@ -1,10 +1,11 @@
 //! OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS Multi-Frame Generation (2x–6x) on NVIDIA, AMD, or Intel GPUs.
-//! On a GeForce card OptiScaler can also leave the frames to NVIDIA DLSS, or make them with AMD FSR ([`Output`]).
+//! On a GeForce card OptiScaler can also leave the frames to NVIDIA DLSS, or make them with AMD FSR ([`Output`]), and take
+//! what they are made of from elsewhere ([`Input`]). Which go together: [`Pair::works`].
 //!
 //! Layout placed beside the target executable (`tequila.exe` for Classic, `native/tequila_native.exe` for Native):
 //!
 //! - `dxgi.dll` (copy of `OptiScaler.dll` — conflict-free with Tequila's `xinput1_4.dll` / `winmm.dll` / `dinput8.dll` / `version.dll` mod proxies)
-//! - `OptiScaler.ini` (NVIDIA uses `FGInput=nvngxfg`; AMD/Intel use `FGInput=upscaler` and Streamline's `dlssg` output)
+//! - `OptiScaler.ini` (NVIDIA has the chosen `FGInput`, `nvngxfg` at first; AMD/Intel use `FGInput=upscaler` and Streamline's `dlssg` output)
 //! - `OptiScaler\libxess_fg.dll` & `OptiScaler\libxell.dll` (reused from Tequila's existing `xess` runtime)
 //! - `OptiScaler\custom\dlssg-to-xefg\dlssg\dlssg_to_xefg_intel_is_better.dll` (from `FakeMichau/dlssg-to-xefg`)
 //! - with AMD FSR, `OptiScaler\amd_fidelityfx_*_dx12.dll` from the `fsr` runtime in the place of those three; with DLSS none of them
@@ -59,7 +60,7 @@ pub const DEFAULT_MULTIPLIER: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
-    /// The game's native DLSS FG request is the input. This also supports NVIDIA RTX 20/30 through MFG-Unlocker.
+    /// The game's own DLSS is there, and [`Input`] says what of it goes in.
     NvidiaNative,
     /// Use the upscaler as the input and Streamline DLSSG as the output for AMD and Intel GPUs.
     CrossVendor,
@@ -82,15 +83,59 @@ impl Route {
     }
 }
 
+/// What OptiScaler makes the frames from (the launch option `optiscalerFgInput`). Its other inputs are those of other
+/// generators (FSR, XeSS): the engine would make frames with them as well, so they are not offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Input {
+    /// What the engine's DLSS Frame Generation asks NVIDIA's library for (`nvngxfg`). OptiScaler puts another in its place.
+    #[default]
+    Nvngx,
+    /// What the engine gives Streamline for DLSS Frame Generation (`dlssg`). OptiScaler makes the frames itself.
+    Streamline,
+    /// What the engine gives its upscaler (`upscaler`). The game's own Frame Generation has to be off.
+    Upscaler,
+}
+
+impl Input {
+    pub const ALL: [Self; 3] = [Self::Nvngx, Self::Streamline, Self::Upscaler];
+
+    /// As the config has it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Nvngx => "nvngx",
+            Self::Streamline => "streamline",
+            Self::Upscaler => "upscaler",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Nvngx => "DLSS (NVNGX)",
+            Self::Streamline => "DLSS (Streamline)",
+            Self::Upscaler => "Upscaler",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|input| input.name() == name)
+    }
+
+    /// What OptiScaler calls it (`FGInput`).
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Nvngx => "nvngxfg",
+            Self::Streamline => "dlssg",
+            Self::Upscaler => "upscaler",
+        }
+    }
+}
+
 /// What makes the frames behind OptiScaler (the launch option `optiscalerFgOutput`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Output {
-    /// Intel XeSS through `dlssg-to-xefg`: on every card, 2x–6x.
+    /// Intel XeSS: on every card, 2x–6x. Through `dlssg-to-xefg`, or by OptiScaler itself ([`Pair::direct_xess`]).
     #[default]
     Xess,
-    /// Intel XeSS by OptiScaler itself, from what the engine gives Streamline (`FGInput=dlssg`, `FGOutput=xefg`): without
-    /// `dlssg-to-xefg` and without NVIDIA's generator. 2x–6x, with OptiScaler-F5 only.
-    Xefg,
     /// NVIDIA's own, which OptiScaler only hands on, with its multiplier in the place of the game's.
     Dlss,
     /// AMD FSR: one frame for each of the game's.
@@ -98,13 +143,12 @@ pub enum Output {
 }
 
 impl Output {
-    pub const ALL: [Self; 4] = [Self::Xess, Self::Xefg, Self::Dlss, Self::Fsr];
+    pub const ALL: [Self; 3] = [Self::Xess, Self::Dlss, Self::Fsr];
 
     /// As the config and `LARP_OPTISCALER_FG` have it.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Xess => "xess",
-            Self::Xefg => "xefg",
             Self::Dlss => "dlss",
             Self::Fsr => "fsr",
         }
@@ -113,7 +157,6 @@ impl Output {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Xess => "Intel XeSS FG",
-            Self::Xefg => "Intel XeSS FG (Streamline)",
             Self::Dlss => "NVIDIA DLSS FG",
             Self::Fsr => "AMD FSR FG",
         }
@@ -123,40 +166,77 @@ impl Output {
         Self::ALL.into_iter().find(|output| output.name() == name)
     }
 
-    /// Whether a start can have it. On AMD and Intel only XeSS: DLSS makes none there, and OptiScaler's way to FSR from the
-    /// upscaler's input needs its Hudfix, which is not set up here. DLSS makes none on an RTX 20 or 30 either.
-    /// OptiScaler v10 has no more than Intel's own 2x on a GeForce with `xefg`; OptiScaler-F5 can lift that.
-    /// The same question as `optiscalerOutputs` in launcher/src/frame-gen.js.
-    pub fn works(self, route: Route, gpu: Option<&str>, f5: bool) -> bool {
-        match self {
-            Self::Xess => true,
-            Self::Xefg => route == Route::NvidiaNative && f5,
-            Self::Fsr => route == Route::NvidiaNative,
-            Self::Dlss => route == Route::NvidiaNative && !gpu.is_some_and(|gpu| ["RTX 20", "RTX 30", "GTX"].iter().any(|old| gpu.contains(old))),
-        }
-    }
-
-    /// The one a start takes: XeSS where the chosen one does not work.
-    pub fn of(name: &str, route: Route, gpu: Option<&str>, f5: bool) -> Self {
-        Self::named(name).filter(|output| output.works(route, gpu, f5)).unwrap_or_default()
-    }
-
-    /// The highest multiplier. DLSS: what the driver says of an RTX 50 is not known here, and OptiScaler comes down to it.
-    pub fn most(self, gpu: Option<&str>) -> u32 {
-        match self {
-            Self::Xess | Self::Xefg => MAX_MULTIPLIER,
-            Self::Fsr => 2,
-            Self::Dlss => if gpu.is_some_and(|gpu| gpu.contains("RTX 40")) { 2 } else { MAX_MULTIPLIER },
-        }
-    }
-
-    /// What OptiScaler calls it (`FGNvngxReplacement`).
+    /// What OptiScaler calls it with [`Input::Nvngx`] (`FGNvngxReplacement`).
     const fn replacement(self) -> &'static str {
         match self {
             Self::Xess => "dlssg-to-xefg",
-            // (With `xefg` nothing stands in for NVIDIA's library: it is not asked.)
-            Self::Xefg | Self::Dlss => "None",
+            Self::Dlss => "None",
             Self::Fsr => "FFX",
+        }
+    }
+}
+
+/// An input with an output: the two are only right together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pair {
+    pub input: Input,
+    pub output: Output,
+}
+
+/// With the input there is from the start.
+impl From<Output> for Pair {
+    fn from(output: Output) -> Self {
+        Self { input: Input::default(), output }
+    }
+}
+
+impl Pair {
+    /// What can be on a GeForce card.
+    pub fn all() -> impl Iterator<Item = Self> {
+        let pairs = Input::ALL.into_iter().flat_map(|input| Output::ALL.into_iter().map(move |output| Self { input, output }));
+        pairs.filter(|pair| pair.works(Route::NvidiaNative, None))
+    }
+
+    /// Whether a start can have it. On AMD and Intel only the upscaler with XeSS: DLSS makes none there, and FSR from the
+    /// upscaler's input needs OptiScaler's Hudfix, which is not set up here. DLSS makes none on an RTX 20 or 30 either.
+    /// With another input than its own, OptiScaler would load a second Streamline beside the engine's for NVIDIA's frames.
+    /// The same questions as `optiscalerInputBlock` and `optiscalerOutputBlock` in launcher/src/frame-gen.js.
+    pub fn works(self, route: Route, gpu: Option<&str>) -> bool {
+        match (route, self.output) {
+            (Route::CrossVendor, output) => self.input == Input::Upscaler && output == Output::Xess,
+            (Route::NvidiaNative, Output::Dlss) => {
+                self.input == Input::Nvngx && !gpu.is_some_and(|gpu| ["RTX 20", "RTX 30", "GTX"].iter().any(|old| gpu.contains(old)))
+            }
+            (Route::NvidiaNative, Output::Xess | Output::Fsr) => true,
+        }
+    }
+
+    /// The one a start takes: the card's input where there is no choice, and XeSS where the output does not work with it.
+    pub fn of(input: &str, output: &str, route: Route, gpu: Option<&str>) -> Self {
+        let input = if route == Route::CrossVendor { Input::Upscaler } else { Input::named(input).unwrap_or_default() };
+        let chosen = Self { input, output: Output::named(output).unwrap_or_default() };
+        if chosen.works(route, gpu) { chosen } else { Self { input, output: Output::Xess } }
+    }
+
+    /// Intel's library, asked by OptiScaler itself (`FGOutput=xefg`) and not through `dlssg-to-xefg`.
+    pub fn direct_xess(self, route: Route) -> bool {
+        route == Route::NvidiaNative && self.input != Input::Nvngx && self.output == Output::Xess
+    }
+
+    /// Whether the frames are in the place of those the engine's own DLSS Frame Generation asks for, which is on then.
+    /// With the upscaler as the input it is off: both would make frames.
+    pub fn takes_the_games_frames(self, route: Route) -> bool {
+        route == Route::NvidiaNative && self.input != Input::Upscaler
+    }
+
+    /// The highest multiplier. DLSS: what the driver says of an RTX 50 is not known here, and OptiScaler comes down to it.
+    /// Intel's library by itself has no more than 2x on a GeForce; OptiScaler-F5 can lift that, v10 cannot.
+    pub fn most(self, route: Route, gpu: Option<&str>, f5: bool) -> u32 {
+        match self.output {
+            Output::Xess if self.direct_xess(route) && !f5 => 2,
+            Output::Xess => MAX_MULTIPLIER,
+            Output::Fsr => 2,
+            Output::Dlss => if gpu.is_some_and(|gpu| gpu.contains("RTX 40")) { 2 } else { MAX_MULTIPLIER },
         }
     }
 }
@@ -170,6 +250,7 @@ pub const fn valid_multiplier(multiplier: u32) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sources {
     pub optiscaler_dll: PathBuf,
+    pub input: Input,
     pub maker: Maker,
     pub streamline_dir: Option<PathBuf>,
     pub route: Route,
@@ -177,11 +258,12 @@ pub struct Sources {
     pub f5: Option<F5Files>,
 }
 
-/// The files that make the frames, for each [`Output`].
+/// The files that make the frames, for each [`Output`]: two ways for XeSS.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Maker {
     Xess { plugin_dll: PathBuf, xess_dir: PathBuf },
-    Xefg { xess_dir: PathBuf },
+    /// [`Pair::direct_xess`]
+    DirectXess { xess_dir: PathBuf },
     /// The engine brings NVIDIA's itself.
     Dlss,
     Fsr { dir: PathBuf },
@@ -190,11 +272,16 @@ pub enum Maker {
 impl Maker {
     pub const fn output(&self) -> Output {
         match self {
-            Self::Xess { .. } => Output::Xess,
-            Self::Xefg { .. } => Output::Xefg,
+            Self::Xess { .. } | Self::DirectXess { .. } => Output::Xess,
             Self::Dlss => Output::Dlss,
             Self::Fsr { .. } => Output::Fsr,
         }
+    }
+}
+
+impl Sources {
+    pub const fn pair(&self) -> Pair {
+        Pair { input: self.input, output: self.maker.output() }
     }
 }
 
@@ -215,14 +302,15 @@ fn has_xess_pair(dir: &Path) -> bool {
 /// Runtime cache folder name for `OptiScaler.dll` (kept distinct from `OptiScaler\` because Windows is case-insensitive).
 pub const OPTI_RUNTIME_FOLDER: &str = "optiscaler-runtime";
 
-/// Locates `OptiScaler.dll` and what `output` needs: for XeSS `dlssg_to_xefg_intel_is_better.dll` and the `libxess_fg.dll` +
-/// `libxell.dll` pair, for FSR AMD's files.
-pub fn find_sources(root: &Path, game_dir: &Path, route: Route, output: Output) -> Option<Sources> {
+/// Locates `OptiScaler.dll` and what the pair needs: for XeSS the `libxess_fg.dll` + `libxell.dll` pair, mostly with
+/// `dlssg_to_xefg_intel_is_better.dll`, for FSR AMD's files.
+pub fn find_sources(root: &Path, game_dir: &Path, route: Route, pair: impl Into<Pair>) -> Option<Sources> {
+    let pair = pair.into();
     let optiscaler_dll = find_file([
         root.join(OPTI_RUNTIME_FOLDER).join(OPTI_DLL_NAME),
         game_dir.join("bin").join(OPTI_RUNTIME_FOLDER).join(OPTI_DLL_NAME),
     ])?;
-    let maker = find_maker(root, game_dir, output)?;
+    let maker = find_maker(root, game_dir, route, pair)?;
     let streamline_dir = if route == Route::CrossVendor {
         find_streamline(root, game_dir)
     } else {
@@ -233,6 +321,7 @@ pub fn find_sources(root: &Path, game_dir: &Path, route: Route, output: Output) 
     }
     Some(Sources {
         optiscaler_dll,
+        input: pair.input,
         maker,
         streamline_dir,
         route,
@@ -241,7 +330,8 @@ pub fn find_sources(root: &Path, game_dir: &Path, route: Route, output: Output) 
 }
 
 /// The same with OptiScaler-F5 in OptiScaler's place. NVIDIA's signed model runs on RTX 50 alone; the other one on all.
-pub fn find_f5_sources(root: &Path, game_dir: &Path, route: Route, rtx50: bool, output: Output) -> Option<Sources> {
+pub fn find_f5_sources(root: &Path, game_dir: &Path, route: Route, rtx50: bool, pair: impl Into<Pair>) -> Option<Sources> {
+    let pair = pair.into();
     if route != Route::NvidiaNative {
         return None;
     }
@@ -250,20 +340,20 @@ pub fn find_f5_sources(root: &Path, game_dir: &Path, route: Route, rtx50: bool, 
     let forwarder = find_file(places(F5_RUNTIME_FOLDER, F5_FORWARDER))?;
     let signed = if rtx50 { find_file(places("dlss", F5_MODEL)) } else { None };
     let model = signed.or_else(|| find_file(places("dlss-nr-compat", F5_MODEL)))?;
-    let maker = find_maker(root, game_dir, output)?;
-    Some(Sources { optiscaler_dll, maker, streamline_dir: None, route, f5: Some(F5Files { forwarder, model }) })
+    let maker = find_maker(root, game_dir, route, pair)?;
+    Some(Sources { optiscaler_dll, input: pair.input, maker, streamline_dir: None, route, f5: Some(F5Files { forwarder, model }) })
 }
 
-fn find_maker(root: &Path, game_dir: &Path, output: Output) -> Option<Maker> {
-    Some(match output {
+fn find_maker(root: &Path, game_dir: &Path, route: Route, pair: Pair) -> Option<Maker> {
+    if pair.input == Input::Streamline {
+        // (What OptiScaler takes in comes from the engine's Streamline alone.)
+        find_streamline(root, game_dir)?;
+    }
+    Some(match pair.output {
+        Output::Xess if pair.direct_xess(route) => Maker::DirectXess { xess_dir: find_xess(root, game_dir)? },
         Output::Xess => {
             let (plugin_dll, xess_dir) = find_plugin_and_xess(root, game_dir)?;
             Maker::Xess { plugin_dll, xess_dir }
-        }
-        // (What OptiScaler takes in comes from the engine's Streamline alone.)
-        Output::Xefg => {
-            find_streamline(root, game_dir)?;
-            Maker::Xefg { xess_dir: find_xess(root, game_dir)? }
         }
         Output::Dlss => Maker::Dlss,
         Output::Fsr => Maker::Fsr {
@@ -307,33 +397,36 @@ pub fn dlss_rel_path(target_dir: &Path) -> &'static str {
     }
 }
 
-/// Generates `OptiScaler.ini` for OptiScaler v10 at the requested multiplier (2x–6x; FSR has 2x only), with what makes the
-/// frames: `dlssg-to-xefg`, or on a GeForce card also DLSS or FSR.
+/// Generates `OptiScaler.ini` for OptiScaler v10 at the requested multiplier (2x–6x; FSR has 2x only), with what goes in and
+/// what makes the frames: `dlssg-to-xefg`, or on a GeForce card also what else [`Pair::works`] has.
 /// Points `NvngxDlssPath` / `NvngxFeaturePath` at Tequila's `dlss` folder so OptiScaler keeps DLSS SR + RR
 /// active instead of falling back to FSR 2.1.2 when `nvngx_dlss.dll` is not beside `dxgi.dll`.
-pub fn render_ini(multiplier: u32, dlss_rel: &str, route: Route, output: Output) -> String {
-    // (On AMD and Intel there is XeSS alone: `Output::works`.)
-    let maker = if route == Route::CrossVendor { Output::Xess } else { output };
-    let clamped = multiplier.clamp(MIN_MULTIPLIER, maker.most(None));
+pub fn render_ini(multiplier: u32, dlss_rel: &str, route: Route, pair: impl Into<Pair>) -> String {
+    // (On AMD and Intel there is this one alone: `Pair::works`.)
+    let pair = if route == Route::CrossVendor { Pair { input: Input::Upscaler, output: Output::Xess } } else { pair.into() };
+    let (maker, direct) = (pair.output, pair.direct_xess(route));
+    let clamped = multiplier.clamp(MIN_MULTIPLIER, pair.most(route, None, true));
     let interp = clamped - 1;
-    let (upscaler, rr, input, output) = match route {
-        Route::NvidiaNative if maker == Output::Xefg => ("dlss", "dlssd", "dlssg", "xefg"),
-        Route::NvidiaNative => ("dlss", "dlssd", "nvngxfg", "auto"),
-        Route::CrossVendor => ("xess", "auto", "upscaler", "dlssg"),
+    let (upscaler, rr, output, replacement) = match (route, pair.input) {
+        (Route::CrossVendor, _) => ("xess", "auto", "dlssg", maker.replacement()),
+        (Route::NvidiaNative, Input::Nvngx) => ("dlss", "dlssd", "auto", maker.replacement()),
+        // (Nothing stands in for NVIDIA's library: it is not asked.)
+        (Route::NvidiaNative, _) => ("dlss", "dlssd", if maker == Output::Fsr { "fsrfg" } else { "xefg" }, "None"),
     };
     let (upscaler, rr) = (format!("Dx12Upscaler={upscaler}"), format!("RRUpscaler={rr}"));
-    let (input, output) = (format!("FGInput={input}"), format!("FGOutput={output}"));
-    let replacement = format!("FGNvngxReplacement={}", maker.replacement());
+    let (input, output) = (format!("FGInput={}", pair.input.word()), format!("FGOutput={output}"));
+    let replacement = format!("FGNvngxReplacement={replacement}");
     let (count, override_count) = (format!("InterpolationCount={interp}"), format!("OverrideInterpolationCount={interp}"));
     let (dlss_path, feature_path) = (format!("NvngxDlssPath={dlss_rel}"), format!("NvngxFeaturePath={dlss_rel}"));
     let about = match maker {
-        Output::Xess => "; Written by TEQUILA for OptiScaler + dlssg-to-xefg Multi-Frame Generation.",
-        Output::Xefg => "; Written by TEQUILA for OptiScaler with Streamline input and Intel XeSS Frame Generation.",
+        Output::Xess if !direct => "; Written by TEQUILA for OptiScaler + dlssg-to-xefg Multi-Frame Generation.",
+        Output::Xess if pair.input == Input::Streamline => "; Written by TEQUILA for OptiScaler with Streamline input and Intel XeSS Frame Generation.",
+        Output::Xess => "; Written by TEQUILA for OptiScaler with upscaler input and Intel XeSS Frame Generation.",
         Output::Dlss => "; Written by TEQUILA for OptiScaler with NVIDIA DLSS Frame Generation.",
         Output::Fsr => "; Written by TEQUILA for OptiScaler with AMD FSR Frame Generation.",
     };
     let libraries: &[&str] = match maker {
-        Output::Xess | Output::Xefg => &["XeFGPath=.\\OptiScaler\\libxess_fg.dll", "XeLLPath=.\\OptiScaler\\libxell.dll", ""],
+        Output::Xess => &["XeFGPath=.\\OptiScaler\\libxess_fg.dll", "XeLLPath=.\\OptiScaler\\libxell.dll", ""],
         Output::Dlss | Output::Fsr => &[""],
     };
     let mut lines = vec![
@@ -348,8 +441,8 @@ pub fn render_ini(multiplier: u32, dlss_rel: &str, route: Route, output: Output)
         "",
         "[FrameGen]",
         // (`auto` follows the game there: on and off, and the count it asks Streamline for, in whose place OptiScaler puts
-        // `[DLSSG] OverrideInterpolationCount`. `true` would go on while the game has it off.)
-        if maker == Output::Xefg { "Enabled=auto" } else { "Enabled=true" },
+        // `[DLSSG] OverrideInterpolationCount`. `true` would go on while the game has it off. The upscaler says nothing of it.)
+        if pair.input == Input::Streamline { "Enabled=auto" } else { "Enabled=true" },
         &input,
         &output,
         &replacement,
@@ -373,7 +466,7 @@ pub fn render_ini(multiplier: u32, dlss_rel: &str, route: Route, output: Output)
         &feature_path,
     ];
     lines.extend(libraries);
-    if maker == Output::Xefg {
+    if direct {
         // (Intel's library has 2x on a GeForce by itself. OptiScaler-F5's switch for more than that.)
         lines.extend(["[MFGUnlock]", "XeFG=true", ""]);
     }
@@ -477,9 +570,9 @@ fn merge_ini(current: &str, ours: &str) -> String {
 fn untouched(text: &str) -> bool {
     (MIN_MULTIPLIER..=MAX_MULTIPLIER).any(|n| {
         [".\\dlss", "..\\dlss"].iter().any(|dlss| {
-            let nvidia = Output::ALL.map(|output| (Route::NvidiaNative, output));
-            nvidia.into_iter().chain([(Route::CrossVendor, Output::Xess)]).any(|(route, output)| {
-                let ours = render_ini(n, dlss, route, output);
+            let nvidia = Pair::all().map(|pair| (Route::NvidiaNative, pair));
+            nvidia.chain([(Route::CrossVendor, Pair::default())]).any(|(route, pair)| {
+                let ours = render_ini(n, dlss, route, pair);
                 text == ours || text == merge_ini(&ours, F5_INI)
             })
         })
@@ -498,17 +591,17 @@ fn read_ini(path: &Path) -> Result<Option<String>> {
 
 /// `OptiScaler.ini` has Tequila's values, and keeps what else the player has in it.
 /// With `f5` a file that says nothing of Neural Rendering yet gets [`F5_INI`]; an answer that is there stays, `auto` too.
-fn update_ini(target_dir: &Path, multiplier: u32, route: Route, output: Output, f5: bool) -> Result<()> {
+fn update_ini(target_dir: &Path, multiplier: u32, route: Route, pair: Pair, f5: bool) -> Result<()> {
     let (path, saved) = (target_dir.join(CONFIG_FILE), target_dir.join(SAVED_CONFIG));
     if !path.exists() && saved.is_file() {
         fs::rename(&saved, &path).with_context(|| format!("Restoring {}", path.display()))?;
     }
-    let ours = render_ini(multiplier, dlss_rel_path(target_dir), route, output);
+    let ours = render_ini(multiplier, dlss_rel_path(target_dir), route, pair);
     let current = read_ini(&path)?;
-    // What `xefg` switched on goes with it: beside `dlssg-to-xefg` two would change Intel's library.
+    // What was switched on for Intel's library alone goes with it: beside `dlssg-to-xefg` two would change it.
     let left = current
         .as_deref()
-        .filter(|text| output != Output::Xefg && output_in(text) == Output::Xefg && !untouched(text))
+        .filter(|text| !pair.direct_xess(route) && direct_xess_in(text) && !untouched(text))
         .map(|text| merge_ini(text, "[MFGUnlock]\r\nXeFG=auto\r\n"));
     let new = match left.as_deref().or(current.as_deref()) {
         // Not a text (a write cut short, UTF-16): OptiScaler could not read it either. It is put aside.
@@ -567,16 +660,23 @@ pub fn refresh_ini(target_dir: &Path, multiplier: u32, route: Route) -> Result<(
         return Ok(());
     }
     let text = read_ini(&target_dir.join(CONFIG_FILE))?.unwrap_or_default();
-    update_ini(target_dir, multiplier, route, output_in(&text), false)
+    update_ini(target_dir, multiplier, route, pair_in(&text), false)
 }
 
 /// What a settings file has for the frames.
-fn output_in(text: &str) -> Output {
-    if value(text, "FrameGen", "FGOutput").is_some_and(|output| output.eq_ignore_ascii_case("xefg")) {
-        return Output::Xefg;
-    }
-    let said = value(text, "FrameGen", "FGNvngxReplacement").unwrap_or_default();
-    [Output::Xess, Output::Dlss, Output::Fsr].into_iter().find(|output| output.replacement().eq_ignore_ascii_case(&said)).unwrap_or_default()
+fn pair_in(text: &str) -> Pair {
+    let said = |key| value(text, "FrameGen", key).unwrap_or_default();
+    let input = Input::ALL.into_iter().find(|input| input.word().eq_ignore_ascii_case(&said("FGInput"))).unwrap_or_default();
+    let output = match input {
+        Input::Nvngx => Output::ALL.into_iter().find(|output| output.replacement().eq_ignore_ascii_case(&said("FGNvngxReplacement"))).unwrap_or_default(),
+        _ if said("FGOutput").eq_ignore_ascii_case("fsrfg") => Output::Fsr,
+        _ => Output::Xess,
+    };
+    Pair { input, output }
+}
+
+fn direct_xess_in(text: &str) -> bool {
+    value(text, "FrameGen", "FGOutput").is_some_and(|output| output.eq_ignore_ascii_case("xefg"))
 }
 
 fn marker_path(target_dir: &Path) -> PathBuf {
@@ -676,7 +776,7 @@ const MANAGED_FILES: [&str; 11] = [
     "OptiScaler/streamline/nvngx_dlssg.dll",
 ];
 
-/// Of those, the ones only [`Output::Xess`] has, and [`Output::Xefg`] the first two of them.
+/// Of those, the ones only [`Output::Xess`] has, and [`Maker::DirectXess`] the first two of them.
 const XESS_OWN: [&str; 3] = ["OptiScaler/libxess_fg.dll", "OptiScaler/libxell.dll", PLUGIN_REL];
 /// [`FSR_FILES`] where OptiScaler looks for them. Only with [`Output::Fsr`].
 const FSR_OWN: [&str; 2] = ["OptiScaler/amd_fidelityfx_loader_dx12.dll", "OptiScaler/amd_fidelityfx_framegeneration_dx12.dll"];
@@ -709,7 +809,7 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
             ensure!(plugin_dll.is_file(), "Missing {}", plugin_dll.display());
             ensure!(has_xess_pair(xess_dir), "{} is missing {} or {}", xess_dir.display(), XESS_FILES[0], XESS_FILES[1]);
         }
-        Maker::Xefg { xess_dir } => {
+        Maker::DirectXess { xess_dir } => {
             ensure!(has_xess_pair(xess_dir), "{} is missing {} or {}", xess_dir.display(), XESS_FILES[0], XESS_FILES[1]);
         }
         Maker::Fsr { dir } => {
@@ -717,8 +817,14 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
         }
         Maker::Dlss => {}
     }
-    let output = sources.maker.output();
-    ensure!(output.works(sources.route, None, sources.f5.is_some()), "OptiScaler makes no frames with {} on this card", output.label());
+    let pair = sources.pair();
+    ensure!(pair.works(sources.route, None), "OptiScaler makes no frames with {} from {} on this card", pair.output.label(), pair.input.label());
+    ensure!(
+        pair.direct_xess(sources.route) == matches!(sources.maker, Maker::DirectXess { .. }),
+        "These are not the files for {} from {}",
+        pair.output.label(),
+        pair.input.label()
+    );
     if sources.route == Route::CrossVendor {
         ensure!(
             sources.streamline_dir.as_ref().is_some_and(|dir| STREAMLINE_FILES.iter().all(|name| dir.join(name).is_file())),
@@ -729,13 +835,13 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
     let owned = read_marker(target_dir)?.unwrap_or_default();
     let is_owned = |rel: &str| owned.iter().any(|entry| entry.eq_ignore_ascii_case(rel));
     let f5_files: &[&str] = if sources.f5.is_some() { &F5_FILES } else { &[] };
-    let fsr_files: &[&str] = if output == Output::Fsr { &FSR_OWN } else { &[] };
+    let fsr_files: &[&str] = if pair.output == Output::Fsr { &FSR_OWN } else { &[] };
     let managed: Vec<&str> = MANAGED_FILES
         .iter()
-        .filter(|rel| match output {
-            Output::Xess => true,
-            Output::Xefg => **rel != PLUGIN_REL,
-            Output::Dlss | Output::Fsr => !XESS_OWN.contains(rel),
+        .filter(|rel| match sources.maker {
+            Maker::Xess { .. } => true,
+            Maker::DirectXess { .. } => **rel != PLUGIN_REL,
+            Maker::Dlss | Maker::Fsr { .. } => !XESS_OWN.contains(rel),
         })
         .chain(fsr_files)
         .chain(f5_files)
@@ -768,7 +874,7 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
             (xess_dir.join(XESS_FILES[1]), XESS_OWN[1]),
             (plugin_dll.clone(), PLUGIN_REL),
         ]),
-        Maker::Xefg { xess_dir } => copies.extend(XESS_FILES.iter().zip(XESS_OWN).map(|(name, rel)| (xess_dir.join(name), rel))),
+        Maker::DirectXess { xess_dir } => copies.extend(XESS_FILES.iter().zip(XESS_OWN).map(|(name, rel)| (xess_dir.join(name), rel))),
         Maker::Fsr { dir } => copies.extend(FSR_FILES.iter().zip(FSR_OWN).map(|(name, rel)| (dir.join(name), rel))),
         Maker::Dlss => {}
     }
@@ -798,7 +904,7 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
         place_model(&f5.model, &target_dir.join(F5_MODEL))?;
     }
 
-    update_ini(target_dir, multiplier, sources.route, output, sources.f5.is_some())
+    update_ini(target_dir, multiplier, sources.route, pair, sources.f5.is_some())
 }
 
 /// Removes every file listed in Tequila's marker file inside `target_dir`, the marker itself, and any empty
@@ -898,6 +1004,7 @@ mod tests {
                 target,
                 sources: Sources {
                     optiscaler_dll,
+                    input: Input::Nvngx,
                     maker: Maker::Xess { plugin_dll, xess_dir },
                     streamline_dir: None,
                     route: Route::NvidiaNative,
@@ -1249,14 +1356,15 @@ mod tests {
         assert_eq!(route_for_vendor(None), None);
         assert_eq!(route_for_vendor(Some(0x1234)), None);
         assert!(!Route::CrossVendor.engine_streamline(), "OptiScaler brings its own");
-        assert_eq!(find_sources(&fx.root, &fx.root, Route::CrossVendor, Output::Xess), None, "no partial Streamline installs");
+        let upscaler = Pair { input: Input::Upscaler, output: Output::Xess };
+        assert_eq!(find_sources(&fx.root, &fx.root, Route::CrossVendor, upscaler), None, "no partial Streamline installs");
 
         let streamline = fx.root.join("streamline");
         fs::create_dir_all(&streamline).unwrap();
         for name in STREAMLINE_FILES {
             fs::write(streamline.join(name), name.as_bytes()).unwrap();
         }
-        let sources = find_sources(&fx.root, &fx.root, Route::CrossVendor, Output::Xess).unwrap();
+        let sources = find_sources(&fx.root, &fx.root, Route::CrossVendor, upscaler).unwrap();
         assert_eq!(sources.streamline_dir.as_deref(), Some(streamline.as_path()));
         assert_eq!(sources.route, Route::CrossVendor);
         let ini = render_ini(4, "..\\dlss", Route::CrossVendor, Output::Xess);
@@ -1271,20 +1379,34 @@ mod tests {
         assert!(!fx.target.join("OptiScaler/streamline").exists());
     }
 
-    /// The same choices as `optiscalerOutputs` in launcher/src/frame-gen.js.
+    fn pair(input: Input, output: Output) -> Pair {
+        Pair { input, output }
+    }
+
+    /// The same choices as `optiscalerInputBlock` and `optiscalerOutputBlock` in launcher/src/frame-gen.js.
     #[test]
-    fn an_output_that_does_not_work_on_the_card_gives_way_to_xess() {
+    fn a_pair_that_does_not_work_on_the_card_gives_way_to_xess() {
         let (nvidia, other) = (Route::NvidiaNative, Route::CrossVendor);
         let (rtx50, rtx40, rtx30) = (Some("NVIDIA GeForce RTX 5070"), Some("NVIDIA GeForce RTX 4060"), Some("NVIDIA GeForce RTX 3060 Ti"));
-        for output in Output::ALL {
-            assert_eq!(Output::named(output.name()), Some(output));
-            assert_eq!(Output::of(output.name(), nvidia, rtx50, true), output);
-            assert_eq!(Output::of(output.name(), nvidia, rtx40, true), output);
-            assert_eq!(Output::of(output.name(), other, Some("AMD Radeon RX 9070"), false), Output::Xess);
+        let radeon = Some("AMD Radeon RX 9070");
+        for (input, output) in Input::ALL.into_iter().flat_map(|input| Output::ALL.map(|output| (input, output))) {
+            let (chosen, xess) = (pair(input, output), pair(input, Output::Xess));
+            let of = |route, gpu| Pair::of(input.name(), output.name(), route, gpu);
+            assert_eq!((Input::named(input.name()), Output::named(output.name())), (Some(input), Some(output)));
+            // NVIDIA's frames come from the engine's own request alone, and not at all on an RTX 30.
+            let foreign = output == Output::Dlss && input != Input::Nvngx;
+            assert_eq!([rtx50, rtx40].map(|gpu| of(nvidia, gpu)), [if foreign { xess } else { chosen }; 2]);
+            assert_eq!(of(nvidia, rtx30), if output == Output::Dlss { xess } else { chosen });
+            assert_eq!(of(other, radeon), pair(Input::Upscaler, Output::Xess));
+            for f5 in [false, true] {
+                let most = [rtx50, rtx40].map(|gpu| chosen.most(nvidia, gpu, f5));
+                let xess = if input == Input::Nvngx || f5 { 6 } else { 2 };
+                assert_eq!(most, match output { Output::Xess => [xess; 2], Output::Dlss => [6, 2], Output::Fsr => [2, 2] }, "{chosen:?} {f5}");
+            }
         }
-        assert_eq!([rtx50, rtx30].map(|gpu| [false, true].map(|f5| Output::of("xefg", nvidia, gpu, f5))), [[Output::Xess, Output::Xefg]; 2], "OptiScaler-F5 alone has it");
-        assert_eq!(["dlss", "fsr", "xess", "nukems"].map(|name| Output::of(name, nvidia, rtx30, false)), [Output::Xess, Output::Fsr, Output::Xess, Output::Xess]);
-        assert_eq!([rtx50, rtx40, rtx30].map(|gpu| Output::ALL.map(|output| output.most(gpu))), [[6, 6, 6, 2], [6, 6, 2, 2], [6, 6, 6, 2]]);
+        assert_eq!(pair(Input::Upscaler, Output::Xess).most(other, radeon, false), 6);
+        assert_eq!(Pair::of("fsrfg", "nukems", nvidia, rtx40), Pair::default());
+        assert_eq!(Pair::all().count(), 7);
     }
 
     #[test]
@@ -1298,8 +1420,29 @@ mod tests {
             assert_eq!(value(&text, "Libraries", "XeFGPath").len(), usize::from(output == Output::Xess));
             assert!(value(&text, "MFGUnlock", "XeFG").is_empty());
             assert!(untouched(&text) && untouched(&merge_ini(&text, F5_INI)), "{text}");
-            assert_eq!(output_in(&text), output);
+            assert_eq!(pair_in(&text), output.into());
             assert_eq!(render_ini(6, "..\\dlss", Route::CrossVendor, output), render_ini(6, "..\\dlss", Route::CrossVendor, Output::Xess));
+        }
+    }
+
+    /// With each input but the first OptiScaler makes the frames itself, and DLSS goes on upscaling.
+    #[test]
+    fn each_pair_has_its_own_words() {
+        for (input, output, enabled, words, count) in [
+            (Input::Streamline, Output::Xess, "auto", ["dlssg", "xefg"], "5"),
+            (Input::Streamline, Output::Fsr, "auto", ["dlssg", "fsrfg"], "1"),
+            (Input::Upscaler, Output::Xess, "true", ["upscaler", "xefg"], "5"),
+            (Input::Upscaler, Output::Fsr, "true", ["upscaler", "fsrfg"], "1"),
+        ] {
+            let text = render_ini(6, "..\\dlss", Route::NvidiaNative, pair(input, output));
+            let said = |at, key| value(&text, at, key).concat();
+            assert_eq!([said("Upscalers", "Dx12Upscaler"), said("Upscalers", "RRUpscaler")], ["dlss", "dlssd"]);
+            assert_eq!([said("FrameGen", "Enabled"), said("FrameGen", "FGNvngxReplacement")], [enabled, "None"], "{text}");
+            assert_eq!([said("FrameGen", "FGInput"), said("FrameGen", "FGOutput")], words);
+            assert_eq!([said("DLSSG", "OverrideInterpolationCount"), said("XeFG", "InterpolationCount")], [count; 2]);
+            assert_eq!(said("MFGUnlock", "XeFG"), if output == Output::Xess { "true" } else { "" });
+            assert!(untouched(&text) && untouched(&merge_ini(&text, F5_INI)), "{text}");
+            assert_eq!(pair_in(&text), pair(input, output));
         }
     }
 
@@ -1312,16 +1455,16 @@ mod tests {
             fs::create_dir_all(fx.root.join(folder)).unwrap();
             fs::write(fx.root.join(folder).join(name), name).unwrap();
         }
-        let find = |output| find_f5_sources(&fx.root, &fx.root, Route::NvidiaNative, false, output);
-        assert_eq!(find(Output::Xefg), None, "without the engine's Streamline nothing goes in");
+        let find = |input| find_f5_sources(&fx.root, &fx.root, Route::NvidiaNative, false, pair(input, Output::Xess));
+        assert_eq!(find(Input::Streamline), None, "without the engine's Streamline nothing goes in");
         fs::create_dir_all(fx.root.join("streamline")).unwrap();
         for name in STREAMLINE_FILES {
             fs::write(fx.root.join("streamline").join(name), name).unwrap();
         }
         // (The plugin is not asked for.)
-        let (plugin, direct) = (find(Output::Xess).unwrap(), find(Output::Xefg).unwrap());
+        let (plugin, direct) = (find(Input::Nvngx).unwrap(), find(Input::Streamline).unwrap());
         fs::remove_file(fx.root.join("dlssg-to-xefg").join(PLUGIN_DLL_NAME)).unwrap();
-        assert_eq!(find(Output::Xefg).as_ref(), Some(&direct));
+        assert_eq!(find(Input::Streamline).as_ref(), Some(&direct));
         fs::write(fx.root.join("dlssg-to-xefg").join(PLUGIN_DLL_NAME), b"plugin").unwrap();
 
         for times in 2..=6u32 {
@@ -1341,7 +1484,7 @@ mod tests {
             assert!(!fx.target.join(OPTI_FOLDER).join("custom").exists(), "nobody else stands between them");
             assert!(!fx.target.join("OptiScaler/streamline").exists(), "the engine's Streamline is the one in use");
             assert!(XESS_FILES.iter().all(|name| fx.target.join(OPTI_FOLDER).join(name).is_file()));
-            assert!(untouched(&text) && output_in(&text) == Output::Xefg);
+            assert!(untouched(&text) && pair_in(&text) == direct.pair());
         }
 
         // A file the player chose this way in by hand keeps it, their keys stay, and the multiplier is the launcher's.
@@ -1360,33 +1503,44 @@ mod tests {
         install(&fx.target, &plugin, 5).unwrap();
         assert_eq!(value(&ini(&fx), "MFGUnlock", "XeFG"), ["detect"]);
 
-        // OptiScaler v10 does not take it.
-        assert!(install(&fx.target, &Sources { f5: None, ..direct }, 2).is_err());
+        // Files and input have to be of one pair.
+        assert!(install(&fx.target, &Sources { input: Input::Nvngx, ..direct }, 2).is_err());
     }
 
     #[test]
-    fn changing_the_output_leaves_nothing_of_the_last_one() {
+    fn changing_the_pair_leaves_nothing_of_the_last_one() {
         let fx = Fixture::new();
-        let find = |output| find_sources(&fx.root, &fx.root, Route::NvidiaNative, output);
+        let of = |pair: Pair| find_sources(&fx.root, &fx.root, Route::NvidiaNative, pair);
+        let find = |output: Output| of(output.into());
         assert_eq!(find(Output::Fsr), None, "AMD's files are not there yet");
         fs::create_dir_all(fx.root.join("fsr")).unwrap();
         for name in FSR_FILES {
             fs::write(fx.root.join("fsr").join(name), name).unwrap();
         }
         let there = |rels: &[&str]| rels.iter().filter(|rel| fx.target.join(rel).exists()).count();
-        for output in [Output::Xess, Output::Fsr, Output::Dlss, Output::Fsr, Output::Xess, Output::Dlss, Output::Xess] {
-            let sources = find(output).unwrap();
+        fs::create_dir_all(fx.root.join("streamline")).unwrap();
+        for name in STREAMLINE_FILES {
+            fs::write(fx.root.join("streamline").join(name), name).unwrap();
+        }
+        // From every pair to every other.
+        let steps = Pair::all().flat_map(|from| Pair::all().flat_map(move |to| [from, to]));
+        for pair in steps {
+            let sources = of(pair).unwrap();
             install(&fx.target, &sources, 4).unwrap();
-            assert_eq!(there(&XESS_OWN), if output == Output::Xess { 3 } else { 0 }, "{output:?}");
-            assert_eq!(there(&FSR_OWN), if output == Output::Fsr { 2 } else { 0 }, "{output:?}");
-            assert_eq!(ini(&fx), render_ini(4, dlss_rel_path(&fx.target), Route::NvidiaNative, output));
+            let (xess, direct) = (pair.output == Output::Xess, pair.direct_xess(Route::NvidiaNative));
+            assert_eq!(there(&XESS_OWN), if !xess { 0 } else if direct { 2 } else { 3 }, "{pair:?}");
+            assert_eq!(fx.target.join(PLUGIN_REL).exists(), xess && !direct, "{pair:?}");
+            assert_eq!(there(&FSR_OWN), if pair.output == Output::Fsr { 2 } else { 0 }, "{pair:?}");
+            assert!(!fx.target.join("OptiScaler/streamline").exists(), "one Streamline, the engine's");
+            assert_eq!(ini(&fx), render_ini(4, dlss_rel_path(&fx.target), Route::NvidiaNative, pair));
             let before = snapshot(&fx.target);
             install(&fx.target, &sources, 4).unwrap();
             assert_eq!(snapshot(&fx.target), before);
             // With parts missing at the next start, the files that are there keep their maker.
             refresh_ini(&fx.target, 3, Route::NvidiaNative).unwrap();
-            assert_eq!(output_in(&ini(&fx)), output);
+            assert_eq!(pair_in(&ini(&fx)), pair);
         }
+        install(&fx.target, &find(Output::Xess).unwrap(), 4).unwrap();
 
         // The player's own keys stay over a change, and only ours are others.
         fs::write(fx.target.join(CONFIG_FILE), SAVED_BY_THE_MENU).unwrap();
@@ -1416,7 +1570,7 @@ mod tests {
     /// TEQUILA_OPTI_ROOT: a folder with the real runtimes, which is only read. TEQUILA_OPTI_INI: a player's settings to begin with.
     #[test]
     #[ignore = "needs the real runtimes"]
-    fn every_output_with_the_real_runtimes_beside_a_players_settings() {
+    fn every_pair_with_the_real_runtimes_beside_a_players_settings() {
         let root = PathBuf::from(std::env::var_os("TEQUILA_OPTI_ROOT").unwrap());
         let players = std::env::var_os("TEQUILA_OPTI_INI").map(|path| read_ini(Path::new(&path)).unwrap().unwrap()).unwrap_or_default();
         let gpu = Some("NVIDIA GeForce RTX 4060");
@@ -1426,17 +1580,18 @@ mod tests {
             fs::create_dir_all(&target).unwrap();
             fs::write(target.join(SAVED_CONFIG), players.chars().map(|c| c as u8).collect::<Vec<_>>()).unwrap();
             let none = Path::new("");
-            for output in Output::ALL.into_iter().chain(Output::ALL.into_iter().rev()).filter(|output| output.works(Route::NvidiaNative, gpu, f5)) {
-                let sources = if f5 { find_f5_sources(&root, none, Route::NvidiaNative, false, output) } else { find_sources(&root, none, Route::NvidiaNative, output) };
-                install(&target, &sources.expect("all of its files"), 3.min(output.most(gpu))).unwrap();
+            let there = Pair::all().collect::<Vec<_>>();
+            for pair in there.iter().chain(there.iter().rev()).copied() {
+                let sources = if f5 { find_f5_sources(&root, none, Route::NvidiaNative, false, pair) } else { find_sources(&root, none, Route::NvidiaNative, pair) };
+                install(&target, &sources.expect("all of its files"), 3.min(pair.most(Route::NvidiaNative, gpu, f5))).unwrap();
                 let text = read_ini(&target.join(CONFIG_FILE)).unwrap().unwrap();
                 let now = ["Enabled", "FGInput", "FGOutput", "FGNvngxReplacement"].map(|key| value(&text, "FrameGen", key).concat());
                 let counts = ["DLSSG", "XeFG"].map(|at| value(&text, at, "OverrideInterpolationCount").concat());
-                println!("F5 {f5} {:<28} {now:?} counts {counts:?} HAGS {:?} MFGUnlock.XeFG {:?}", output.label(), value(&text, "Spoofing", "SpoofHAGS"), value(&text, "MFGUnlock", "XeFG"));
+                println!("F5 {f5} {:<18} {:<15} {now:?} counts {counts:?} HAGS {:?} MFGUnlock.XeFG {:?}", pair.input.label(), pair.output.label(), value(&text, "Spoofing", "SpoofHAGS"), value(&text, "MFGUnlock", "XeFG"));
                 println!("    {:?}", read_marker(&target).unwrap().unwrap().iter().filter(|rel| target.join(rel).is_file()).collect::<Vec<_>>());
-                assert_eq!(output_in(&text), output);
+                assert_eq!(pair_in(&text), pair);
                 // All of the player's other keys are there, with their values.
-                let ours = render_ini(3, ".\\dlss", Route::NvidiaNative, output);
+                let ours = render_ini(3, ".\\dlss", Route::NvidiaNative, pair);
                 for (at, key, was) in entries(&players) {
                     let of_ours = entries(&ours).iter().any(|e| e.0.eq_ignore_ascii_case(at) && e.1.eq_ignore_ascii_case(key));
                     assert!(of_ours || (at, key) == ("MFGUnlock", "XeFG") || value(&text, at, key).contains(&was), "{at} {key}");

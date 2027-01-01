@@ -8,9 +8,9 @@ export const GAME_MOST = 4
 /** How many times the frames a choice such as "3x" stands for. 0: none, or left to the game. */
 const timesOf = value => (/^[2-6]x$/.test(value ?? '') ? Number.parseInt(value, 10) : 0)
 
-/** Whether a start has OptiScaler's frames in the place of DLSS's. (Radeon and Arc have no use for Frame Generation then.) */
-export function optiscalerFollows(launch, generator, nvidia) {
-  return nvidia && launch.optiscalerXefg && launch.dlssInt8 === 'off' && !['fsr', 'xess', 'anr'].includes(generator ?? '')
+/** Whether a start has OptiScaler's frames in the place of DLSS's. `takes`: `takesGameFrames`, without which Frame Generation is off. */
+export function optiscalerFollows(launch, generator, takes) {
+  return takes && launch.optiscalerXefg && launch.dlssInt8 === 'off' && !['fsr', 'xess', 'anr'].includes(generator ?? '')
 }
 
 /**

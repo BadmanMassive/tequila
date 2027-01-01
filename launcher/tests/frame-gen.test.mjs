@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FG_MODES, expectedFrames, fgConflict, fgMaker, fgMakers, fgMode, makerChanges, modeChanges, mostFrames, OPTI_OUTPUTS, optiscalerMost, optiscalerNeeds, optiscalerOutput, optiscalerOutputBlock } from '../src/frame-gen.js'
+import { FG_MODES, expectedFrames, fgConflict, fgMaker, fgMakers, fgMode, makerChanges, modeChanges, mostFrames, OPTI_INPUTS, OPTI_OUTPUTS, optiscalerInput, optiscalerInputBlock, optiscalerMost, optiscalerNeeds, optiscalerOutput, optiscalerOutputBlock, takesGameFrames } from '../src/frame-gen.js'
 
 const LAUNCH = { optiscalerXefg: false, optiscalerXefgMultiplier: 2, xemfgStandalone: false, useMfgUnlocker: true, dlssInt8: 'off' }
 const at = (launch = {}, frameGeneration, generator, card = {}) =>
@@ -46,16 +46,16 @@ test('Normal never makes frames with an add-on, whatever is still saved for the 
 })
 
 test('every offered maker is what the choice then shows, and nothing else is made', () => {
-  for (const nvidia of [true, false]) {
+  for (const [nvidia, input] of [...OPTI_INPUTS.map(input => [true, input]), [false, 'upscaler']]) {
     for (const mode of FG_MODES) {
       for (const fg of [undefined, '2x', '4x']) {
         for (const gen of [undefined, 'dlss', 'fsr', 'xess', 'anr']) {
           for (const xemfgStandalone of [false, true]) {
-            for (const maker of fgMakers(mode, nvidia)) {
-              const before = at({ ...modeChanges(mode), xemfgStandalone }, fg, gen, { nvidia, dlss: nvidia ? 4 : 0 })
+            for (const maker of fgMakers(mode, nvidia, input)) {
+              const before = at({ ...modeChanges(mode), xemfgStandalone }, fg, gen, { nvidia, input, dlss: nvidia ? 4 : 0 })
               const change = makerChanges(maker, before)
               const after = applied(before, change)
-              const name = JSON.stringify([nvidia, mode, fg, gen, xemfgStandalone, maker])
+              const name = JSON.stringify([nvidia, input, mode, fg, gen, xemfgStandalone, maker])
               assert.equal(fgMaker(after), maker, name)
               assert.equal(fgConflict(after), undefined, name)
               assert.equal(fgMode(after.launch), mode, name)
@@ -123,35 +123,71 @@ test("the unlocker's own count for DLSS is what is expected, where it goes befor
   assert.equal(of({ dlssFixed: 2 }).shows, 3)
 })
 
-const RTX50 = { nvidia: true, gpu: 'NVIDIA GeForce RTX 5070', f5: false }
-const RTX40 = { nvidia: true, gpu: 'NVIDIA GeForce RTX 4060', f5: false }
-const RTX30 = { nvidia: true, gpu: 'NVIDIA GeForce RTX 3060 Ti', f5: false }
-const RADEON = { nvidia: false, gpu: 'AMD Radeon RX 9070', f5: false }
+const RTX50 = { nvidia: true, gpu: 'NVIDIA GeForce RTX 5070' }
+const RTX40 = { nvidia: true, gpu: 'NVIDIA GeForce RTX 4060' }
+const RTX30 = { nvidia: true, gpu: 'NVIDIA GeForce RTX 3060 Ti' }
+const RADEON = { nvidia: false, gpu: 'AMD Radeon RX 9070' }
 
 test('OptiScaler offers only what works on the card, and a start takes XeSS for the rest', () => {
   const offered = card => OPTI_OUTPUTS.filter(output => !optiscalerOutputBlock(output, card))
   assert.deepEqual(offered(RTX50), ['xess', 'dlss', 'fsr'])
   assert.deepEqual(offered(RTX40), ['xess', 'dlss', 'fsr'])
-  assert.deepEqual(offered({ ...RTX40, f5: true }), ['xess', 'xefg', 'dlss', 'fsr'], 'OptiScaler-F5 alone takes Streamline')
+  for (const input of ['streamline', 'upscaler']) assert.deepEqual(offered({ ...RTX50, input }), ['xess', 'fsr'], 'DLSS needs the game’s own request')
   assert.deepEqual(offered(RTX30), ['xess', 'fsr'])
   assert.deepEqual(offered(RADEON), ['xess'])
   for (const card of [RTX50, RTX40, RTX30, RADEON]) {
     for (const output of OPTI_OUTPUTS) assert.equal(optiscalerOutput(output, card), offered(card).includes(output) ? output : 'xess')
-    for (const other of [undefined, '', 'nukems']) assert.equal(optiscalerOutput(other, card), 'xess')
+    for (const other of [undefined, '', 'nukems', 'xefg']) assert.equal(optiscalerOutput(other, card), 'xess')
   }
+})
+
+test('OptiScaler’s input and output can each be changed, and only to what works with the other', () => {
+  const inputs = (output, card) => OPTI_INPUTS.filter(input => !optiscalerInputBlock(input, output, card))
+  assert.deepEqual(OPTI_OUTPUTS.map(output => inputs(output, RTX40)), [OPTI_INPUTS, ['nvngx'], OPTI_INPUTS])
+  assert.deepEqual(inputs('xess', RADEON), ['upscaler'])
+  for (const input of OPTI_INPUTS) {
+    assert.equal(optiscalerInput(input, RTX40), input)
+    assert.equal(optiscalerInput(input, RADEON), 'upscaler')
+    // Both sides say the same of a pair, and XeSS always leads on to any other.
+    for (const output of OPTI_OUTPUTS) assert.equal(!optiscalerInputBlock(input, output, RTX50), !optiscalerOutputBlock(output, { ...RTX50, input }), `${input} ${output}`)
+    assert.equal(optiscalerInputBlock(input, 'xess', RTX50), '')
+  }
+  for (const other of [undefined, '', 'fsrfg']) assert.equal(optiscalerInput(other, RTX40), 'nvngx')
+})
+
+test('the game makes frames for the DLSS inputs, and none beside the upscaler’s', () => {
+  assert.deepEqual(OPTI_INPUTS.map(input => takesGameFrames({ nvidia: true, input })), [true, true, false])
+  const mode = { ...modeChanges('optiscaler'), optiscalerXefgMultiplier: 3 }
+  const dlss = at(mode, '3x', 'dlss', { input: 'streamline', f5: true, streamline: true })
+  assert.equal(fgConflict(dlss), undefined)
+  const changed = { ...dlss, input: 'upscaler' }
+  assert.equal(fgConflict(changed), 'twice')
+  const off = applied(changed, makerChanges('optiscaler', changed))
+  assert.deepEqual([off.frameGeneration, fgConflict(off), expectedFrames(off).maker, expectedFrames(off).shows], ['default', undefined, 'optiscaler', 3])
+  const back = { ...off, input: 'nvngx' }
+  assert.equal(applied(back, makerChanges('optiscaler', back)).frameGeneration, '3x', 'on again with the same multiplier')
+  // Beside the other modes the input says nothing.
+  assert.equal(fgConflict(at({}, '2x', 'dlss', { input: 'upscaler' })), undefined)
+  assert.equal(expectedFrames(at({ xemfgStandalone: true }, 'off', 'dlss', { input: 'upscaler' })).maker, 'off')
 })
 
 test('each OptiScaler output goes as far as it can, and its runtimes are its own', () => {
   const most = (output, card, streamline = true) => optiscalerMost({ ...card, output, streamline })
-  assert.deepEqual(OPTI_OUTPUTS.map(output => most(output, RTX50)), [6, 6, 6, 2])
-  assert.deepEqual(OPTI_OUTPUTS.map(output => most(output, RTX40)), [6, 6, 2, 2])
+  assert.deepEqual(OPTI_OUTPUTS.map(output => most(output, RTX50)), [6, 6, 2])
+  assert.deepEqual(OPTI_OUTPUTS.map(output => most(output, RTX40)), [6, 2, 2])
   assert.deepEqual([most('xess', RTX50, false), most('fsr', RTX50, false)], [4, 2])
+  // Intel's library asked by OptiScaler itself: OptiScaler-F5 lifts its 2x.
+  for (const input of ['streamline', 'upscaler']) assert.deepEqual([false, true].map(f5 => most('xess', { ...RTX40, input, f5 })), [2, 6])
+  assert.equal(most('xess', { ...RTX40, input: 'upscaler', f5: true }, false), 6, 'the game’s Streamline has no part in it')
+  assert.equal(most('xess', { ...RADEON, input: 'upscaler' }), 6)
   const shows = (output, times) => expectedFrames(at({ ...modeChanges('optiscaler'), optiscalerXefgMultiplier: times }, '4x', 'dlss', { ...RTX40, output, streamline: true })).shows
-  assert.deepEqual([2, 4, 6].map(times => OPTI_OUTPUTS.map(output => shows(output, times))), [[2, 2, 2, 2], [4, 4, 2, 2], [6, 6, 2, 2]])
-  const needs = (output, f5, rtx50 = false, nvidia = true) => optiscalerNeeds(output, { nvidia, f5, rtx50 })
+  assert.deepEqual([2, 4, 6].map(times => OPTI_OUTPUTS.map(output => shows(output, times))), [[2, 2, 2], [4, 2, 2], [6, 2, 2]])
+  const needs = (output, f5, rtx50 = false, nvidia = true, input = nvidia ? 'nvngx' : 'upscaler') => optiscalerNeeds(output, { nvidia, f5, rtx50, input })
   assert.deepEqual(needs('xess', false), ['optiscaler', 'dlssg-to-xefg', 'xess'])
   assert.deepEqual(needs('xess', false, false, false), ['optiscaler', 'dlssg-to-xefg', 'xess', 'streamline'])
-  assert.deepEqual(needs('xefg', true), ['optiscaler-f5', 'dlss-nr-compat', 'xess', 'streamline'])
+  assert.deepEqual(needs('xess', true, false, true, 'streamline'), ['optiscaler-f5', 'dlss-nr-compat', 'xess', 'streamline'])
+  assert.deepEqual(needs('xess', false, false, true, 'upscaler'), ['optiscaler', 'xess'])
+  assert.deepEqual(needs('fsr', false, false, true, 'streamline'), ['optiscaler', 'fsr', 'streamline'])
   assert.deepEqual(needs('dlss', true, true), ['optiscaler-f5', 'dlss-nr', 'streamline'])
   assert.deepEqual(needs('fsr', false), ['optiscaler', 'fsr'])
 })

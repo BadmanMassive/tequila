@@ -36,7 +36,7 @@ export interface ExternalField {
 export type ExternalUse =
   /** NVIDIA's own dynamic multiplier under OptiScaler: an RTX 50 with Streamline, which says no on the others. Either engine goes through it. */
   | 'rtx50'
-  /** dlssg-to-xefg, which only the FG Output Intel XeSS FG has. */
+  /** dlssg-to-xefg, which the FG Output Intel XeSS FG has, on a GeForce with the input DLSS (NVNGX) alone. */
   | 'plugin'
   /** OptiScaler makes the DLSS frame generation itself: Radeon and Arc. */
   | 'other-cards'
@@ -57,6 +57,8 @@ export interface ExternalCard {
   /** NVIDIA Streamline is there. Undefined: not known yet. */
   streamline?: boolean
   maker: string
+  /** What OptiScaler makes the frames from (`optiscalerInput`). Undefined: DLSS (NVNGX). */
+  input?: string
   /** What makes the frames behind OptiScaler (`optiscalerOutput`). Undefined: XeSS. */
   output?: string
   values: Record<string, string>
@@ -70,10 +72,12 @@ export function xemfgOwnChain(card: Pick<ExternalCard, 'nvidia' | 'values'>): bo
 export function externalUsed(field: ExternalField, card: ExternalCard): boolean {
   const needs = field.needs === undefined ? [] : [field.needs].flat()
   if (needs.length && !needs.some(id => card.values[id] === 'on' && externalUsed(externalFields.find(f => f.id === id)!, card))) return false
+  // (With another input OptiScaler makes the frames itself: neither NVIDIA's generator nor the plugin has a part in it.)
+  const own = card.nvidia && (card.input ?? 'nvngx') !== 'nvngx'
   switch (field.use) {
     case undefined: return true
-    case 'rtx50': return card.rtx50 && card.streamline !== false && !['xefg', 'fsr'].includes(card.output ?? '')
-    case 'plugin': return (card.output ?? 'xess') === 'xess'
+    case 'rtx50': return card.rtx50 && card.streamline !== false && !own && card.output !== 'fsr'
+    case 'plugin': return !own && (card.output ?? 'xess') === 'xess'
     case 'other-cards': return !card.nvidia
     case 'dlss': return card.maker === 'dlss'
     case 'xemfg': return card.maker === 'xemfg'

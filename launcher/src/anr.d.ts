@@ -10,6 +10,7 @@ export function anrWanted(engine: string, upscaler: string, generator: string, f
 export function anrWithoutOptiscaler(now: {
   engine: string
   nvidia: boolean
+  input?: string
   upscaler: string
   generator: string
   frameGeneration: string

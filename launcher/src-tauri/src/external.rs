@@ -343,9 +343,9 @@ mod tests {
 
     #[test]
     fn no_setting_is_one_that_a_start_writes_itself() {
-        let nvidia = optiscaler_xefg::Output::ALL.map(|output| (optiscaler_xefg::Route::NvidiaNative, output));
-        for (route, output) in nvidia.into_iter().chain([(optiscaler_xefg::Route::CrossVendor, optiscaler_xefg::Output::Xess)]) {
-            let ours = optiscaler_xefg::render_ini(3, ".\\dlss", route, output);
+        let nvidia = optiscaler_xefg::Pair::all().map(|pair| (optiscaler_xefg::Route::NvidiaNative, pair));
+        for (route, pair) in nvidia.chain([(optiscaler_xefg::Route::CrossVendor, optiscaler_xefg::Pair::default())]) {
+            let ours = optiscaler_xefg::render_ini(3, ".\\dlss", route, pair);
             for entry in ENTRIES.iter().filter(|entry| entry.tool == Tool::OptiScaler) {
                 let (section, key) = place(entry);
                 assert_eq!(optiscaler_xefg::value(&ours, section, key), None, "{}", entry.id);

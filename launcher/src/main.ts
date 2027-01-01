@@ -22,10 +22,10 @@ import { allowsNative, parseResolution, recommendedPresetFor, upscalerModeChoice
 import { asyncComputeNote, withoutAsyncOn } from './async-compute'
 import { agreeMultiplier, optiscalerFollows } from './optiscaler-multiplier'
 import { settleMultiplier, xemfgActive } from './xemfg-multiplier'
-import { FG_MODES, expectedFrames, fgConflict, fgMaker, fgMakers, fgMode, makerChanges, modeChanges, mostFrames, optiscalerMost, optiscalerNeeds, optiscalerOutput, optiscalerOutputBlock, timesOf } from './frame-gen'
+import { FG_MODES, expectedFrames, fgConflict, fgMaker, fgMakers, fgMode, makerChanges, modeChanges, mostFrames, optiscalerInput, optiscalerInputBlock, optiscalerMost, optiscalerNeeds, optiscalerOutput, optiscalerOutputBlock, takesGameFrames, timesOf } from './frame-gen'
 import { nameOf, scrollFor } from './hold-place.js'
 import { UI_SCALE_CHOICES, UI_SCALE_DEFAULT, UI_SCALE_KEY, uiScaleOf } from './ui-scale'
-import type { FgMaker, FgMode, OptiCard, OptiOutput } from './frame-gen'
+import type { FgMaker, FgMode, OptiCard, OptiInput, OptiOutput } from './frame-gen'
 import { externalFields, externalUsed, xemfgOwnChain } from './external-settings'
 import type { ExternalField, ExternalSettings, ExternalTool } from './external-settings'
 import { MODEL_PAIRS, modelChange, modelNow } from './model-choice'
@@ -545,7 +545,17 @@ async function saveExternal(id: string, value: string): Promise<void> {
 }
 
 function optiCard(): OptiCard {
-  return { nvidia: isNvidiaGpu(), gpu: hardware?.gpu ?? undefined, f5: config.launch.optiscalerF5 }
+  return { nvidia: isNvidiaGpu(), gpu: hardware?.gpu ?? undefined, input: optiInput() }
+}
+
+/** What OptiScaler makes the frames from in the next start. */
+function optiInput(): OptiInput {
+  return optiscalerInput(config.launch.optiscalerFgInput, { nvidia: isNvidiaGpu() })
+}
+
+/** Whether OptiScaler's frames take the place of the game's own, which then has to be on. */
+function optiTakesGameFrames(): boolean {
+  return takesGameFrames({ nvidia: isNvidiaGpu(), input: optiInput() })
 }
 
 /** What makes the frames behind OptiScaler in the next start. */
@@ -555,6 +565,18 @@ function optiOutput(): OptiOutput {
 
 function optiOutputName(output: string): string {
   return launchFields.find(f => f.key === 'optiscalerFgOutput')?.choices?.find(([value]) => value === output)?.[1] ?? output
+}
+
+function optiInputName(input: string): string {
+  return launchFields.find(f => f.key === 'optiscalerFgInput')?.choices?.find(([value]) => value === input)?.[1] ?? input
+}
+
+/** The inputs, those not to be had with the output and the card greyed out with the reason. */
+function optiInputOptions(choices: readonly (readonly [string, string])[]): SegmentedOption[] {
+  return choices.map(([value, label]) => {
+    const why = optiscalerInputBlock(value as OptiInput, optiOutput(), optiCard())
+    return { value, label, ...(why && { disabled: true, title: why }) }
+  })
 }
 
 /** The outputs, those not to be had here greyed out with the reason. */
@@ -574,7 +596,9 @@ function fgState() {
     intel: isIntelGpu(),
     streamline: mfgStatus?.streamline,
     gpu: hardware?.gpu ?? undefined,
+    input: optiInput(),
     output: optiOutput(),
+    f5: config.launch.optiscalerF5,
     dlss: dlssMost(),
     unlocker: external && {
       times: externalNumber('mfg.xemfgFrames'),
@@ -587,7 +611,7 @@ function fgState() {
     },
     optiscaler: external && {
       dynamic: external.values[isNvidiaGpu() ? 'opti.DLSSG.OverrideForceDMFG' : 'opti.DLSSG.ForceDMFG'] === 'on' &&
-        (!isNvidiaGpu() || (isRtx50Gpu() && mfgStatus?.streamline !== false && !['xefg', 'fsr'].includes(optiOutput()))),
+        (!isNvidiaGpu() || (isRtx50Gpu() && mfgStatus?.streamline !== false && optiInput() === 'nvngx' && optiOutput() !== 'fsr')),
       target: externalNumber('opti.DLSSG.FramerateTargetDMFG'),
     },
   }
@@ -599,7 +623,7 @@ function settleOptiscalerMultiplier(): void {
   const { launch } = config
   const chosen = settingValue('frame_generation')
   const next = agreeMultiplier({
-    active: optiscalerFollows(launch, settingValue('frame_generator'), isNvidiaGpu()),
+    active: optiscalerFollows(launch, settingValue('frame_generator'), optiTakesGameFrames()),
     chosen,
     multiplier: launch.optiscalerXefgMultiplier,
     agreed: launch.fgWithOptiscaler,
@@ -629,6 +653,7 @@ function optiscalerMultipliers(choices: readonly (readonly [string, string])[]):
   const output = optiOutput()
   const most = optiscalerMost(fgState())
   const title = output === 'fsr' ? 'AMD FSR FG makes 2× only.'
+    : most === 2 && output === 'xess' ? 'With this FG Input more than 2× needs OptiScaler-F5: turn on Neural Rendering by OptiScaler-F5 under Upscaling.'
     : most === 2 ? 'NVIDIA DLSS FG makes 2× at most on this card here.'
     : 'Without NVIDIA Streamline, 4× is the most.'
   return choices.map(([value, label]) => ({ value, label, ...(Number(value) > most && { disabled: true, title }) }))
@@ -658,10 +683,11 @@ function anrBlocked(): string {
 }
 
 /** Why the next start leaves OptiScaler out because of ANR, or ''. */
-function optiscalerLeftOut(): string {
+function optiscalerLeftOut(input = optiInput()): string {
   return anrWithoutOptiscaler({
     engine: config.launch.engine,
     nvidia: isNvidiaGpu(),
+    input,
     upscaler: settingValue('upscaler'),
     generator: settingValue('frame_generator'),
     frameGeneration: settingValue('frame_generation'),
@@ -725,7 +751,7 @@ function optiscalerXefgStackState(): { checked: boolean; missingIds: string[] } 
 }
 
 function optiscalerRuntimes(): string[] {
-  return optiscalerNeeds(optiOutput(), { nvidia: optiscalerXefgVendor() === 'nvidia', f5: f5Counts(), rtx50: isRtx50Gpu() })
+  return optiscalerNeeds(optiOutput(), { nvidia: optiscalerXefgVendor() === 'nvidia', f5: f5Counts(), rtx50: isRtx50Gpu(), input: optiInput() })
 }
 
 function dlssFgStackState(): {
@@ -888,15 +914,15 @@ function getFieldDimState(key: string): DimState {
     if (fgOff || gen === 'fsr' || gen === 'xess' || gen === 'anr') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
   if (key === 'optiscalerXefg') {
-    // (As with INT8: one that is on can still be switched off.)
-    const leftOut = optiscalerLeftOut()
+    // (As with INT8: one that is on can still be switched off. Another input can be chosen inside the mode.)
+    const leftOut = optiscalerLeftOut('nvngx')
     if (leftOut && !config.launch.optiscalerXefg) return { disabled: true, offHint: leftOut }
     if (config.launch.dlssInt8 !== 'off') return { disabled: true, offHint: 'Disabled while DLSS INT8 Acceleration is active.' }
     if (optiscalerXefgVendor() === 'unknown') return { disabled: true, offHint: 'Requires an NVIDIA, AMD, or Intel GPU with compatible Streamline runtimes.' }
   }
-  if (key === 'optiscalerFgOutput') {
+  if (key === 'optiscalerFgInput' || key === 'optiscalerFgOutput') {
     if (fgMode(config.launch) !== 'optiscaler') return { disabled: true, offHint: 'Only used in OptiScaler mode. Choose OptiScaler above.' }
-    const leftOut = optiscalerLeftOut()
+    const leftOut = key === 'optiscalerFgInput' ? optiscalerLeftOut('nvngx') : optiscalerLeftOut()
     if (leftOut) return { disabled: true, offHint: leftOut }
   }
   if (key === 'optiscalerXefgMultiplier') {
@@ -3125,8 +3151,8 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
     controlHtml = renderSegmentedHtml(
       'option',
       field.key,
-      field.key === 'optiscalerFgOutput' ? optiOutput() : String(val),
-      field.key === 'optiscalerXefgMultiplier' ? optiscalerMultipliers(field.choices) : field.key === 'optiscalerFgOutput' ? optiOutputOptions(field.choices) : field.choices.map(([v, l]) => ({ value: v, label: l })),
+      field.key === 'optiscalerFgInput' ? optiInput() : field.key === 'optiscalerFgOutput' ? optiOutput() : String(val),
+      field.key === 'optiscalerXefgMultiplier' ? optiscalerMultipliers(field.choices) : field.key === 'optiscalerFgInput' ? optiInputOptions(field.choices) : field.key === 'optiscalerFgOutput' ? optiOutputOptions(field.choices) : field.choices.map(([v, l]) => ({ value: v, label: l })),
       dim.disabled,
     )
     if (field.key === 'console') controlHtml = `<div class="console-pair">${controlHtml}${renderPs5ProPills()}</div>`
@@ -3342,7 +3368,7 @@ function renderUpscalingCallout(): string {
         <div class="callout-body">
           <span class="callout-icon">${icons.spark}</span>
           <p class="callout-text">
-            <strong>OptiScaler: ${esc(optiOutputName(optiOutput()))} (${optiscalerTimes()}×).</strong> Choose what makes the frames with <strong>FG Output</strong> under Frame generation. Your upscaler stays as it is. <strong>MFG-Unlocker</strong> stays disabled while this mode is active.
+            <strong>OptiScaler: ${esc(optiOutputName(optiOutput()))} (${optiscalerTimes()}×).</strong> Choose where the frames come from and what makes them with <strong>FG Input</strong> and <strong>FG Output</strong> under Frame generation. Your upscaler stays as it is. <strong>MFG-Unlocker</strong> stays disabled while this mode is active.
           </p>
         </div>
         <div class="callout-actions">
@@ -3418,9 +3444,9 @@ function renderDlssRuntimeCallouts(): string {
     { enabled: nr && /RTX\s*[234]0\d\d/i.test(gpu), id: 'dlss-nr-compat', label: 'unsigned openNR for DLSS 5' },
     { enabled: optiActive && !f5, id: 'optiscaler', label: 'OptiScaler v10' },
     { enabled: f5, id: 'optiscaler-f5', label: 'OptiScaler-F5' },
-    { enabled: optiActive && optiOutput() === 'xess', id: 'dlssg-to-xefg', label: 'dlssg-to-xefg' },
+    { enabled: optiActive && optiscalerRuntimes().includes('dlssg-to-xefg'), id: 'dlssg-to-xefg', label: 'dlssg-to-xefg' },
     { enabled: optiActive && optiOutput() === 'fsr', id: 'fsr', label: 'AMD FSR' },
-    { enabled: wantsXess || xemfg || (optiActive && ['xess', 'xefg'].includes(optiOutput())), id: 'xess', label: 'Intel XeSS 3.0.2' },
+    { enabled: wantsXess || xemfg || (optiActive && optiOutput() === 'xess'), id: 'xess', label: 'Intel XeSS 3.0.2' },
     { enabled: xemfg, id: 'mfg', label: 'MFG-Unlocker 1.8.2' },
     // (ANR's own Ray Reconstruction needs no DLSS file.)
     { enabled: dlssAvailable && !anrUpscales && isRayReconstructionOn(settingValue('ray_reconstruction')), id: 'dlss-rr', label: 'DLSS Ray Reconstruction' },
@@ -4620,7 +4646,7 @@ function renderLayout(id: SettingsTab, found?: (key: string, title: string) => b
 /** The tool's settings a tab has, while its mode is chosen. */
 function renderExternal(tool: ExternalTool, where: ExternalField['tab']): string {
   if (!external || fgMode(config.launch) !== tool) return ''
-  const card = { nvidia: isNvidiaGpu(), rtx50: isRtx50Gpu(), streamline: mfgStatus?.streamline, maker: fgMaker(fgState()), output: optiOutput(), values: external.values }
+  const card = { nvidia: isNvidiaGpu(), rtx50: isRtx50Gpu(), streamline: mfgStatus?.streamline, maker: fgMaker(fgState()), input: optiInput(), output: optiOutput(), values: external.values }
   const locked = gameRuns() ? ' disabled' : ''
   const rows = externalFields.filter(f => f.tool === tool && f.tab === where && externalUsed(f, card)).map(f => {
     const value = external!.values[f.id]
@@ -4695,7 +4721,7 @@ function chooseFgMode(mode: FgMode): void {
 }
 
 function chooseFgMaker(maker: FgMaker): void {
-  if (!fgMakers(fgMode(config.launch), isNvidiaGpu()).includes(maker) || fgMakerBlocked(maker)) return
+  if (!fgMakers(fgMode(config.launch), isNvidiaGpu(), optiInput()).includes(maker) || fgMakerBlocked(maker)) return
   const change = makerChanges(maker, fgState())
   Object.assign(config.launch, change.launch)
   if (Object.keys(change.launch).length) void saveConfig().catch(() => undefined)
@@ -4730,7 +4756,7 @@ function fgMakerBlocked(maker: FgMaker): string {
 /** What makes the frames inside the mode: it stands for Frame Generation's switch, its generator and XeMFG's option. */
 function renderFgMakerRow(): string {
   const mode = fgMode(config.launch)
-  const makers = fgMakers(mode, isNvidiaGpu())
+  const makers = fgMakers(mode, isNvidiaGpu(), optiInput())
   if (makers.length < 2) return ''
   const now = fgMaker(fgState())
   const buttons = makers.map(maker => {
@@ -4738,7 +4764,7 @@ function renderFgMakerRow(): string {
     return `<button type="button" class="seg-btn" data-fg-maker="${maker}" aria-pressed="${maker === now}"${why ? ` disabled title="${esc(why)}"` : ''}>${FG_NAMES[maker]}</button>`
   }).join('')
   const about = mode === 'mfg' ? 'DLSS keeps NVIDIA’s model. XeMFG makes the frames with Intel XeSS instead.'
-    : mode === 'optiscaler' ? 'Takes the place of DLSS Frame Generation, which stays on in the game. FG Output below says what makes the frames.'
+    : mode === 'optiscaler' ? 'Takes the place of DLSS Frame Generation, which stays on in the game. FG Input and FG Output below say how the frames are made.'
     : 'Auto takes DLSS on GeForce RTX cards and FSR on others.'
   return `
     <div class="setting-row" data-row-key="fgMaker">
@@ -4816,8 +4842,11 @@ function renderFgStatus(): string {
     if (now.target) notes.push({ text: t('{0} changes the multiplier by itself to reach {1} FPS.', now.owner === 'unlocker' ? 'MFG-Unlocker' : 'OptiScaler', now.target) })
   } else if (maker === 'xemfg' && nvidia && shows && shows !== asked) {
     notes.push({ text: t('The game asks for {0}×, and {2} turns it into {1}×.', asked, shows, 'MFG-Unlocker') })
-  } else if (maker === 'optiscaler' && nvidia && shows && shows !== asked) {
+  } else if (maker === 'optiscaler' && optiTakesGameFrames() && shows && shows !== asked) {
     notes.push({ text: t('The game asks for {0}×, and {2} turns it into {1}×.', asked, shows, 'OptiScaler') })
+  }
+  if (maker === 'optiscaler' && nvidia && !optiTakesGameFrames() && !conflict) {
+    notes.push({ text: t('The frames come from the upscaler, so the game’s own frame generation stays off. The HUD may smear.') })
   }
   if (mode === 'normal' && !off && now.most < 4) {
     notes.push({
@@ -4841,7 +4870,7 @@ function renderFgStatus(): string {
       action: '<button type="button" class="btn sm" data-jump-settings="upscaling">Upscaling</button>',
     })
   }
-  const needs = maker === 'optiscaler' ? [...optiscalerRuntimes(), 'streamline']
+  const needs = maker === 'optiscaler' ? [...optiscalerRuntimes(), ...(optiTakesGameFrames() ? ['streamline'] : [])]
     : maker === 'xemfg' ? ['mfg', 'xess']
     : maker === 'fsr' ? ['fsr']
     : maker === 'xess' ? ['xess']
@@ -4871,7 +4900,7 @@ function renderFgStatus(): string {
   return `
     <section class="fg-status" aria-label="Frame generation">
       <dl>
-        ${fact('Selected', off ? t('Off') : `${maker === 'optiscaler' ? `OptiScaler: ${optiOutputName(optiOutput())}` : t(FG_NAMES[maker])}${wanted ? ` · ${wanted}×` : ''}`)}
+        ${fact('Selected', off ? t('Off') : `${maker === 'optiscaler' ? `OptiScaler: ${optiInputName(optiInput())} → ${optiOutputName(optiOutput())}` : t(FG_NAMES[maker])}${wanted ? ` · ${wanted}×` : ''}`)}
         ${fact('Expected at the next start', shows === null ? t('Auto') : shows ? `${shows}×` : t('Off'))}
         ${off ? '' : fact('Multiplier set by', owner)}
         ${fact('Latency', latency)}
@@ -6610,7 +6639,12 @@ async function openRuntimeFolderDialog(pkgId: string): Promise<void> {
 
 function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean | number | null): void {
   const consoleChange = key === 'console' && typeof value === 'string' && value !== config.launch.console
+  const optiMade = fgMaker(fgState()) === 'optiscaler'
   Object.assign(config.launch, { [key]: value })
+  // (The game's own frame generation is on for a DLSS input and off for the upscaler's. One that was off for both stays so.)
+  if (key === 'optiscalerFgInput' && fgMode(config.launch) === 'optiscaler' && (optiMade || !optiTakesGameFrames()) && !optiscalerLeftOut()) {
+    for (const [name, next] of Object.entries(makerChanges('optiscaler', fgState()).settings)) saveTitleSetting(name, next)
+  }
   if (key === 'optiscalerXefg' && value === true) {
     if (config.launch.dlssInt8 !== 'off') {
       config.launch.optiscalerXefg = false
@@ -6667,7 +6701,7 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
         ? value === 'default'
           ? 'Default'
           : `Monitor ${value}`
-        : (key === 'cpuProfile' || key === 'optiscalerFgOutput' || key.startsWith('troph')) && choiceLabel
+        : (key === 'cpuProfile' || key === 'optiscalerFgInput' || key === 'optiscalerFgOutput' || key.startsWith('troph')) && choiceLabel
           ? choiceLabel
           : typeof on === 'boolean'
             ? on

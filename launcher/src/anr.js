@@ -32,12 +32,13 @@ export function anrWanted(engine, upscaler, generator, frameGeneration) {
 
 /**
  * Why a start leaves OptiScaler out because of ANR, or '': the same question as `anr_without_optiscaler` in
- * src-tauri/src/process.rs. On a GeForce card OptiScaler takes DLSS's generated frames, on others the upscaler's
- * input, and ANR gives it neither.
+ * src-tauri/src/process.rs. On a GeForce card OptiScaler takes DLSS's generated frames, on others (and on a GeForce if
+ * that is its `input`) what the upscaler gets, and ANR gives it neither.
  */
-export function anrWithoutOptiscaler({ engine, nvidia, upscaler, generator, frameGeneration }) {
+export function anrWithoutOptiscaler({ engine, nvidia, input, upscaler, generator, frameGeneration }) {
   if (engine !== 'native') return ''
   if (generator === 'anr' && generates(frameGeneration)) return 'Not used with ANR Frame Generation.'
+  if (nvidia && upscaler === 'anr' && input === 'upscaler') return 'The Upscaler input does not work with the ANR upscaler. Choose a DLSS input under FG Input.'
   return !nvidia && upscaler === 'anr' ? 'Not used with the ANR upscaler on this card. Choose FSR or XeSS.' : ''
 }
 
