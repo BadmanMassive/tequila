@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{Interface, PCSTR};
 
-use super::{crash, cvv, driver_profile, sampler_places};
+use super::{amd_ags, crash, cvv, driver_profile, sampler_places};
 use crate::d3d::err;
 
 use cvv::probe::{cards, check, in_turn, listed, name_of, named};
@@ -86,6 +86,12 @@ pub(super) fn radeon() -> Option<Radeon> {
     get().and_then(|card| card.radeon)
 }
 
+/// What AMD's driver has beyond Direct3D for the renderer's device ([`amd_ags`]). Nothing, unless AMD's library made it.
+#[allow(dead_code)] // (For the first program that wants any of it.)
+pub(super) fn ags() -> amd_ags::Capabilities {
+    get().map(|card| card.ags).unwrap_or_default()
+}
+
 /// Until a card is chosen, leave the player's setting alone.
 pub(super) fn traces() -> bool {
     get().is_none_or(|card| card.traces)
@@ -108,6 +114,7 @@ pub(super) struct Card {
     pci_device: u32,
     radeon: Option<Radeon>,
     traces: bool,
+    ags: amd_ags::Capabilities,
     /// (Kept, so that the samplers keep their places.)
     _samplers: Vec<ID3D12RootSignature>,
 }
@@ -539,12 +546,16 @@ pub(super) fn make() -> Result<(), String> {
         if nvidia {
             driver_profile::ask_for_room();
         }
-        let device = match device_of(&card) {
-            Ok(device) => device,
-            Err(why) => {
-                refused.push(format!("{name}: {why}"));
-                continue;
-            }
+        // (The session stands in front, so that it goes behind the device if this card is not taken.)
+        let (session, device, ags) = match amd_ags::device(&card, said.VendorId) {
+            Some((session, device, ags)) => (Some(session), device, ags),
+            None => match device_of(&card) {
+                Ok(device) => (None, device, amd_ags::Capabilities::default()),
+                Err(why) => {
+                    refused.push(format!("{name}: {why}"));
+                    continue;
+                }
+            },
         };
         let (can, upload) = match check(&device, &said, cvv::requested()) {
             Ok(found) => found,
@@ -582,7 +593,8 @@ pub(super) fn make() -> Result<(), String> {
         if let Some(kind) = radeon {
             tracing::info!("PC renderer: AMD {kind:?} ({:#06x}), using safe ray structure builds", said.DeviceId);
         }
-        let _ = CARD.set(Card { device, graphics, memory: said.DedicatedVideoMemory as u64, vendor: said.VendorId, pci_device: said.DeviceId, radeon, traces: can.traces(), _samplers: samplers });
+        let _ = CARD.set(Card { device, graphics, memory: said.DedicatedVideoMemory as u64, vendor: said.VendorId, pci_device: said.DeviceId, radeon, traces: can.traces(), ags, _samplers: samplers });
+        amd_ags::keep(session);
         return Ok(());
     }
     Err(if refused.is_empty() { "this PC has no graphics card".into() } else { refused.join("; ") })

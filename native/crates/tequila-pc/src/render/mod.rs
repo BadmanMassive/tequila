@@ -10,6 +10,7 @@
 //!   programs fit each other; [`formats`]: the engine's formats as the card has them). [`programs`]: the engine's pipeline objects.
 //! * [`card`]: which card, and its device. [`space`]: the title's memory on the card, [`buffers`]: what the engine puts into it. [`textures`], [`targets`], [`views`]: what is
 //!   drawn into and read from. [`files`]: the textures of the game's files. [`rays`]: the structures rays are traced through.
+//! * [`amd_ags`]: the device by way of AMD's own library, where there is one.
 //! * [`device`]: what the engine takes for the console's device; [`objects`], [`resources`], [`samplers`]: what that gives it; [`sizes`], [`pace`],
 //!   [`met`]: what it answers and hears.
 //! * [`engine`]: what is read of the engine's state. [`recorder`]: draws, dispatches, clears, copies and queries, made of it; [`layouts`]: the
@@ -22,6 +23,7 @@
 //!   [`broken`]: those its compiler crashes on.
 mod ab;
 mod ahead;
+mod amd_ags;
 mod asked;
 pub mod bindings;
 mod broken;
@@ -163,7 +165,17 @@ mod sides;
 mod start;
 mod stock;
 pub(crate) mod strayed;
-pub(crate) mod streamline;
+#[path = "streamline.rs"]
+mod streamline_impl;
+pub(crate) mod streamline {
+    pub(crate) use super::streamline_impl::*;
+
+    /// The player ends the game: what makers' libraries hold of the card is let go of.
+    pub(crate) fn ended_in_good_order() {
+        super::streamline_impl::ended_in_good_order();
+        super::amd_ags::end();
+    }
+}
 pub(crate) mod submit;
 pub(crate) mod targets;
 mod tex_fast_eh;
