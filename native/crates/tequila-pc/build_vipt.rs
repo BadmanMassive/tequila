@@ -5,7 +5,7 @@
 //! builds with MSVC has, else the first on the `PATH`. One that does not sign what it makes is passed over. Without any the crate is built all the
 //! same, with a warning: F1 then says that this build has no path tracing.
 //!
-//! Every program is made three times, for pictures of up to so many pixels before DLSS makes them larger (`SIZES` in `src/render/vipt/world.rs`).
+//! Every program is made once per picture size before DLSS makes it larger (`SIZES` in `src/render/vipt/world.rs`).
 //! What was made stays in `OUT_DIR` for as long as the sources, the options and the compiler are the same: the crate's build script runs for other
 //! reasons too, and this is its longest part.
 use std::collections::hash_map::DefaultHasher;
@@ -23,8 +23,13 @@ mod dxc_path;
 const FOLDER: &str = "shaders/vipt";
 /// The options of every program. (Warnings do not stop it: another compiler may have new ones.)
 const OPTIONS: [&str; 6] = ["-T", "cs_6_6", "-O3", "-Ges", "-HV", "2021"];
-/// The three sizes: a word for people, and what is defined for it.
-const SIZES: [(&str, Option<&str>); 3] = [("standard", None), ("wide", Some("-DWIDE")), ("large", Some("-DLARGE"))];
+/// The sizes: a word for people, and what is defined for it.
+const SIZES: [(&str, Option<&str>); 4] = [
+    ("standard", None),
+    ("wide", Some("-DWIDE")),
+    ("large", Some("-DLARGE")),
+    ("uhd", Some("-DUHD")),
+];
 /// File, entry, name, what is defined.
 const PROGRAMS: &[(&str, &str, &str, &[&str])] = &[
     // Ours alone: the light cache, the paths, what is kept of them, the haze, the sun.
@@ -188,7 +193,7 @@ pub fn write() {
     let manifest = out.join("vipt_programs.rs");
     let sources = sources();
     sources.iter().for_each(|(name, _)| println!("cargo:rerun-if-changed={FOLDER}/{name}"));
-    let mut table = String::from("pub(super) const PROGRAMS: &[(&str, [&[u8]; 3])] = &[\n");
+    let mut table = String::from("pub(super) const PROGRAMS: &[(&str, [&[u8]; super::world::SIZES.len()])] = &[\n");
     if let Some(dxc) = compiler(&out) {
         let folder = out.join("vipt");
         let done = folder.join("stamp.txt");

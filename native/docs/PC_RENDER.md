@@ -2011,8 +2011,9 @@ They have no variables. Once VIPT has been on since the start, End turns it off 
 * **When it stands back** the game's own light stays, whole, and F10 says why. What lasts is looked at once a frame (`Here::wanted`): the programs (a build made without `dxc` has
   none), ray tracing, Ray Reconstruction, DLSS, `path_tracing`, raw shadows (`LARP_RAW_SHADOWS`), the size of the picture against the card's memory. The rest is looked at
   in the frame (`begins`, `scenes`): that Ray Reconstruction made the last pictures, and that the structures were named in these frames and are built.
-* **What it holds.** One buffer of 448, 641 or 979 MiB by the size of the picture before DLSS, a few small ones, the pipelines, and eight textures for Ray Reconstruction.
-  Pictures of more than 2.6 million pixels before DLSS need a card with 12 GB. A thread makes all of it when it is turned on (a driver takes a minute or more for the programs
+* **What it holds.** One buffer of 448, 641, 979 or 1590 MiB by the size of the picture before DLSS, a few small ones, the pipelines, and eight textures for Ray Reconstruction.
+  Pictures over 2,621,440 pixels before DLSS need a card with 12 GB. Above 4,980,736 pixels and up to native 4K (3840 × 2160), they need 16 GB.
+  The count includes padding to whole 8 × 8 groups. A thread makes all of it when it is turned on (a driver takes a minute or more for the programs
   the first time). It goes ten seconds after something it needs is gone, at once when it is turned off in the menu, and a minute after End turned it off (`COMPARES`), for whoever presses that
   wants to see both lights in turn; always once the card is through with the lists that may use it.
 * **Room on the card.** Windows puts memory made on a full card into the machine's and leaves it there, where the passes take thirty times as long. So the large buffer is asked
@@ -2028,7 +2029,7 @@ They have no variables. Once VIPT has been on since the start, End turns it off 
   clock leaps by more than twenty minutes (a night slept through, a time picked in the trainer) it goes several times over the 22 seconds the sky takes to follow, or the light
   of the old hour would stay in the haze for about a minute.
 * **What it did** is in the log's line of the recorder ("VIPT: ... frames of ours"), and every 600 frames what the programs themselves counted (`vipt/looks.rs`), read without waiting.
-* **Its programs** (`shaders/vipt`) are compiled while the crate is built (`build_vipt.rs`), for three sizes of picture. None of them is in `render.pack`, and no program of the engine's changes.
+* **Its programs** (`shaders/vipt`) are compiled while the crate is built (`build_vipt.rs`), for four sizes of picture. None of them is in `render.pack`, and no program of the engine's changes.
 
 ## Not done yet
 

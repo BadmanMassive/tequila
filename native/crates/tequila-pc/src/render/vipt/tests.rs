@@ -130,6 +130,34 @@ fn a_frame_is_ours_only_behind_ray_reconstruction_and_with_room() {
     assert!(begins(quality, 41).unwrap().anew);
 }
 
+#[test]
+fn split_survives_the_switch_to_native_4k() {
+    let here = Here::new();
+    let memory = 32187 << 20;
+    let quality = [2560, 1440];
+    let native = [3840, 2160];
+    here.split.store(true, Relaxed);
+    here.pictured(quality, 10, true);
+    let old = world::room(quality, memory).unwrap();
+    here.gathered(11, here.begins(old, quality, 11).map(|_| ()));
+    assert!(here.runs(11) && !here.leaves_out(11));
+
+    // The first native gather can precede the DLAA evaluation that reports the new size.
+    let first = here.begins(old, native, 12);
+    assert!(first.is_err());
+    here.gathered(12, first.map(|_| ()));
+    here.pictured(native, 12, true);
+    let level = world::room(here.picture().unwrap(), memory).unwrap();
+    assert_eq!(here.groups(level), [480, 270]);
+    let begins = here.begins(level, native, 13).unwrap();
+    assert!(begins.anew && begins.groups == [480, 270]);
+    here.gathered(13, Ok(()));
+    assert!(here.runs(13) && !here.leaves_out(13));
+    assert_eq!(here.news(None, false).as_deref(), Some(BOTH));
+    let words = settings::words(begins.profile, false, here.split());
+    assert_eq!(f32::from_bits(words[settings::at::SPLIT as usize]) * native[0] as f32, 1920.0);
+}
+
 /// What water mirrors is made where its rays begin, and put where the engine's last pass over it is: of the same frame, or the one recorded beside it.
 #[test]
 fn water_is_not_put_where_none_was_made() {

@@ -25,9 +25,10 @@ bool transmitsLight(uint stencil, uint gi)
     bool previewCoat = (stencil & 0x4fu) == 0x4au && (gi & 0x38u) == 0x28u;
     return (stencil & 8u) != 0u && !previewCoat;
 }
-// How many pixels the picture may have: one of three (SIZES in full_pt.rs, which
-// takes the shaders that fit).
-#if defined(LARGE)
+// SIZES in render/vipt/world.rs. A pixel index takes 23 bits, a ray index 24.
+#if defined(UHD)
+#define PIXELS 8294400u
+#elif defined(LARGE)
 #define PIXELS 4980736u
 #elif defined(WIDE)
 #define PIXELS 3145728u

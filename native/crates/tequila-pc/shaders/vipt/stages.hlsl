@@ -279,7 +279,7 @@ uint waysAsked(Pixel s) { return min(samples * (s.person && s.z < 14.0 ? 2u : 1u
 // room for more, but no pixel gets more there than the most thorough profile has
 // at 1712 x 960, where that room is its bound (2.6): a finer picture needs fewer
 // for each, not more.
-#if defined(WIDE) || defined(LARGE)
+#if defined(WIDE) || defined(LARGE) || defined(UHD)
 uint rayShare() { return clamp(gFull.x * gFull.y / 8u * 21u, 4194304u, RAYS); }
 #else
 uint rayShare() { return RAYS; }
