@@ -188,7 +188,7 @@ fn every_change_of_the_engine_fits_the_program_and_the_others() {
             ("LARP_STEADY_NEAR_DETAIL", &[0xA1_C6C9, 0xA1_C6E6, 0xA1_C703, 0xA1_C720, 0xA1_C8AB, 0xA1_C8CD, 0xA1_C8EF, 0xA1_C914]),
             ("LARP_GLASS_UNDER_WATER", &[0x20_5046]),
             ("LARP_LIGHT_CACHE_CLEAR", &[0x570_97D1]),
-            ("LARP_PHOTO_FLASH", &[0x17C_1B25]),
+            ("LARP_FIX_PHOTO_FLASH", &[0x17C_1B25]),
             ("LARP_SCRIPT_RATE", &[0x3E8_7E6E]),
             ("LARP_LOADS_SOONER", &[0x4FD_1B5F]),
         ] {

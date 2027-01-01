@@ -1229,7 +1229,6 @@
 {"name": "LARP_PHASE_AWARE_SPIN", "in": "classic", "about": "SysDependency worker futex (LARP_JOB_FUTEX, LARP_PHASE_AWARE_SPIN, LARP_SYSDEP_EXACT_WAKE, LARP_SYSDEP_LINKED_RECHECK)."},
 {"name": "LARP_PHASE_LOG", "in": "classic", "about": "Tracking costs nothing until enable_run_phases_tracking is called, and a thread that dies inside the render half gives its count back. **The timeline** (LARP_PHASE_LOG=<path>): zero overhead when unset (one relaxed atomic load per event)."},
 {"name": "LARP_PHONE_EXPOSURE", "in": "native", "about": "# Safety As for the engine installer."},
-{"name": "LARP_PHOTO_FLASH", "in": "native", "about": "The phone's photo waits until its shutter flash has faded, 45 frames at most (native, on by default; 0: as the game has it).", "value": "0"},
 {"name": "LARP_PHOTO_LAYOUT", "in": "native+classic", "about": "After a reader's own beginning the distances are set to those of the rows as they lie; only for a picture whose rows were written here, and only if they are as many as the reader counts. LARP_PHOTO_LAYOUT=0 leaves that out.", "value": "0"},
 {"name": "LARP_PHOTO_MODE_HIDE_OVERLAY", "in": "native+classic"},
 {"name": "LARP_PHOTO_MODE_QUALITY", "in": "native", "about": "Leaving that byte alone avoids freezing the engine's TAA/upscaler (+0x017B_E789), while hooking the IsStillFrame() helper (+0x0520_53D0) lets its nine Stochastic RT Reflections and RTGI callers converge to their full still-frame sample budgets whenever the Photo Mode camera is stationary and …", "value": "0"},

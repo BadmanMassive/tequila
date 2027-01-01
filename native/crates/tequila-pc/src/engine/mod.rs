@@ -64,6 +64,7 @@ pub(crate) mod guards;
 mod hair;
 mod hair_rays;
 mod hand_over;
+mod highfps_fixes;
 mod hotspots;
 mod tick_world;
 pub mod hud_width;
@@ -101,7 +102,6 @@ mod page_transitions;
 mod patch_pair;
 mod people;
 mod phone_exposure;
-mod photo_flash;
 mod photo_mode;
 pub(crate) mod pipeline_eh;
 pub mod placement;
@@ -457,7 +457,6 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     near_detail::install(base);
     water_glass::install(base);
     light_cache::install(base);
-    photo_flash::install(base);
     script_rate::install(base);
     loads::install(base);
     first_speed::install(base);
@@ -470,6 +469,10 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         gradient::install(crate::title::BUILD, base)?;
         fade_in::install(crate::title::BUILD, base)?;
     }
+    // (What the title does once a frame by a fixed amount, made to follow the clock, each with a switch `LARP_FIX_*=0` of its own. It goes on from
+    // `water_step` and `fade_in`, so both are in before it.)
+    // SAFETY: by contract.
+    unsafe { highfps_fixes::install(base) };
     // (From EngineHook: Focus mode where the game's own upscaler draws less than it shows.)
     temporal_mask::install(base);
     // (Only on AMD processors from Zen to Zen 4, and not with `LARP_MASKED_STORES=0`.)
