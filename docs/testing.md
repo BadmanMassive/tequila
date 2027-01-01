@@ -95,7 +95,16 @@ In 8 more runs without it, but without `cardawake` too, none stood still. The st
 
 If it does come, end the program and run it again. A test or two with that message is no standstill: some of the light's take about a minute.
 
-**One test alone that waits for ever** is something else. `engine::update_profile::tests::no_thread_stays_open_or_stopped` starts the program again for itself, and that process sometimes does not end. It does not use the card. That process alone, twelve at a time: 3 of 1,150 did not end within 30 seconds, and with the kept queue 3 of 1,150 too. The cause is not known.
+**One test alone that waits for ever** is something else. `engine::update_profile::tests::no_thread_stays_open_or_stopped` starts the program again for itself, and that process sometimes did not end. It does not use the card. The cause was in `Thread::stack` (`larp-loader`, `stacks.rs`), which stops a thread to read where it is, and asked Windows which function an address is in (`RtlLookupFunctionEntry`) while the thread stood still. A thread stopped while it loads a module holds the lock that this needs: each waited for the other. In all five hung processes whose stacks show it, the stopped thread was loading one. Now only the thread's stack is copied while it is stopped, and read when it runs again.
+
+That process alone, twelve at a time, the old and the new program in turn: 4 of 1,200 did not end before, and 0 of 1,200 with the first version of the correction. In a later series none of 1,209 stood still with the final version, but none of 1,209 with the old program either: it is too rare for such a series to prove much, and the next test does. `stacks::tests::a_thread_that_loads_a_module_is_not_kept_from_it` (`larp-loader`) brings it about on purpose: the old code stood still in 3 of 3 runs, at the second or third module; the new one passed 120 of 120.
+
+Two more ways to stand still or crash were found in the same place and corrected. The game looks at its threads in the same way (`LARP_UPDATE_PROFILE`, `LARP_PC_RENDER_LOOKS`, `LARP_PC_HITCH_CHAIN`, `LARP_STACKS`, and by itself when it stands still), so they concern it too; neither was seen there in these tests:
+
+- Two threads that look at each other at once stopped each other for good, in 3 of 3 runs within 40 looks. Now one thread at a time is stopped (`two_that_look_at_each_other_both_go_on`).
+- Windows 10 has no `RtlVirtualUnwind2`, and the older `RtlVirtualUnwind` reads wherever the registers point. With that one alone, 4 of 12 processes crashed within 8 seconds of looks without pause. Now what it will read is checked first (`nothing_beyond_the_stack_is_read_whatever_the_registers_say`, for both functions). This was tried on Windows 11 with the newer function left out, not on Windows 10.
+
+`stacks::tests::the_process_knows_all_of_its_threads` fails at times when many test programs run at once (2 of 120, ten at a time): it wants 1,000 whole answers of 2,000. Two tests of `callhook` that share a counter (`ORDER`) can fail together. Both are as they were.
 
 ### `larp-gpu`: `rt::prebuilt_tests`
 
