@@ -12331,6 +12331,7 @@ impl Host {
             batch.flush(self, number);
         }
         crate::poolheap::send(self);
+        crate::hairtiled::send_maps(self);
         if !up.is_empty() {
             let mut copies: smallvec::SmallVec<[_; 16]> = up
                 .iter()
@@ -15994,6 +15995,7 @@ impl Host {
             copy_batch.publish(self, this_submission);
         }
         crate::poolheap::send(self);
+        crate::hairtiled::send_maps(self);
         stages.to(crate::submitzones::Place::TextureSend);
         self.texture_send(this_submission, prelude_sends.as_mut());
         stages.clock_to(Stage::Objects);
@@ -16093,6 +16095,8 @@ impl Host {
         // Tile mappings of the alias pool's reserved copies (`crate::poolheap`),
         // likewise ahead of the lists (larpcity/larp#5693).
         crate::poolheap::send(self);
+        // Demand-committed tile mappings for `hair90` (`crate::hairtiled`).
+        crate::hairtiled::send(self);
         stages.to(crate::submitzones::Place::CardBefore);
         let compares = compares.unwrap_or_else(|| compare_ranges(&back));
         let mut card = self.card_before(&mut submitted, queue, compares, card_copies, flown, tail.as_ref(), prelude_sends.as_mut());

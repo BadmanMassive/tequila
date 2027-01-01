@@ -85,6 +85,7 @@ pub(crate) mod pagetable;
 #[allow(dead_code)]
 pub(crate) mod tonemap;
 pub mod heapfeed;
+pub mod hairtiled;
 /// What ends the host's render passes, counted.
 #[cfg(feature = "diagnostics")]
 mod passes;
