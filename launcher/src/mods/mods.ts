@@ -408,6 +408,7 @@ export function createModsPage(host: ModsHost): ModsPage {
     const bar = `<div class="v-toolbar">
         <div class="v-count"><strong>${esc(profile)}</strong><span>${off?'No mods on next launch':`${enabled} of ${packages.length} enabled`}</span></div>
         <div class="v-tools">
+          <button type="button" class="btn sm" data-preview-master data-action="${list?.allOff?'mods-all-on':'mods-all-off'}" ${lock}>${list?.allOff?strings.turnBackOn:strings.turnAllOff}</button>
           <button type="button" class="btn sm" data-work="undo" title="${esc(lib.undo === null ? strings.undoNothing : fill(strings.undoTitle, lib.undo))}" ${lock || (lib.undo === null ? 'disabled' : '')}>${strings.undo}</button>
           <button type="button" class="btn sm" data-action="mods-refresh" title="Rescan installed files" aria-label="Refresh" ${busy?'disabled':''}>${icons.refresh}</button>
           <button type="button" class="btn sm" data-action="mods-add-folder" ${lock}>${icons.folder} Add folder</button>

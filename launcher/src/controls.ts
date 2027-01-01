@@ -700,6 +700,7 @@ export const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: 'interface', label: 'Interface' },
   { id: 'sound', label: 'Sound' },
   { id: 'keybinds', label: 'Controls' },
+  { id: 'launcher', label: 'Launcher' },
   { id: 'game', label: 'Game & Paths' },
   { id: 'advanced', label: 'Advanced' },
   { id: 'debug', label: 'Debug' },

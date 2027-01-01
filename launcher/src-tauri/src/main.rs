@@ -43,6 +43,7 @@ mod sessions;
 mod settings;
 mod shader_cache;
 mod share;
+mod profile;
 mod support;
 mod trophies;
 mod updater;
@@ -240,6 +241,17 @@ fn ps5_pro_preset_values() -> Reply<Values> {
 #[tauri::command(async)]
 fn ps5_pro_rt_preset_values() -> Reply<Values> {
     reply(settings::ps5_pro_rt_preset_values())
+}
+
+#[tauri::command(async)]
+fn share_game_profile(state: State<'_, Launcher>, profile: profile::Profile) -> Reply<()> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(profile::copy(&state.base, profile))
+}
+
+#[tauri::command(async)]
+fn read_game_profile(path: PathBuf, current: profile::Profile) -> Reply<profile::Profile> {
+    reply(profile::read(&path, current))
 }
 
 #[tauri::command(async)]
@@ -1381,6 +1393,7 @@ fn main() {
             #[cfg(windows)]
             match win.hwnd() {
                 Ok(hwnd) => {
+                    round_launcher(hwnd.0.cast());
                     if !platform::windows::icon::apply(hwnd.0.cast()) {
                         eprintln!("launcher: the window taskbar icon could not be applied");
                     }
@@ -1394,6 +1407,12 @@ fn main() {
             marketplace::answer_picture(context.app_handle(), &request, answer);
         })
         .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if window.label() == "main" && matches!(event, WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
+                if let Ok(hwnd) = window.hwnd() {
+                    round_launcher(hwnd.0.cast());
+                }
+            }
             if matches!(event, WindowEvent::CloseRequested { .. }) {
                 let state = window.state::<Launcher>();
                 state.playtime.end(None);
@@ -1415,6 +1434,8 @@ fn main() {
             chosen_resolution,
             save_settings,
             export_settings,
+            share_game_profile,
+            read_game_profile,
             ps5_pro_preset_values,
             ps5_pro_rt_preset_values,
             import_settings,
@@ -1509,4 +1530,71 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("LARP Launcher failed to start");
+}
+
+// Clip the actual WebView host so the desktop is visible through the corners.
+#[cfg(windows)]
+fn round_launcher(hwnd: *mut std::ffi::c_void) {
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect};
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
+        fn IsZoomed(hwnd: *mut c_void) -> i32;
+        fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
+        fn ClientToScreen(hwnd: *mut c_void, point: *mut POINT) -> i32;
+    }
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateRectRgn(x: i32, y: i32, right: i32, bottom: i32) -> *mut c_void;
+        fn CreateRoundRectRgn(x: i32, y: i32, right: i32, bottom: i32, dx: i32, dy: i32) -> *mut c_void;
+        fn DeleteObject(obj: *mut c_void) -> i32;
+    }
+
+    static LAST: Mutex<(usize, [i32; 5])> = Mutex::new((0, [0; 5]));
+    // SAFETY: the main window owns this live handle for the duration of the callback.
+    unsafe {
+        let mut rect = RECT::default();
+        if GetWindowRect(HWND(hwnd), &mut rect).is_err() {
+            return;
+        }
+        // Restoring and maximizing use different invisible resize margins.
+        let mut client = RECT::default();
+        let mut origin = POINT::default();
+        if GetClientRect(HWND(hwnd), &mut client).is_err() || ClientToScreen(hwnd, &mut origin) == 0 {
+            return;
+        }
+        let (x, y) = (origin.x - rect.left, origin.y - rect.top);
+        let (w, h) = (client.right, client.bottom);
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let diameter = if IsZoomed(hwnd) != 0 { 0 } else { (44 * GetDpiForWindow(hwnd) as i32 + 48) / 96 };
+        let size = (hwnd as usize, [x, y, w, h, diameter]);
+        {
+            // SetWindowRgn can send another size notification synchronously.
+            let Ok(mut last) = LAST.lock() else { return };
+            if *last == size {
+                return;
+            }
+            *last = size;
+        }
+        let region = if diameter == 0 {
+            CreateRectRgn(x, y, x + w, y + h)
+        } else {
+            CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, diameter, diameter)
+        };
+        if region.is_null() || SetWindowRgn(hwnd, region, 1) == 0 {
+            // Windows takes ownership only on success.
+            if !region.is_null() {
+                DeleteObject(region);
+            }
+            if let Ok(mut last) = LAST.lock() {
+                *last = (0, [0; 5]);
+            }
+        }
+    }
 }

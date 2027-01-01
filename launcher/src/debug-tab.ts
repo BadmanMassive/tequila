@@ -82,7 +82,7 @@ export function createDebugTab(host: Host) {
     if (!status) return
     const { active, problems } = read
     status.innerHTML = [
-      active.length ? `<p class="debug-on"><span>Active from the next start:</span> <code data-no-i18n>${active.map(([name, value]) => esc(`${name}=${value}`)).join(', ')}</code></p>` : '',
+      active.length ? `<p class="debug-on"><span>Applied on next game start</span> <code data-no-i18n>${active.map(([name, value]) => esc(`${name}=${value}`)).join(', ')}</code></p>` : '',
       ...problems.map(p => `<p class="debug-off"><code data-no-i18n>${esc(p.text)}</code> <span>${esc(p.why)}</span></p>`),
     ].join('')
     el('debug-vars')?.setAttribute('aria-invalid', String(problems.length > 0))

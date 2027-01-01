@@ -3560,6 +3560,10 @@ mod tests {
             fs::create_dir_all(root.join(folder)).unwrap();
             fs::write(root.join(folder).join(name), name).unwrap();
         }
+        // AMD and Intel exercise the complete Streamline route in this test.
+        for name in optiscaler_xefg::STREAMLINE_FILES {
+            fs::write(root.join("streamline").join(name), name).unwrap();
+        }
         let mut config = Config {
             paths: config::Paths {
                 game_dir: game,

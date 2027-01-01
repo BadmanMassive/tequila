@@ -1,3 +1,4 @@
+import { I } from './preview-icons'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -6,7 +7,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import tequilaLogoUrl from './assets/tequila-logo.png'
 import cinemaStageUrl from './assets/cinema-stage.jpg'
 import { version as packageVersion } from '../package.json'
-import { initLiquidGlass } from './liquid-glass'
+
 import { LAUNCHER_LANGUAGES, getLanguagePreference, readLanguagePreference, setLanguage, t, watchDom } from './i18n'
 import { initPicker } from './picker/picker'
 import { maxRtLoss } from './max-rt'
@@ -152,8 +153,9 @@ import './picker/picker.css'
 import { createTrophiesPage } from './trophies/trophies'
 import { createSettingsSearch, SETTING_ROWS } from './settings-search'
 import './debug-tab.css'
+import './glass.css'
+import changelog from '../../CHANGELOG.md?raw'
 import { createDebugTab } from './debug-tab'
-import { createVersionMenu, versionMenuHtml } from './version-menu'
 
 type Config = Omit<BaseConfig, 'launch'> & { launch: LaunchOptions }
 type Bootstrap = Omit<BaseBootstrap, 'config' | 'defaultLaunch'> & { config: Config; defaultLaunch: LaunchOptions }
@@ -161,14 +163,14 @@ type VkImportReport = Omit<BaseImportReport, 'config'> & { config: Config }
 type TequilaImportReport = Omit<BaseTequilaImportReport, 'config'> & { config: Config }
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'Play', label: 'Play', icon: icons.play },
-  { id: 'Mods', label: 'Mods', icon: icons.mods },
-  { id: 'Setup', label: 'PC Setup', icon: icons.setup },
-  { id: 'Settings', label: 'Settings', icon: icons.settings },
-  { id: 'Runtimes', label: 'Runtimes', icon: icons.runtimes },
-  { id: 'Marketplace', label: 'Marketplace', icon: icons.market },
-  { id: 'Trophies', label: 'Trophies', icon: icons.trophies },
-  { id: 'Console', label: 'Console', icon: icons.console },
+  { id: 'Play', label: 'Play', icon: I('play') },
+  { id: 'Mods', label: 'Mods', icon: I('mods') },
+  { id: 'Setup', label: 'PC Setup', icon: I('setup') },
+  { id: 'Settings', label: 'Settings', icon: I('settings') },
+  { id: 'Runtimes', label: 'Runtimes', icon: I('runtimes') },
+  { id: 'Marketplace', label: 'Marketplace', icon: I('market') },
+  { id: 'Trophies', label: 'Trophies', icon: I('trophies') },
+  { id: 'Console', label: 'Console', icon: I('console') },
 ]
 
 const TITLE_CASE: Values = {
@@ -221,7 +223,7 @@ let playtime: Playtime = {
   sessionStartedAtMs: null,
 }
 let playtimeTimer: number | undefined
-let tab: Tab = 'Play'
+let tab: Tab = 'Home'
 let hardware: Hardware | undefined
 let values: Values = {}
 /** The Resolution settings.ini has, which the game's menu writes; it counts while the launcher's is on Auto. */
@@ -245,14 +247,6 @@ let releasesList: ReleaseEntry[] | null = null
 let releasesLoading = false
 let releasesError = ''
 let selectedReleaseTag = ''
-const versionMenu = createVersionMenu({
-  installed: () => boot?.appVersion || packageVersion,
-  // (The header is there before the settings.)
-  allowDevUpdates: () => config?.launch.allowDevUpdates ?? false,
-  locked: () => updateInstalling,
-  pick: entry => void switchRelease(entry, true),
-  showAll: () => void showAllVersions(),
-})
 let autoPlayTriggered = false
 let customResOpen = false
 let customResDraftW: string | null = null
@@ -775,9 +769,18 @@ async function lookForGame(): Promise<void> {
  * Notices & Instant Auto-Save Persistence
  * ============================================================================ */
 
+let noticeTimer: number | undefined
+function isTransientNotice(): boolean {
+  return !!notice && !notice.error && !notice.actions?.length
+}
+
 function setNotice(text?: unknown, error = false, actions?: NoticeAction[]): void {
+  window.clearTimeout(noticeTimer)
   notice = text === undefined || text === '' ? undefined : { text: String(text), error, actions }
   renderNotice()
+  if (isTransientNotice()) {
+    noticeTimer = window.setTimeout(() => setNotice(), 5000)
+  }
 }
 
 /** The game's folder is for the player to choose, and links (AMD notice, driver page) are no fixes: those have buttons of their own. */
@@ -889,13 +892,15 @@ function refineFailureNotice(raw: string): { text: string; actions: NoticeAction
 }
 
 function renderNotice(): void {
-  const host = el('notice')
-  if (!host) return
-  if (!notice) {
-    host.hidden = true
-    return
+  const banner = el('notice')
+  const toast = el('status-toast')
+  if (!banner || !toast) return
+  const host = isTransientNotice() ? toast : banner
+  for (const node of [banner, toast]) {
+    node.hidden = !notice || node !== host
+    if (node.hidden) node.replaceChildren()
   }
-  host.hidden = false
+  if (!notice) return
   host.classList.toggle('error', notice.error)
   const actionsHtml = notice.actions?.length
     ? `<div class="notice-actions">${notice.actions
@@ -1320,6 +1325,7 @@ function getPageTitleHtml(): string {
 
 function getTopbarSubtitle(): string {
   switch (tab) {
+    case 'Home': return ''
     case 'Play':
       return ready
         ? `TEQUILA v${boot?.appVersion ?? ''} · Quick settings save automatically and apply when the game starts.`
@@ -1406,7 +1412,7 @@ function updateChrome(): void {
   el('app-frame')?.setAttribute('data-tab', tab)
   updateBenchmark()
   updateFlickerTest()
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('.preview-header [data-tab]')) {
     const selected = btn.dataset.tab === tab
     btn.setAttribute('aria-selected', String(selected))
     btn.tabIndex = selected ? 0 : -1
@@ -1484,6 +1490,16 @@ function updateChrome(): void {
 
   const titleEl = el('topbar-title')
   const metaEl = el('topbar-meta')
+  const engineLine = el('glass-engine')
+  if(engineLine)engineLine.textContent=rendererName()+' renderer'
+  const consoleLine=el('glass-console')
+  if(consoleLine)consoleLine.textContent=config.launch.console==='series-x'?'Series X':'Series S'
+  const profile = el('play-profile')
+  if(profile && profile.dataset.name!==activeName()){
+    profile.innerHTML=profileTrigger(true)
+    profile.dataset.name=activeName()
+  }
+  refreshOverview()
   if (titleEl) titleEl.innerHTML = tab === 'Mods' ? 'Mod Manager' : getPageTitleHtml()
   if (metaEl) metaEl.textContent = getTopbarSubtitle()
   updateTopbarLiveChip()
@@ -1564,6 +1580,7 @@ function renderSegmentedHtml(
 }
 
 const SLIDER_KEYS = new Set([
+  'darkening_strength',
   'upscaler_sharpening',
   'gamma',
   'audio_volume',
@@ -1582,6 +1599,13 @@ function formatSliderReadout(
   key: string,
   val: string,
 ): { text: string; isDefault: boolean; index: number; min: number; max: number; pct: number } {
+  if (key === 'darkening_strength') {
+    // The first stop restores the individual overlay and edge switches.
+    const parsed = Number.parseInt(val, 10)
+    const index = Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : -1
+    return { text: index < 0 ? 'Custom' : index + '%', isDefault: index < 0,
+      index, min: -1, max: 100, pct: (index + 1) * 100 / 101 }
+  }
   if (key === 'upscaler_sharpening') {
     const steps = ['off', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1']
     if (val === 'default') return { text: 'Auto (0.2)', isDefault: true, index: 2, min: 0, max: 10, pct: 20 }
@@ -1842,14 +1866,13 @@ function renderRenderScaleRow(dim: DimState): string {
         <button type="button" class="btn sm icon-only ghost revert-btn" data-revert-kind="setting" data-revert-key="upscaler_mode"
           title="Reset Render scale" aria-label="Reset Render scale"${disabled}>${icons.revert}</button>
         <div class="render-scale">
-          <div class="render-scale-readout" data-no-i18n>
-            <strong id="render-scale-share">${esc(view.share)}</strong>
-            <span id="render-scale-name">${esc(view.name)}</span>
-            <span class="render-scale-sizes" id="render-scale-sizes">${esc(view.sizes)}</span>
-          </div>
+          <span class="rangeTrack" style="--p:${at(percent) * 100}%">
           <input type="range" id="setting-render-scale" class="slider-input ${mode === 'default' ? 'is-default' : ''}" data-render-scale
-            min="${MIN_PERCENT}" max="${MAX_PERCENT}" step="1" value="${percent}" style="--fill:${at(percent) * 100}%"
+            min="${MIN_PERCENT}" max="${MAX_PERCENT}" step="1" value="${percent}"
             aria-valuetext="${esc([view.share, view.name, view.sizes].filter(Boolean).join(', '))}"${disabled}>
+          <i aria-hidden="true"></i></span>
+          <input type="text" id="render-scale-share" data-no-i18n data-range-value inputmode="numeric" maxlength="8"
+            aria-label="Render scale value" value="${esc(view.share)}"${disabled}>
           <div class="scale-ticks" data-no-i18n>${ticks}</div>
           <p class="render-scale-note" id="render-scale-note" data-no-i18n>${esc(view.note)}</p>
         </div>
@@ -1860,12 +1883,13 @@ function renderRenderScaleRow(dim: DimState): string {
 /** While the slider is dragged: what it would save, shown; saved when it is let go. */
 function previewRenderScale(slider: HTMLInputElement): void {
   const mode = modeOfPercent(Number(slider.value))
+  previewScaleCaption(mode)
   const view = renderScaleReadout(mode)
-  for (const part of ['share', 'name', 'sizes', 'note'] as const) {
-    const node = el(`render-scale-${part}`)
-    if (node) node.textContent = view[part]
-  }
-  slider.style.setProperty('--fill', `${((Number(slider.value) - MIN_PERCENT) / (MAX_PERCENT - MIN_PERCENT)) * 100}%`)
+  const share = el<HTMLInputElement>('render-scale-share')
+  if (share) share.value = view.share
+  const note = el('render-scale-note')
+  if (note) note.textContent = view.note
+  slider.parentElement?.style.setProperty('--p', `${((Number(slider.value) - MIN_PERCENT) / (MAX_PERCENT - MIN_PERCENT)) * 100}%`)
   slider.classList.remove('is-default')
   slider.setAttribute('aria-valuetext', [view.share, view.name, view.sizes].filter(Boolean).join(', '))
 }
@@ -2299,90 +2323,14 @@ function renderXessBannerOnPlay(): string {
     </div>`
 }
 
-function renderQuickGraphicsInner(): string {
-  const up = settingValue('upscaler')
-  const fg = settingValue('frame_generation')
-  const fgOff = fg === 'default' || fg === 'off'
-  const gen = settingValue('frame_generator')
-  const native = config.launch.engine === 'native'
-  const mfg = fg === '3x' || fg === '4x' ? nativeMfg() : undefined
-
-  const row = (label: string, hint: string, control: string): string => `
-      <div class="quick-item">
-        <div class="quick-copy">
-          <span class="quick-label">${label}</span>
-          <small class="quick-hint">${hint}</small>
-        </div>
-        <div class="quick-pair">${control}</div>
-      </div>`
-
-  return `
-    <div class="quick-grid">
-      <div class="quick-item native-switch" data-engine="${native ? 'native' : 'classic'}">
-        <div class="quick-copy">
-          <label class="quick-label" for="quick-engine">Experimental: Native PC renderer</label>
-          <small class="quick-hint">A Windows program made from your own copy of the game. Its first start can take half an hour or more.</small>
-        </div>
-        <div class="quick-pair">
-          <label class="switch">
-            <input id="quick-engine" type="checkbox" data-option="engine"${native ? ' checked' : ''}>
-            <span class="switch-track"></span>
-          </label>
-          <small class="quick-hint engine-state">${native ? 'Native' : 'Classic'}</small>
-        </div>
-      </div>
-      ${row(
-        'Console profile',
-        'Which Xbox the game runs as. Series S asks less of the GPU. PS5 Pro applies a tuned 60 FPS RTX preset. With 12 GB of VRAM or more it turns on Max Ray Tracing.',
-        renderSegmentedHtml('option', 'console', config.launch.console, [
-          { value: 'series-s', label: 'Series S' },
-          { value: 'series-x', label: 'Series X' },
-        ]) + renderPs5ProPills(),
-      )}
-      ${row('Resolution', 'Size of the game window.', renderResolutionSelectHtml('quick-resolution'))}
-      ${row(
-        'Upscaler',
-        'Draws at a lower resolution and upscales the picture.',
-        renderSegmentedHtml('setting', 'upscaler', up, segmentedTitleControls.upscaler) +
-          renderUpscalerModeSelectHtml('quick-upscaler-mode', up === 'off'),
-      )}
-      ${row(
-        'Frame generation',
-        !fgOff && gen === 'xess' && !isIntelGpu()
-          ? 'Intel XeSS runs at 2× on NVIDIA/AMD (3×/4× require Intel Arc).'
-          : !fgOff && gen === 'fsr'
-            ? 'AMD FSR inserts 1 generated frame (2×) on any GPU.'
-            : xemfgCounts()
-              ? xemfgCountText()
-              : mfg
-                ? nativeMfgTexts[mfg]
-                : 'Inserts generated frames between rendered ones.',
-        renderSegmentedHtml('setting', 'frame_generation', fg, frameGenerationOptions()) +
-          renderSegmentedHtml('setting', 'frame_generator', gen, segmentedTitleControls.frame_generator, fgOff),
-      )}
-      ${row(
-        'FPS cap',
-        'Highest frame rate the game runs at.',
-        renderSegmentedHtml('setting', 'frame_rate', settingValue('frame_rate'), segmentedTitleControls.frame_rate),
-      )}
-      <div class="quick-item quick-item-engine">
-        <div class="quick-copy">
-          <span class="quick-label">Tequila Engine Optimizations</span>
-          <small class="quick-hint">Hybrid P/E-core scheduling · Zero-freeze RR · RAM PSO cache · Fat LTO AVX2</small>
-        </div>
-        <div class="quick-pair">
-          <span class="teq-engine-badge"><span class="dot ok"></span>Active</span>
-          <button type="button" class="btn sm" data-jump-settings="advanced">Configure</button>
-        </div>
-      </div>
-    </div>
-    ${renderXessBannerOnPlay()}
-    ${renderMfgBannerOnPlay()}`
+function renderQuickGraphicsInner():string {
+  const rows=[...favorites].map(quickField).filter(Boolean).join('')
+  return '<div class="pinned-grid">'+(rows||'<p class="empty-state">Star a setting to add it here.</p>')+'</div>'
 }
 
 function updateQuickGraphics(): void {
   const host = el('quick-graphics-body')
-  if (host) host.innerHTML = renderQuickGraphicsInner()
+  if (host) {host.innerHTML=renderQuickGraphicsInner();addStars(host)}
   updateChrome()
 }
 
@@ -2420,6 +2368,8 @@ function updateFactsBar(): void {
   if (bar) bar.innerHTML = renderFactsBarInner()
 }
 
+const updateBannerHtml = '<div class="update-banner" id="update-banner" role="region" aria-label="TEQUILA update" hidden></div>'
+
 function renderPlay(): string {
   if (!ready) {
     return `
@@ -2430,8 +2380,9 @@ function renderPlay(): string {
   }
 
   return `
+
     <div class="play-stack">
-      <button type="button" class="v-play-strip" data-tab="Mods"><span>${icons.mods}<strong>Mod Manager</strong></span><span id="play-mod-state">${esc(modsPage.summary())}</span><span class="v-play-strip-action"><span>Manage</span>${icons.arrowRight}</span></button>
+
       <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
         <div class="live-stat">
           <span class="live-stat-label">Frame rate</span>
@@ -2455,63 +2406,14 @@ function renderPlay(): string {
         </div>
         <div class="live-runtime" id="telemetry-runtime" hidden></div>
       </section>
-        <div class="shader-drawer" id="shader-drawer" aria-label="Shader preparation" hidden>
-          <div class="shader-drawer-top">
-            <div class="shader-drawer-title">
-              <span class="dot live"></span>
-              <span>Preparing Shaders</span>
-              <span class="shader-drawer-msg" id="shader-msg">Starting…</span>
-            </div>
-            <div class="shader-drawer-right">
-              <span class="shader-pct" id="shader-pct">…</span>
-              <button type="button" class="btn sm" id="shader-cancel" data-action="stop-process">Cancel</button>
-            </div>
-          </div>
-          <div class="progress-track indeterminate" id="shader-track" role="progressbar" aria-label="Shader preparation progress">
-            <div class="progress-fill" id="shader-fill"></div>
-          </div>
-          <dl class="shader-counters">
-            <div class="shader-counter"><dt>Translated</dt><dd id="shader-c-translated">—</dd></div>
-            <div class="shader-counter"><dt>Cached</dt><dd id="shader-c-cached">—</dd></div>
-            <div class="shader-counter"><dt>Pipelines</dt><dd id="shader-c-pipelines">—</dd></div>
-            <div class="shader-counter"><dt>Elapsed</dt><dd id="shader-c-elapsed">00:00</dd></div>
-          </dl>
-        </div>
-        <div class="shader-drawer native-prep-drawer" id="native-prep-drawer" aria-label="Native preparation" hidden>
-          <div class="shader-drawer-top">
-            <div class="shader-drawer-title">
-              <span class="dot live"></span>
-              <span id="native-prep-title">Preparing the native version</span>
-              <span class="shader-drawer-msg" id="native-prep-step">Starting…</span>
-            </div>
-            <div class="shader-drawer-right">
-              <span class="shader-pct" id="native-prep-pct">…</span>
-              <button type="button" class="btn sm primary" id="native-prep-play" data-action="native-play-now">Play now</button>
-              <button type="button" class="btn sm" id="native-prep-cancel" data-action="native-cancel">Cancel</button>
-            </div>
-          </div>
-          <p class="native-prep-about" id="native-prep-about" hidden></p>
-          <div class="progress-track indeterminate" id="native-prep-track" role="progressbar" aria-label="Native preparation progress">
-            <div class="progress-fill" id="native-prep-fill"></div>
-          </div>
-          <div class="native-prep-meta">
-            <span class="native-prep-count" id="native-prep-count"></span>
-            <span class="native-prep-doing" id="native-prep-doing" hidden></span>
-          </div>
-          <p class="native-prep-hint" id="native-prep-play-about" hidden></p>
-        </div>
-
-      <section class="quick-card" aria-label="Quick graphics settings">
-        <div class="section-head">
-          <h2 class="section-title">Quick settings</h2>
-          <button type="button" class="link-btn" data-jump-settings="graphics">
-            <span>All settings</span>${icons.arrowRight}
-          </button>
-        </div>
-        <div id="quick-graphics-body">${renderQuickGraphicsInner()}</div>
-      </section>
-
-      <footer class="facts-bar" id="play-facts">${renderFactsBarInner()}</footer>
+      <div class="dashboard">
+        <section><div class="sectionbar"><h3>Quick settings</h3>
+          <button type="button" class="link-btn" data-jump-settings="graphics">All settings ${I('arrowRight')}</button>
+        </div><div class="panel quickList flat-rows" id="quick-graphics-body">${renderQuickGraphicsInner()}</div></section>
+        <section><div class="sectionbar"><h3>Overview</h3></div><div class="panel flat-rows overview">
+          ${[['Mods','mods','My mods','play-mod-state',modsPage.summary()],['Trophies','trophies','Trophies','play-trophy-state',trophiesPage.summary()],['Setup','setup','PC setup','play-setup-state','View checks'],['Console','shaders','Shader cache','play-shader-state','View log']].map(([go,icon,label,id,detail])=>`<button data-tab="${go}"><span class="glyph">${I(icon)}</span><span><strong>${label}</strong><small id="${id}">${esc(detail)}</small></span>${I('right')}</button>`).join('')}
+        </div></section>
+      </div>
     </div>`
 }
 
@@ -2577,10 +2479,13 @@ function renderTitleSettingRow(def: Definition): string {
     const sl = formatSliderReadout(def.key, current)
     controlHtml = `
       <div class="slider-control">
+        <span class="rangeTrack" style="--p:${sl.pct}%">
         <input type="range" id="${id}" class="slider-input ${sl.isDefault ? 'is-default' : ''}"
           data-slider="${esc(def.key)}" min="${sl.min}" max="${sl.max}" step="1" value="${sl.index}"
-          style="--fill:${sl.pct}%" aria-label="${esc(def.label)}"${dim.disabled ? ' disabled' : ''}>
-        <span class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(def.key)}">${esc(sl.text)}</span>
+          aria-valuetext="${esc(sl.text)}" aria-label="${esc(def.label)}"${dim.disabled ? ' disabled' : ''}>
+        <i aria-hidden="true"></i></span>
+        <input type="text" data-range-value inputmode="decimal" maxlength="24" aria-label="${esc(def.label)} value"
+          class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(def.key)}" value="${esc(sl.text)}"${dim.disabled ? ' disabled' : ''}>
       </div>`
   } else if (!isRes && segmentedTitleControls[def.key]) {
     const segOptions = def.key === 'frame_generation' ? frameGenerationOptions()
@@ -2776,14 +2681,15 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
   let cellClass = 'setting-control-cell'
 
   if (field.control === 'segmented' && field.choices) {
+    const selected = field.key === 'console' ? activeConsolePreset() : String(val)
     controlHtml = renderSegmentedHtml(
       'option',
       field.key,
-      String(val),
+      selected,
       field.choices.map(([v, l]) => ({ value: v, label: l })),
       dim.disabled,
     )
-    if (field.key === 'console') controlHtml = `<div class="console-pair">${controlHtml}${renderPs5ProPills()}</div>`
+    if (field.key === 'console') controlHtml = `<div class="console-pair">${controlHtml}${renderPs5ProPills(selected)}</div>`
     if (field.key === 'frameCap') {
       // A number of the player's own, beside the usual ones.
       const own = field.choices.some(([v]) => v === val) ? '' : String(val)
@@ -2916,17 +2822,25 @@ function presetActive(presetValues: Values | null): boolean {
     (['beer_rr', 'path_tracing', 'standalone_rtao', 'sharper_textures'].includes(key) && value === 'off' && (values[key] ?? 'default') === 'default'))
 }
 
-function renderPs5ProPills(): string {
+// PS5 presets change settings.ini while retaining the engine's underlying Xbox profile.
+// Match the more specific preset first and give the entire row one selection.
+function activeConsolePreset(): string {
+  if (presetActive(ps5RtPresetValues)) return 'apply-ps5-pro-rt-preset'
+  if (presetActive(ps5PresetValues)) return 'apply-ps5-pro-preset'
+  return config.launch.console
+}
+
+function renderPs5ProPills(selected: string): string {
   const disabled = presetDisabled() ? ' disabled' : ''
   const undo = hasSettingsBackup
     ? `<button type="button" class="ps5-undo" data-action="restore-settings-backup" title="Restore previous settings" aria-label="Restore previous settings"${disabled}>${icons.revert}</button>`
     : ''
-  const pill = (action: string, name: string, presetValues: Values | null, title: string, extraClass = '') =>
-    `<button type="button" class="ps5-pill${extraClass ? ` ${extraClass}` : ''}" data-action="${action}" aria-pressed="${presetActive(presetValues)}" title="${title}"${disabled}><span class="ps5-pill-glyph">${icons.spark}</span><span class="ps5-pill-text">${name}</span></button>`
+  const pill = (action: string, name: string, title: string, extraClass = '') =>
+    `<button type="button" class="ps5-pill${extraClass ? ` ${extraClass}` : ''}" data-action="${action}" aria-pressed="${selected === action}" title="${title}"${disabled}><span class="ps5-pill-glyph">${icons.spark}</span><span class="ps5-pill-text">${name}</span></button>`
   return `<span class="ps5-sep" aria-hidden="true"></span>${
-    pill('apply-ps5-pro-preset', 'PS5 Pro', ps5PresetValues, 'Tuned RTX graphics for 60 FPS with DLSS Quality and Ray Reconstruction. Your current settings are saved first.')
+    pill('apply-ps5-pro-preset', 'PS5 Pro', 'Tuned RTX graphics for 60 FPS with DLSS Quality and Ray Reconstruction. Your current settings are saved first.')
   }${
-    pill('apply-ps5-pro-rt-preset', 'PS5 Pro RT', ps5RtPresetValues, 'The PS5 Pro preset with ray-traced sun and local shadows, matching the picture of a real PS5 Pro. Costs more FPS. Your current settings are saved first.', 'ps5-pill-gold')
+    pill('apply-ps5-pro-rt-preset', 'PS5 Pro RT', 'The PS5 Pro preset with ray-traced sun and local shadows, matching the picture of a real PS5 Pro. Costs more FPS. Your current settings are saved first.', 'ps5-pill-gold')
   }${undo}`
 }
 
@@ -3256,6 +3170,7 @@ async function persistBindings(label = 'Saved'): Promise<void> {
 function scheduleBindingsSave(label = 'Saved', delay = 180): void {
   window.clearTimeout(bindingsSaveTimer)
   bindingsSaveTimer = window.setTimeout(() => {
+    bindingsSaveTimer=undefined
     void persistBindings(label)
   }, delay)
 }
@@ -3474,6 +3389,7 @@ function updateDiscordStatusLine(): void {
 }
 
 function renderAppearanceSection(): string {
+  const classicUi = localStorage.getItem('tequila.launcherUi') === 'classic'
   const active = detectActivePreset(config.theme)
   const custom = hasCustomTokenOverrides(config.theme)
   const preset = getPreset(active)
@@ -3503,6 +3419,18 @@ function renderAppearanceSection(): string {
           </div>
           <div class="setting-control-cell">${renderUiScaleControl()}</div>
         </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label-row"><span class="setting-label" id="launcher-ui-label">Launcher UI</span></div>
+          </div>
+          <div class="setting-control-cell">
+            <div class="segmented" role="group" aria-labelledby="launcher-ui-label">
+              <button type="button" class="seg-btn" data-launcher-ui="classic" aria-pressed="${classicUi}">Classic</button>
+              <button type="button" class="seg-btn" data-launcher-ui="liquid-glass" aria-pressed="${!classicUi}">Liquid Glass</button>
+            </div>
+          </div>
+        </div>
+        ${glassPreferences(true)}
         <div class="setting-row">
           <div class="setting-info">
             <div class="setting-label-row">
@@ -3781,8 +3709,11 @@ function renderKeybindsTab(): string {
           </div>
           <div class="setting-control-cell">
             <div class="kb-sens-control">
-              <input type="range" class="range" data-kb-range="aimSensitivity" min="0.0001" max="0.01" step="0.0001"
-                value="${Math.min(0.01, Math.max(0.0001, b.aimSensitivity))}" style="--fill:${aimSliderPct}%">
+              <span class="rangeTrack" style="--p:${aimSliderPct}%">
+                <input type="range" class="range" data-kb-range="aimSensitivity" min="0.0001" max="0.01" step="0.0001"
+                value="${Math.min(0.01, Math.max(0.0001, b.aimSensitivity))}">
+                <i aria-hidden="true"></i>
+              </span>
               <input type="number" class="input num" data-kb-num="aimSensitivity" min="0.00005" max="0.05" step="0.0001"
                 value="${b.aimSensitivity}">
             </div>
@@ -3796,8 +3727,11 @@ function renderKeybindsTab(): string {
           </div>
           <div class="setting-control-cell">
             <div class="kb-sens-control">
-              <input type="range" class="range" data-kb-range="sensitivity" min="0.01" max="0.5" step="0.005"
-                value="${Math.min(0.5, Math.max(0.01, b.sensitivity))}" style="--fill:${stickSliderPct}%">
+              <span class="rangeTrack" style="--p:${stickSliderPct}%">
+                <input type="range" class="range" data-kb-range="sensitivity" min="0.01" max="0.5" step="0.005"
+                value="${Math.min(0.5, Math.max(0.01, b.sensitivity))}">
+                <i aria-hidden="true"></i>
+              </span>
               <input type="number" class="input num" data-kb-num="sensitivity" min="0.005" max="5" step="0.005"
                 value="${b.sensitivity}">
             </div>
@@ -3919,21 +3853,6 @@ function renderKeybindsTab(): string {
     ${groupsHtml}`
 }
 
-/** Whose work is in Tequila, in short: ATTRIBUTION.md, which comes with it, says all of it. The names stay as they are
- *  in every language. */
-const CREDITS: [string, string][] = [
-  ['Tequila', 'recompdev · Xmarc'],
-  ['Base, shader translator and launcher', 'VK (skuzadev, ≤ v0.9.2)'],
-  ['Stability, Max Ray Tracing, DualSense audio', 'larp-more-better (≤ v0.8.1)'],
-  ['Native PC renderer', 'Hustler (CoinTosser) · Darner (TrustNo1, v2026.12.23.01–24.04) · LarpSandwich Native (MochaMishu)'],
-  ['Benchmark and test flights', 'VIrage (VIrage-bench)'],
-  ['Mod loader and pipeline list', 'LarpCity (gamingwithhomie69, deebsy, SASKOMANDO, wh0am-i)'],
-  ['Controller lights', 'PadLights (WaterFB)'],
-  ['Ultrawide', 'VI-Ultrawide (outcome) · moistman7'],
-  ['Performance, shadows, weather and fixes', 'Whiskey (nerofrizzy) · NEAT (clemthohere) · larp-weather-fix (sov87) · Beer (readmet3xt-lab) · DarlingLucia'],
-  ['DualSense, Photo Mode, Discord, mod order', 'Marc Mas'],
-  ['FPS caps, shader progress, launcher', 'CubanLegend · Katkat95'],
-]
 
 function renderVersionRollbackSection(): string {
   const busy = isBusyProcess() || runtimeBusy || updateInstalling
@@ -4002,26 +3921,9 @@ function renderVersionRollbackSection(): string {
               ${bodyControls}
             </div>
           </div>
+          ${renderFieldByKey('allowDevUpdates')}
         </div>
       </div>`
-}
-
-/** From the version menu, which has only the newest ones, to the section with every release. */
-async function showAllVersions(): Promise<void> {
-  capturingBind = null
-  search = ''
-  const box = el<HTMLInputElement>('setting-search')
-  if (box) box.value = ''
-  settingsTab = 'game'
-  if (tab === 'Settings') drawSettingsTabContent()
-  else selectTab('Settings')
-  const show = () => el('version-rollback-section')?.scrollIntoView({ block: 'center' })
-  show()
-  if (!releasesList) await runAction('load-releases')
-  if (tab !== 'Settings' || settingsTab !== 'game') return
-  show()
-  const section = el('version-rollback-section')
-  section?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true })
 }
 
 function askBeforeVersionSwitch(entry: ReleaseEntry): Promise<boolean> {
@@ -4061,15 +3963,13 @@ function askBeforeVersionSwitch(entry: ReleaseEntry): Promise<boolean> {
 }
 
 function renderAbout(): string {
-  const credits = CREDITS.map(
-    ([part, names]) => `<p class="about-credit"><strong>${part}</strong> · <span data-no-i18n>${esc(names)}</span></p>`,
-  ).join('')
+
   return `
       <div class="adv-section about-section" id="about-tequila">
         <h3 class="adv-section-title">About</h3>
         <p class="about-line"><span data-no-i18n>Tequila v${esc(boot?.appVersion || packageVersion)}</span>
           <button type="button" class="link-btn about-replay" data-action="replay-intro">Replay intro</button></p>
-        <div class="about-credits">${credits}</div>
+
         <p class="about-credit">Fork of VK, licensed under GPL-3.0-or-later. ATTRIBUTION.md lists every author, version and library.</p>
       </div>`
 }
@@ -4087,7 +3987,7 @@ function drawSettingsTabContent(): void {
   // Update Reset Tab button label/visibility
   const resetBtn = el<HTMLButtonElement>('reset-tab-btn')
   if (resetBtn) {
-    resetBtn.hidden = settingsTab === 'game' || settingsTab === 'debug'
+    resetBtn.hidden = settingsTab === 'game' || settingsTab === 'debug' || settingsTab === 'launcher' || settingsTab === 'modified'
   }
   updateResetButtons()
 
@@ -4095,14 +3995,15 @@ function drawSettingsTabContent(): void {
     void refreshBindings()
   }
   if (settingsTab === 'sound') void refreshAudioOutputs()
-  if (settingsTab === 'game' && !releasesList && !releasesLoading && !releasesAutoLoaded && navigator.onLine !== false) {
+  if (settingsTab === 'launcher' && !releasesList && !releasesLoading && !releasesAutoLoaded && navigator.onLine !== false) {
     releasesAutoLoaded = true
     void runAction('load-releases')
   }
   settingsSearch.stale()
   host.innerHTML = settingsTabHtml(settingsTab, search)
+  decorateSettings(host)
   lightFoundSetting()
-  if (settingsTab === 'game' || settingsTab === 'interface') updateChrome()
+  if (settingsTab === 'launcher' || settingsTab === 'interface') updateChrome()
   if (settingsTab === 'debug') debugTab.drawn()
 }
 
@@ -4127,14 +4028,12 @@ function renderWaterSparkleCallout(): string {
 function settingsTabHtml(id: SettingsTab, filter = ''): string {
   if (id === 'graphics') {
     return `
-      ${renderWaterSparkleCallout()}
-      ${renderShareSettings()}
-      <div class="adv-section">
-        <h3 class="adv-section-title">Display &amp; Window</h3>
-        <div class="flat-rows">${graphicsTabFields
-          .map(key => (key === 'display_mode' ? renderFieldByKey(key) + renderDisplaySelectorRow() : renderFieldByKey(key)))
-          .join('')}</div>
-      </div>`
+
+      ${groupRows('Screen', graphicsTabFields.slice(0,4).flatMap(k=>k==='display_mode'?[k,'display']: [k]))}
+      ${groupRows('Aspect & scaling', graphicsTabFields.slice(4,8))}
+      ${groupRows('Frame pacing', graphicsTabFields.slice(8,14))}
+      ${groupRows('Display & window', graphicsTabFields.slice(14))}
+      ${renderWaterSparkleCallout()}${renderShareSettings()}`
   }
 
   if (id === 'hdrfx') {
@@ -4167,13 +4066,12 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
         <h3 class="adv-section-title">F10 Menu, F9 Overlay &amp; HUD</h3>
         <div class="flat-rows">${interfaceOverlayFields.map(renderFieldByKey).join('')}</div>
       </div>
-      ${renderAppearanceSection()}`
+      `
   }
 
   if (id === 'upscaling') {
     return `
-      ${renderUpscalingCallout()}
-      ${renderDlssRuntimeCallouts()}
+
       <div class="adv-section">
         <h3 class="adv-section-title">Upscaler</h3>
         <div class="flat-rows">${upscalingCoreFields.map(renderFieldByKey).join('')}</div>
@@ -4185,7 +4083,9 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
       <div class="adv-section">
         <h3 class="adv-section-title">Neural Rendering (DLSS 5)</h3>
         <div class="flat-rows">${neuralRenderingFields.map(renderFieldByKey).join('')}</div>
-      </div>`
+      </div>
+      ${renderUpscalingCallout()}${renderDlssRuntimeCallouts()}
+      ${renderXessBannerOnPlay()}${optiscalerXefgVendor()==='nvidia'||config.launch.optiscalerXefg?renderMfgBannerOnPlay():''}`
   }
 
   if (id === 'raytracing') {
@@ -4204,19 +4104,12 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
       </div>`
   }
 
-  if (id === 'sound') return `<div class="flat-rows">${soundTabFields.map(renderFieldByKey).join('')}</div>`
-
-  if (id === 'keybinds') return renderKeybindsTab()
-
-  if (id === 'debug') return debugTab.render()
-
-  if (id === 'game') {
-    return `
+  if(id==='modified')return groupRows('Modified settings',Array.from(new Set([...definitions.keys(),...launchFields.map(f=>f.key)])).filter(key=>isFieldModified(key)&&key!=='allowDevUpdates'))
+  if(id==='launcher')return `
+      ${renderAppearanceSection()}
+      ${glassPreferences()}
       ${renderVersionRollbackSection()}
-      <div class="adv-section">
-        <h3 class="adv-section-title">Startup &amp; General</h3>
-        <div class="flat-rows">
-          ${gameTabLaunchFields.map(renderFieldByKey).join('')}
+      <div class="adv-section"><h3 class="adv-section-title">Launcher tools</h3><div class="flat-rows">
           <div class="setting-row" data-row-key="showPlaytime">
             <div class="setting-info">
               <div class="setting-label-row">
@@ -4234,17 +4127,6 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-label-row">
-                <span class="setting-label">Launch Command &amp; Environment</span>
-              </div>
-              <p class="setting-desc">Copy the exact executable, arguments, and sorted <code>LARP_*</code> environment variables TEQUILA passes on Play.</p>
-            </div>
-            <div class="setting-control-cell">
-              <button type="button" class="btn sm" data-action="copy-launch-env">${icons.copy}<span>Copy Launch Env</span></button>
-            </div>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <div class="setting-label-row">
                 <span class="setting-label">Direct-Launch Desktop Shortcut</span>
               </div>
               <p class="setting-desc">Create a Desktop shortcut (<code>TEQUILA (Direct Launch).lnk</code>) that launches straight into the game with <code>--play</code>.</p>
@@ -4253,9 +4135,37 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
               <button type="button" class="btn sm" data-action="create-direct-shortcut">${icons.play}<span>Create Direct Shortcut</span></button>
             </div>
           </div>
+      </div></div>
+      ${renderDiscordRpcSection()}
+      ${renderAbout()}`
+  if (id === 'sound') return groupRows('Playback',soundTabFields.slice(0,5))+groupRows('Audio processing',soundTabFields.slice(5))
+
+  if (id === 'keybinds') return renderKeybindsTab()
+
+  if (id === 'debug') return debugTab.render()
+
+  if (id === 'game') {
+    return `
+
+      <div class="adv-section">
+        <h3 class="adv-section-title">Startup &amp; General</h3>
+        <div class="flat-rows">
+          ${gameTabLaunchFields.filter(k=>k!=='allowDevUpdates').map(renderFieldByKey).join('')}
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <span class="setting-label">Launch Command &amp; Environment</span>
+              </div>
+              <p class="setting-desc">Copy the exact executable, arguments, and sorted <code>LARP_*</code> environment variables TEQUILA passes on Play.</p>
+            </div>
+            <div class="setting-control-cell">
+              <button type="button" class="btn sm" data-action="copy-launch-env">${icons.copy}<span>Copy Launch Env</span></button>
+            </div>
+          </div>
+
         </div>
       </div>
-      ${renderDiscordRpcSection()}
+
       <div class="adv-section">
         <h3 class="adv-section-title">Paths &amp; Driver Profile</h3>
         <div class="flat-rows">
@@ -4295,7 +4205,7 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
           </div>
         </div>
       </div>
-      ${renderAbout()}`
+      `
   }
 
   // Advanced tab: search bar + Engine Tuning + Overrides + Untested 65 engine fields
@@ -4440,15 +4350,12 @@ function openSetting(where: SettingsTab, at: number): void {
 function renderSettings(): string {
   return `
     <div class="settings-shell">
-      ${settingsSearch.render()}
-      <div class="tabs-row">
-        <div class="underline-tabs" role="tablist" aria-label="Settings categories">
-          ${settingsTabs
-            .map(
-              t => `<button type="button" class="underline-tab" role="tab" data-settings-tab="${t.id}" aria-selected="${settingsTab === t.id}">${esc(t.label)}</button>`,
-            )
-            .join('')}
-        </div>
+      <aside class="glass-side"><h2>Settings</h2>${settingsSearch.render()}${profileTrigger()}
+        <nav class="glass-tree" aria-label="Settings categories">${sideTree()}</nav>
+        ${deviceCard()}
+      </aside>
+      <section class="glass-scroll" id="glass-scroll">
+        <header class="glass-title"><div><h2 id="glass-section"></h2><small id="glass-count"></small></div></header>
         <div class="settings-header-right">
           <span class="sync-pill" id="settings-sync-pill"><span class="dot ok"></span><span>Auto-saved</span></span>
           <button type="button" class="link-btn quiet" id="undo-reset-btn" data-action="undo-reset" hidden>
@@ -4461,8 +4368,9 @@ function renderSettings(): string {
             ${icons.revert}<span>Reset all</span>
           </button>
         </div>
-      </div>
-      <div class="settings-content" id="settings-content"></div>
+
+        <div class="settings-content" id="settings-content"></div>
+      </section>
     </div>`
 }
 
@@ -4472,11 +4380,12 @@ function syncSliderInPlace(key: string): void {
   if (!slider) return
   const sl = formatSliderReadout(key, current)
   slider.value = String(sl.index)
-  slider.style.setProperty('--fill', `${sl.pct}%`)
+  slider.setAttribute('aria-valuetext', sl.text)
+  slider.parentElement?.style.setProperty('--p', `${sl.pct}%`)
   slider.classList.toggle('is-default', sl.isDefault)
-  const readout = el('slider-readout-' + key)
+  const readout = el<HTMLInputElement>('slider-readout-' + key)
   if (readout) {
-    readout.textContent = sl.text
+    readout.value = sl.text
     readout.classList.toggle('is-default', sl.isDefault)
   }
   const row = slider.closest<HTMLElement>('.setting-row')
@@ -4609,16 +4518,14 @@ function renderRuntimes(): string {
       </article>`
   }
 
-  const anyOptionalPresent = optionalPkgs.some(p => p.status !== 'Missing')
-  const optionalSection = optionalPkgs.length
-    ? `<details class="runtimes-optional"${anyOptionalPresent ? ' open' : ''}>
-        <summary>${esc(t('Optional & Experimental Runtimes ({0})', optionalPkgs.length))}</summary>
-        ${optionalPkgs.map(pkg => renderPkgRow(pkg, true)).join('')}
-      </details>`
-    : ''
-
-  const listHtml = packages.length
-    ? standardPkgs.map(pkg => renderPkgRow(pkg, false)).join('') + optionalSection
+  const groups = new Map<string,string[]>()
+  for (const pkg of [...standardPkgs,...optionalPkgs]) {
+    const group=runtimeGroup(pkg.id)
+    if(!groups.has(group))groups.set(group,[])
+    groups.get(group)!.push(renderPkgRow(pkg,isOptionalRuntime(pkg)))
+  }
+  const listHtml = groups.size
+    ? [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([g,rows])=>'<section data-platform="'+g+'"><h3 class="adv-section-title">'+platformNames[g]+'</h3><div class="card">'+rows.join('')+'</div></section>').join('')
     : `<div class="empty-state">${runtimeLoading ? 'Verifying local runtime SHA-256 digests…' : 'Configure tequila.exe first to inspect runtimes.'}</div>`
 
   return `
@@ -4650,9 +4557,7 @@ function renderRuntimes(): string {
         </div>
       </section>
 
-      <section class="card" id="runtime-list" aria-label="Runtime packages">
-        ${listHtml}
-      </section>
+      <div id="runtime-list" aria-label="Runtime packages">${listHtml}</div>
     </div>`
 }
 
@@ -4727,6 +4632,7 @@ function createLogRowElement(line: StoredLogLine): HTMLDivElement {
   const row = document.createElement('div')
   row.className = 'log-row'
   row.dataset.source = line.source
+  row.dataset.category = line.category
 
   const time = document.createElement('span')
   time.className = 'log-time'
@@ -4741,6 +4647,8 @@ function createLogRowElement(line: StoredLogLine): HTMLDivElement {
   msg.textContent = line.text
 
   row.append(time, src, msg)
+  const f=filters.Console
+  if(f)row.classList.toggle("filter-away",!logMatch(row,f.index)||!row.textContent?.toLowerCase().includes(f.query.trim().toLowerCase()))
   return row
 }
 
@@ -4771,7 +4679,7 @@ function syncReportButtons(): void {
 function renderConsole(): string {
   const counts = logFilterCounts()
   return `
-    <div class="console-shell">${renderBenchmark()}${renderFlickerTest()}
+    <div class="console-shell">
       <div class="console-toolbar">
         <div class="pill-bar" role="group" aria-label="Console output filter">
           <button type="button" class="filter-pill" data-log-filter="all" aria-pressed="${logFilter === 'all'}">
@@ -4795,10 +4703,12 @@ function renderConsole(): string {
           <button type="button" class="btn sm" data-action="support-bundle" title="Anonymized report to paste when asking for help: versions, hardware, settings, LARP_* values, and the last game session (key lines, every warning and error with its count, last 300 log lines)">${icons.copy}<span>Copy Support Bundle</span><span class="exp-badge">Experimental</span></button>
         </div>
       </div>
+      <div class="sectionbar"><h3>Session log</h3></div>
       <div class="console-surface">
         <div class="console-output" id="log-console" role="log" aria-label="Process output" tabindex="0"></div>
         <button type="button" class="btn sm primary jump-latest" id="jump-latest" data-action="jump-latest" hidden>Jump to latest</button>
       </div>
+      <details class="card utility-fold"><summary>${I('right')} Performance tools</summary>${renderBenchmark()}${renderFlickerTest()}</details>
     </div>`
 }
 
@@ -5263,6 +5173,7 @@ function updateMarketBadge(): void {
  * Trophies
  * ============================================================================ */
 
+let trophyRequested=false
 const trophiesPage = createTrophiesPage({
   config: () => config,
   recording: () => config.launch.trophies,
@@ -5290,13 +5201,20 @@ function drawPane(): void {
   const canvas = el('canvas')
   const pane = el('pane')
   if (!canvas || !pane) return
+  const keep=pane.getAttribute('aria-labelledby')==='tab-'+tab
+  const old=keep?pane.querySelector<HTMLElement>('.preview-page'):null
+  const scrollY=old?.scrollTop||0
+  const openPanels=Array.from(old?.querySelectorAll('details')||[]).map(d=>d.open)
+  const searchFocus=keep&&document.activeElement?.matches('.rail-search input')
+  const caret=searchFocus?(document.activeElement as HTMLInputElement).selectionStart:null
 
   canvas.classList.toggle('is-console', tab === 'Console')
   pane.setAttribute('aria-labelledby', 'tab-' + tab)
 
   switch (tab) {
+    case 'Home': pane.innerHTML=glassHome();break
     case 'Play':
-      pane.innerHTML = renderPlay()
+      pane.innerHTML = updateBannerHtml + renderPlay()
       break
     case 'Setup':
       pane.innerHTML = renderSetup()
@@ -5324,6 +5242,21 @@ function drawPane(): void {
       wireConsoleScroll()
       syncReportButtons()
       break
+  }
+  decoratePane(pane)
+  if(old){
+    const current=pane.querySelector<HTMLElement>('.preview-page')
+    current?.querySelectorAll('details').forEach((d,i)=>{if(openPanels[i])d.open=true})
+    if(current)current.scrollTop=scrollY
+    if(searchFocus){
+      const input=pane.querySelector<HTMLInputElement>('.rail-search input')
+      input?.focus({preventScroll:true})
+      if(caret!==null)input?.setSelectionRange(caret,caret)
+    }
+  }
+  if(tab==='Play' && ready && !trophyRequested){
+    trophyRequested=true
+    void trophiesPage.refresh().then(()=>{const e=el('play-trophy-state');if(e)e.textContent=trophiesPage.summary()})
   }
 
   updateChrome()
@@ -5471,6 +5404,7 @@ async function changePath(key: keyof Paths | 'mfgUnlocker', value: string): Prom
       void refreshRuntimes(tab === 'Runtimes')
       modsPage.reset()
       marketPage.reset()
+      trophyRequested=false
       trophiesPage.reset()
     }
     if (tab === 'Settings') drawSettingsTabContent()
@@ -5602,15 +5536,25 @@ function clearShadersDisabled(): boolean {
 
 /** They take long to make, so one stray click deletes nothing. */
 function askClearShaders(): void {
-  if (clearShadersDisabled()) return
-  setNotice(
-    'Clear the shader cache? The next start or Prepare Shaders builds it again, which can take half an hour or more. Saves, settings and mods are kept.',
-    false,
-    [
-      { label: 'Clear Shader Cache', action: 'clear-shaders', primary: true },
-      { label: 'Cancel', action: 'dismiss-notice' },
-    ],
-  )
+  if (clearShadersDisabled() || el('confirm-clear-shaders')) return
+  const dialog = document.createElement('dialog')
+  dialog.id = 'confirm-clear-shaders'
+  dialog.className = 'glass-dialog'
+  dialog.setAttribute('aria-labelledby','clear-shaders-title')
+  dialog.setAttribute('aria-describedby','clear-shaders-warning')
+  dialog.innerHTML = `
+    <h2 id="clear-shaders-title">Clear the shader cache?</h2>
+    <p id="clear-shaders-warning">The next start or Prepare Shaders builds it again, which can take half an hour or more. Saves, settings and mods are kept.</p>
+    <form method="dialog"><footer>
+      <button class="btn" value="cancel" autofocus>Cancel</button>
+      <button class="btn primary" value="clear">Clear Shader Cache</button>
+    </footer></form>`
+  dialog.addEventListener('close', () => {
+    dialog.remove()
+    if (dialog.returnValue === 'clear') void clearShaders()
+  }, { once:true })
+  document.body.append(dialog)
+  dialog.showModal()
 }
 
 async function clearShaders(): Promise<void> {
@@ -5806,7 +5750,7 @@ async function openRuntimeFolderDialog(pkgId: string): Promise<void> {
  * ============================================================================ */
 
 function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean | number | null): void {
-  const consoleChange = key === 'console' && typeof value === 'string' && value !== config.launch.console
+  const consoleChange = key === 'console' && typeof value === 'string' && value !== activeConsolePreset()
   Object.assign(config.launch, { [key]: value })
   if (key === 'optiscalerXefg' && value === true) {
     config.launch.useMfgUnlocker = false
@@ -6353,7 +6297,9 @@ async function refreshSetup(): Promise<void> {
       return
     }
     if (tab === 'Setup') renderPane()
+    if(tab==='Home'&&el('home-checks'))el('home-checks')!.innerHTML=homeChecks()
     updateSetupBadge()
+    refreshOverview()
   }
 }
 
@@ -6849,8 +6795,10 @@ function renderSetup(): string {
 function selectTab(next: Tab, focus = false): void {
   if (tab !== next) {
     tab = next
-    if (notice && !notice.error) setNotice()
+    if(next==='Play')trophyRequested=false
+    if (notice && !notice.error && !isTransientNotice()) setNotice()
     renderPane()
+    animatePane()
     renderDevModeTip()
     renderSmtTip()
     const canvas = el('canvas')
@@ -6906,9 +6854,6 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'clear-shaders-ask':
       askClearShaders()
-      break
-    case 'clear-shaders':
-      await clearShaders()
       break
     case 'notice-open-setup':
       selectTab('Setup')
@@ -7323,6 +7268,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         tequilaReport = report
         modsPage.reset()
         marketPage.reset()
+        trophyRequested=false
         trophiesPage.reset()
         await Promise.all([refreshSettings(), refreshBindings(), refreshReady()])
         updateChrome()
@@ -7403,9 +7349,6 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       replaySignatureSplash?.(frame, tequilaLogoUrl, cinemaStageUrl)
       break
     }
-    case 'check-update':
-      await checkForUpdates(true)
-      break
     case 'show-release-notes':
       if (!updateChecking && !updateInstalling && updateInfo && hasReleaseNotes(updateInfo)) {
         openReleaseNotes(updateInfo, triggerBtn, openVersionRollback)
@@ -7445,7 +7388,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       if (releasesLoading) break
       releasesLoading = true
       releasesError = ''
-      if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
+      if (tab === 'Settings' && settingsTab === 'launcher') drawSettingsTabContent()
       try {
         await configQueue
         const list = await invoke<ReleaseEntry[]>('list_releases')
@@ -7458,20 +7401,20 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         setNotice(error, true)
       } finally {
         releasesLoading = false
-        if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
+        if (tab === 'Settings' && settingsTab === 'launcher') drawSettingsTabContent()
       }
       break
     }
     case 'switch-release': {
       const entry = releasesList?.find(r => r.tag === selectedReleaseTag) ?? releasesList?.[0]
-      if (entry) await switchRelease(entry, false)
+      if (entry) await switchRelease(entry)
       break
     }
   }
 }
 
-/** Installs a listed release after a question. `fromMenu`: picked in the version menu, which offers dev builds to all. */
-async function switchRelease(entry: ReleaseEntry, fromMenu: boolean): Promise<void> {
+/** Installs a listed release after a question. */
+async function switchRelease(entry: ReleaseEntry): Promise<void> {
   if (updateInstalling) return
   if (isBusyProcess()) {
     setNotice('Stop TEQUILA before switching versions.', true)
@@ -7495,14 +7438,14 @@ async function switchRelease(entry: ReleaseEntry, fromMenu: boolean): Promise<vo
       tag: entry.tag,
       assetUrl: entry.assetUrl,
       checksumsUrl: entry.checksumsUrl,
-      fromMenu,
+      fromMenu: false,
     })
   } catch (error) {
     updateInstalling = false
     updateProgress = undefined
     setNotice(error, true)
     updateChrome()
-    if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
+    if (tab === 'Settings' && settingsTab === 'launcher') drawSettingsTabContent()
   }
 }
 
@@ -7511,7 +7454,7 @@ async function switchRelease(entry: ReleaseEntry, fromMenu: boolean): Promise<vo
  * ============================================================================ */
 
 function openVersionRollback(): void {
-  settingsTab = 'game'
+  settingsTab = 'launcher'
   if (tab === 'Settings') {
     drawSettingsTabContent()
   } else {
@@ -7530,39 +7473,21 @@ function drawUpdateUi(): void {
   const version = boot?.appVersion || packageVersion
   const railBtn = el<HTMLButtonElement>('rail-update-btn')
   if (railBtn) {
-    railBtn.disabled = updateChecking || updateInstalling
+    railBtn.disabled = updateInstalling
     railBtn.classList.toggle('has-update', Boolean(updateInfo?.updateAvailable))
     if (updateInstalling) {
       railBtn.innerHTML = `<span class="dot live"></span><span class="rail-update-label">Updating…</span>`
-    } else if (updateChecking) {
-      railBtn.innerHTML = `<span class="rail-update-ver">v${esc(version)}</span><span class="rail-update-label">…</span>`
-    } else if (updateInfo?.updateAvailable) {
-      railBtn.innerHTML = `<span class="dot live"></span><span class="rail-update-label">Update v${esc(updateInfo.latestVersion)}</span>`
-      railBtn.title = `TEQUILA v${updateInfo.latestVersion} is available — click to install`
     } else {
       railBtn.innerHTML = `<span class="rail-update-ver">v${esc(version)}</span>`
-      railBtn.title = version.includes('-rc')
-        ? `TEQUILA v${version} — click to check for updates or switch/rollback version`
-        : `TEQUILA v${version} — click to check for updates`
+      railBtn.title = "Switch / rollback version"
     }
   }
 
-  versionMenu.draw()
 
   const banner = el('update-banner')
   const show = updateInstalling || (Boolean(updateInfo?.updateAvailable) && !updateDismissed)
   const canShowNotes = !updateInstalling && hasReleaseNotes(updateInfo)
 
-  const notesBtn = el<HTMLButtonElement>('rail-notes-btn')
-  if (notesBtn) {
-    const hideNotes = !canShowNotes || show
-    notesBtn.disabled = updateChecking || updateInstalling
-    if (notesBtn.hidden !== hideNotes) {
-      notesBtn.hidden = hideNotes
-      headerFitted = ''
-      fitHeader()
-    }
-  }
 
   if (!banner) return
   banner.hidden = !show
@@ -7627,8 +7552,6 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     const info = await invoke<UpdateInfo>('check_update')
     if (updateOutdated) return
     updateInfo = info
-    // An update tells of a release candidate only with "Allow dev updates" on. Without it the version menu does.
-    if (!config.launch.allowDevUpdates) void versionMenu.look()
     if (info.updateAvailable) {
       updateDismissed = false
     } else if (manual) {
@@ -7770,11 +7693,15 @@ function wireEvents(): void {
         selectTab('Settings')
       } else if (button.dataset.tab) {
         capturingBind = null
+        if(button.closest('.overview,#home-checks')&&button.dataset.tab==='Setup'){
+          filters.Setup={index:button.closest('#home-checks')&&setupChecks.some(c=>['bad','warn'].includes(c.status))?1:0,query:''}
+        }
         selectTab(button.dataset.tab as Tab)
       } else if (button.dataset.settingsTab) {
         capturingBind = null
         settingsTab = button.dataset.settingsTab as SettingsTab
         drawSettingsTabContent()
+        el('glass-scroll')?.scrollTo(0,0)
         const canvas = el('canvas')
         if (canvas) canvas.scrollTop = 0
       } else if (button.dataset.action) {
@@ -7855,7 +7782,6 @@ function wireEvents(): void {
     if (target.dataset.language !== undefined) {
       void setLanguage(target.value).then(() => {
         shareLanguage()
-        versionMenu.draw()
         marketPage.languageChanged()
         // The page has a line of its own in some languages.
         if (tab === 'Mods') renderPane()
@@ -7880,7 +7806,7 @@ function wireEvents(): void {
       void saveConfig(`Show time played: ${config.showPlaytime ? 'On' : 'Off'}`).catch(() => undefined)
     } else if (target.dataset.rollbackSelect !== undefined) {
       selectedReleaseTag = target.value
-      if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
+      if (tab === 'Settings' && settingsTab === 'launcher') drawSettingsTabContent()
     } else if (target.dataset.discord) {
       const key = target.dataset.discord as keyof DiscordRpcConfig
       const dc = getDiscordConfig()
@@ -7966,6 +7892,9 @@ function wireEvents(): void {
         const steps = ['off', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1']
         saveTitleSetting(key, steps[idx] ?? 'default', undefined, 180)
         syncSliderInPlace(key)
+      } else if (key === 'darkening_strength') {
+        saveTitleSetting(key, idx < 0 ? 'default' : idx + '%', undefined, 180)
+        syncSliderInPlace(key)
       } else if (key === 'gamma') {
         saveTitleSetting(key, String(idx), undefined, 180)
         syncSliderInPlace(key)
@@ -7992,7 +7921,7 @@ function wireEvents(): void {
         const min = Number.parseFloat(target.min)
         const max = Number.parseFloat(target.max)
         const pct = Math.max(0, Math.min(100, ((parsed - min) / (max - min)) * 100))
-        target.style.setProperty('--fill', `${pct}%`)
+        target.parentElement?.style.setProperty('--p', `${pct}%`)
         const numInput = document.querySelector<HTMLInputElement>(`input[data-kb-num="${key}"]`)
         if (numInput) numInput.value = String(parsed)
         scheduleBindingsSave('Sensitivity saved')
@@ -8062,6 +7991,11 @@ function wireEvents(): void {
         event.preventDefault()
         applyCustomResolution()
         return
+      }
+      if(event.key==='/'&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!capturingBind&&
+         !(event.target as Element)?.closest('input,textarea,select,dialog,[contenteditable=true]')){
+        const field=document.querySelector<HTMLInputElement>('.rail-search input,#settings-search')
+        if(field){event.preventDefault();field.focus();return}
       }
       if (capturingBind) {
         event.preventDefault()
@@ -8175,19 +8109,13 @@ function wireEvents(): void {
  * ============================================================================ */
 
 const UI_SCALE_KEY = 'tequila.uiScale'
-const UI_SCALE_CHOICES: [string, string][] = [
-  ['auto', 'Auto'],
-  ['0.9', '90%'],
-  ['1', '100%'],
-  ['1.15', '115%'],
-  ['1.3', '130%'],
-]
+
 let appliedZoom = 0
 
 function readUiScale(): string {
   try {
     const value = localStorage.getItem(UI_SCALE_KEY)
-    return value && UI_SCALE_CHOICES.some(([v]) => v === value) ? value : 'auto'
+    return value && Number(value)>=.75 && Number(value)<=1.5 ? value : 'auto'
   } catch {
     return 'auto'
   }
@@ -8201,27 +8129,35 @@ function writeUiScale(value: string): void {
   }
 }
 
-async function autoUiZoom(): Promise<number> {
-  try {
-    const win = getCurrentWindow()
-    const [size, factor] = await Promise.all([win.innerSize(), win.scaleFactor()])
-    const fit = Math.min(size.width / factor / 1280, size.height / factor / 720)
-    return Math.min(1.5, Math.max(0.85, Math.round(fit * 20) / 20))
-  } catch {
-    return 1
-  }
-}
-
+// WebView2 can start with additional browser scaling. Measure the baseline
+// once, before setting zoom, so resize events cannot compound that factor.
+let browserScale: number | undefined
+let scaleRequest=0
 async function applyUiScale(): Promise<void> {
+  const request=++scaleRequest
   const pref = readUiScale()
-  const zoom = pref === 'auto' ? await autoUiZoom() : Number(pref)
+  const win = getCurrentWindow()
+  const [size, factor] = await Promise.all([win.innerSize(), win.scaleFactor()]).catch(()=>
+    [{width:innerWidth,height:innerHeight},1] as const)
+  if(request!==scaleRequest||!size.width||!size.height)return
+  browserScale ??= (window.devicePixelRatio || factor) / factor
+  const fit = Math.min(size.width / factor / 1440, size.height / factor / 810)
+  // Reduce Auto by 15%, keeping the result on the slider's whole-percent steps.
+  const fittedPercent = Math.min(130, Math.round(fit * 20) * 5)
+  const zoom = pref === 'auto' ? Math.max(75, Math.round(fittedPercent * 0.85)) / 100 : Number(pref)
   if (!Number.isFinite(zoom) || Math.abs(zoom - appliedZoom) < 0.001) return
   appliedZoom = zoom
+  document.documentElement.style.setProperty('--winScale',String(zoom))
+  document.documentElement.style.setProperty('--ui-scale',String(zoom))
   try {
-    await getCurrentWebview().setZoom(zoom)
+    await getCurrentWebview().setZoom(zoom/browserScale)
   } catch {
-    // outside Tauri (vite dev in a browser): CSS zoom is close enough
     document.documentElement.style.zoom = String(zoom)
+  }
+  const slider=document.querySelector<HTMLInputElement>('[data-glass-range=scale]')
+  if(pref==='auto'&&slider){
+    slider.value=String(Math.round(100*zoom))
+    updateGlassRange(slider)
   }
 }
 
@@ -8244,45 +8180,32 @@ function renderLanguageControl(): string {
 
 function renderUiScaleControl(): string {
   const current = readUiScale()
-  return `<div class="segmented" role="radiogroup" aria-label="Interface size">${UI_SCALE_CHOICES.map(
-    ([value, label]) =>
-      `<button type="button" class="seg-btn" data-ui-scale="${value}" aria-pressed="${value === current}">${label}</button>`,
-  ).join('')}</div>`
+  return glassScale(current)
 }
 
-/** What the header was last fitted for: its width and its words. */
-let headerFitted = ''
-
-/** The labels are longer in some languages, and so is the version of a test build. The header goes denser step by
- *  step until all of it is inside the window: in French the maximize and close buttons were not.
- *
- *  A width is only true once no transition is running (`is-fitting` turns them off), and with the same width and the
- *  same words the header only ever gets denser. So it always settles: in 0.6.0-test.1 it went round the steps for
- *  ever on PCs with Windows' animation effects off, and its buttons moved away from under the mouse. */
-function fitHeader(): void {
-  const nav = document.querySelector<HTMLElement>('.top-nav')
-  if (!nav) return
-  const fits = () => nav.scrollWidth <= nav.clientWidth
-  const asked = `${nav.clientWidth} ${nav.textContent}`
-  const same = asked === headerFitted
-  if (same && fits()) return
-  headerFitted = asked
-  nav.classList.add('is-fitting')
-  for (let step = same ? Number(nav.dataset.dense ?? 0) : 0; step <= 4; step++) {
-    nav.dataset.dense = String(step)
-    if (fits()) break
+// The preview's resize targets sit inside the visible surface.
+function mountWindowGrips() {
+  const edges = { n:'North',s:'South',e:'East',w:'West',ne:'NorthEast',nw:'NorthWest',se:'SouthEast',sw:'SouthWest' } as const
+  const host=el('app-frame')!
+  const strip=document.createElement('div')
+  strip.className='dragStrip'
+  strip.setAttribute('data-tauri-drag-region','')
+  host.append(strip)
+  for(const [side,direction] of Object.entries(edges)){
+    const grip=document.createElement('div')
+    grip.className='resizeGrip '+side
+    grip.style.cursor=side+'-resize'
+    grip.onmousedown=e=>{
+      if(e.button===0){
+        e.preventDefault()
+        void getCurrentWindow().startResizeDragging(direction)
+      }
+    }
+    host.append(grip)
   }
-  nav.classList.remove('is-fitting')
 }
-
-function watchHeader(): void {
-  const observer = new ResizeObserver(fitHeader)
-  for (const part of document.querySelectorAll('.top-nav, .top-tabs, .top-nav-right')) observer.observe(part)
-  // The labels get their own font a moment after the page: the room they need changes, and nothing else does.
-  void document.fonts?.ready.then(() => {
-    headerFitted = ''
-    fitHeader()
-  })
+function windowIcon(path:string){
+  return '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>'
 }
 
 async function syncWindowMaxState(): Promise<void> {
@@ -8292,7 +8215,7 @@ async function syncWindowMaxState(): Promise<void> {
     if (frame) frame.classList.toggle('is-maximized', maximized)
     const btn = el<HTMLButtonElement>('win-max-btn')
     if (btn) {
-      btn.innerHTML = maximized ? icons.winRestore : icons.winMax
+      btn.innerHTML = windowIcon(maximized ? 'M4 7h9v9H4ZM7 7V4h9v9h-3' : 'M4 4h12v12H4Z')
       btn.setAttribute('aria-label', maximized ? 'Restore window' : 'Maximize window')
       btn.title = maximized ? 'Restore' : 'Maximize'
     }
@@ -8303,104 +8226,95 @@ async function syncWindowMaxState(): Promise<void> {
 
 function mountShell(): void {
   app.innerHTML = `
-    <div class="app-frame teq-shell" id="app-frame" data-tab="${tab}">
-      <header class="top-nav" data-tauri-drag-region>
-        <div class="top-nav-brand" data-tauri-drag-region>
-          <button type="button" class="brand-home" data-tab="Play" title="Tequila — Home">
-            <img class="brand-logo-img" src="${tequilaLogoUrl}" alt="Tequila" draggable="false" />
-            <span class="brand-logo-fallback">Tequila</span>
-          </button>
-        </div>
-
-        <nav class="top-tabs" role="tablist" aria-orientation="horizontal" aria-label="Primary views">
-          ${TABS.map(
-            item => `
-            <button type="button" class="top-tab" id="tab-${item.id}" role="tab"
-              data-tab="${item.id}" aria-controls="pane" aria-selected="${item.id === tab}">
-              ${item.icon}
-              <span class="nav-label">${item.label}</span>
-              <span class="nav-meta">
-                ${item.id === 'Runtimes' ? '<span class="nav-pill" id="nav-badge-runtimes" hidden>0</span>' : ''}
-                ${item.id === 'Setup' ? '<span class="nav-pill" id="nav-badge-setup" hidden>0</span>' : ''}
-                ${item.id === 'Marketplace' ? '<span class="nav-pill" id="nav-badge-market" hidden>0</span>' : ''}
-                ${item.id === 'Console' ? '<span class="dot live" id="nav-dot-console" hidden></span>' : ''}
-              </span>
-            </button>`,
-          ).join('')}
+    <div class="app-frame teq-shell glass-shell" id="app-frame" data-tab="${tab}">
+      <header class="preview-header" data-tauri-drag-region>
+        <button id="tab-Home" class="chromeLogo" data-tab="Home" aria-label="Home" title="Home"><img draggable="false" src="${tequilaLogoUrl}" alt="Tequila"></button>
+        <nav aria-label="Launcher" role="tablist" data-tauri-drag-region>
+          ${TABS.map(item => `<button id="tab-${item.id}" role="tab" data-tab="${item.id}" aria-controls="pane"
+            aria-selected="${item.id === tab}" aria-label="${item.label}" title="${item.label}">${item.icon}${item.label}</button>`).join('')}
         </nav>
-
-        <div class="top-nav-right">
-          <button type="button" class="top-report-btn" data-action="report-problem" title="Create a report zip with logs and crash records and copy it to the clipboard">
-            ${icons.report}<span>Report a problem</span>
-          </button>
-          <button type="button" class="top-fluxer-btn" data-action="open-link" data-link="fluxer" title="Fluxer Community — fluxer.gg/bRXXJq3X">
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>Fluxer</span>
-          </button>
-          <button type="button" class="top-bmc-btn" data-action="open-link" data-link="bmc" title="Buy Me a Coffee — buymeacoffee.com/recompdev">
-            ${icons.kofi}<span>Buy me a coffee</span>
-          </button>
-          <button type="button" class="top-notes-btn" id="rail-notes-btn" data-action="show-release-notes" title="View release patch notes" hidden>
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg><span>Patch notes</span>
-          </button>
-          <button type="button" class="top-ver-btn" id="rail-update-btn" data-action="check-update" title="Check for TEQUILA updates">
-            <span class="rail-update-ver">v${esc(boot?.appVersion || packageVersion)}</span>
-          </button>
-          ${versionMenuHtml}
-          <div class="win-controls" aria-label="Window controls">
-            <button type="button" class="win-btn" data-action="win-min" title="Minimize" aria-label="Minimize window">${icons.winMin}</button>
-            <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="Maximize" aria-label="Maximize window">${icons.winMax}</button>
-            <button type="button" class="win-btn close" data-action="win-close" title="Close" aria-label="Close window">${icons.winClose}</button>
-          </div>
+        <button id="reportButton" data-action="report-problem" title="Report a problem" aria-label="Report a problem">${I('report')}</button>
+        <button id="rail-update-btn" data-glass="versions" title="Switch / rollback version">v${esc(boot?.appVersion || packageVersion)}</button>
+        <div class="windowActions" role="group" aria-label="Window controls">
+          <button data-action="win-min" title="Minimize" aria-label="Minimize window">${windowIcon('M4 10h12')}</button>
+          <button data-action="win-max" id="win-max-btn" title="Maximize" aria-label="Maximize window">${windowIcon('M4 4h12v12H4Z')}</button>
+          <button data-action="win-close" data-window="close" title="Close" aria-label="Close window">${windowIcon('M4.5 4.5l11 11M15.5 4.5l-11 11')}</button>
         </div>
       </header>
-
       <div class="workspace">
         <div class="teq-cinema-stage" style="background-image:url('${cinemaStageUrl}')" aria-hidden="true"></div>
         <main class="canvas" id="canvas">
           <div class="canvas-inner">
-            <section class="teq-hero" id="teq-hero" aria-label="Tequila Command Center">
-              <div class="teq-hero-bg" style="background-image:url('${cinemaStageUrl}')" aria-hidden="true"></div>
-              <div class="teq-hero-scrim" aria-hidden="true"></div>
-              <div class="teq-hero-content">
-                <div class="teq-hero-left">
-                  <div class="teq-hero-brand">
-                    <img class="teq-hero-logo" src="${tequilaLogoUrl}" alt="Tequila" draggable="false" />
-                    <span class="teq-hero-fallback">Tequila</span>
-                  </div>
-                  <div class="teq-hero-copy">
-                    <h1 class="page-title" id="topbar-title">Play</h1>
-                    <p class="page-meta" id="topbar-meta"></p>
-                  </div>
-                  <div class="hero-playtime" id="hero-playtime" aria-label="Time played"${isPlaytimeVisible() ? '' : ' hidden'}>
-                    ${icons.clock}
-                    <span>Time played</span>
-                    <strong id="hero-playtime-val" data-no-i18n>0m</strong>
-                    <span id="hero-playtime-live-wrap" hidden><span class="hero-playtime-sep">·</span> <span class="hero-playtime-live" id="hero-playtime-live" data-no-i18n>00:00</span></span>
-                  </div>
-                  <button type="button" class="hero-status-pill" data-action="rail-status" title="Open Console / Show details">
-                    <span class="dot" id="rail-status-dot"></span>
-                    <span class="rail-status-text" id="rail-status-text" aria-live="polite">Initializing…</span>
-                    <span class="live-chip" id="topbar-live-chip" hidden>
-                      <span class="dot live"></span>
-                      <span class="live-chip-label" id="topbar-live-label"></span>
-                    </span>
-                  </button>
-                </div>
-                <div class="teq-hero-actions">
-                  <button type="button" class="btn primary btn-launch teq-play-cta" id="topbar-launch" data-action="topbar-launch">
+            <article id="teq-hero" class="welcome frost" aria-label="Play">
+              <div class="chromeLogo"><img class="teq-hero-logo" src="${tequilaLogoUrl}" alt="Tequila" draggable="false"></div>
+              <div class="statusline">
+                <button type="button" class="dash-status" data-action="rail-status" title="Open Console">
+                  <span class="dot" id="rail-status-dot"></span>
+                  <span id="rail-status-text" aria-live="polite">Initializing…</span>
+                </button>
+                <span>·</span><span id="glass-engine"></span><span>·</span><span id="glass-console"></span>
+                <span id="hero-playtime"${isPlaytimeVisible()?'':' hidden'}><span>·</span><span><strong id="hero-playtime-val" data-no-i18n>0m</strong> played</span>
+                  <span id="hero-playtime-live-wrap" hidden> · <span id="hero-playtime-live" data-no-i18n>00:00</span></span>
+                </span>
+                <span id="play-profile"></span>
+              </div>
+              <div class="buttons">
+                  <button type="button" class="start btn-launch" id="topbar-launch" data-action="topbar-launch">
                     ${icons.play}<span>Play</span>
                   </button>
-                  <button type="button" class="btn teq-shaders-btn" data-process="shaders" title="${PREPARE_SHADERS_HINT}">
-                    ${icons.shaders}<span>Prepare Shaders</span>
+                  <button type="button" class="plain" data-process="shaders" title="${PREPARE_SHADERS_HINT}">
+                    ${I("shaders")}<span>Prepare shaders</span>
                   </button>
-                  <button type="button" class="btn teq-shaders-btn" data-action="clear-shaders-ask" title="${CLEAR_SHADERS_HINT}">
-                    ${icons.clearShaders}<span>Clear Shader Cache</span>
+                  <button type="button" class="plain light" data-action="clear-shaders-ask" title="${CLEAR_SHADERS_HINT}">
+                    ${I('clearShaders')}<span>Clear cache</span>
                   </button>
-                </div>
               </div>
-            </section>
-
-            <div class="update-banner" id="update-banner" role="region" aria-label="TEQUILA update" hidden></div>
+              <div class="shader-drawer native-prep-drawer" id="native-prep-drawer" aria-label="Native preparation" hidden>
+                <div class="shader-drawer-top">
+                  <div class="shader-drawer-title">
+                    <span class="dot live"></span>
+                    <span id="native-prep-title">Preparing the native version</span>
+                    <span class="shader-drawer-msg" id="native-prep-step">Starting…</span>
+                  </div>
+                  <div class="shader-drawer-right">
+                    <span class="shader-pct" id="native-prep-pct">…</span>
+                    <button type="button" class="btn sm primary" id="native-prep-play" data-action="native-play-now">Play now</button>
+                    <button type="button" class="btn sm" id="native-prep-cancel" data-action="native-cancel">Cancel</button>
+                  </div>
+                </div>
+                <p class="native-prep-about" id="native-prep-about" hidden></p>
+                <div class="progress-track indeterminate" id="native-prep-track" role="progressbar" aria-label="Native preparation progress">
+                  <div class="progress-fill" id="native-prep-fill"></div>
+                </div>
+                <div class="native-prep-meta">
+                  <span class="native-prep-count" id="native-prep-count"></span>
+                  <span class="native-prep-doing" id="native-prep-doing" hidden></span>
+                </div>
+                <p class="native-prep-hint" id="native-prep-play-about" hidden></p>
+              </div>
+              <div class="shader-drawer" id="shader-drawer" aria-label="Shader preparation" hidden>
+                <div class="shader-drawer-top">
+                  <div class="shader-drawer-title">
+                    <span class="dot live"></span>
+                    <span>Preparing Shaders</span>
+                    <span class="shader-drawer-msg" id="shader-msg">Starting…</span>
+                  </div>
+                  <div class="shader-drawer-right">
+                    <span class="shader-pct" id="shader-pct">…</span>
+                    <button type="button" class="btn sm" id="shader-cancel" data-action="stop-process">Cancel</button>
+                  </div>
+                </div>
+                <div class="progress-track indeterminate" id="shader-track" role="progressbar" aria-label="Shader preparation progress">
+                  <div class="progress-fill" id="shader-fill"></div>
+                </div>
+                <dl class="shader-counters">
+                  <div class="shader-counter"><dt>Translated</dt><dd id="shader-c-translated">—</dd></div>
+                  <div class="shader-counter"><dt>Cached</dt><dd id="shader-c-cached">—</dd></div>
+                  <div class="shader-counter"><dt>Pipelines</dt><dd id="shader-c-pipelines">—</dd></div>
+                  <div class="shader-counter"><dt>Elapsed</dt><dd id="shader-c-elapsed">00:00</dd></div>
+                </dl>
+              </div>
+            </article>
             <div class="notice" id="notice" role="status" hidden></div>
             <div class="notice" id="devmode-tip" role="status" hidden></div>
             <div class="notice" id="smt-tip" role="status" hidden></div>
@@ -8408,6 +8322,7 @@ function mountShell(): void {
           </div>
         </main>
       </div>
+      <div id="status-toast" class="notice" role="status" aria-atomic="true" hidden></div>
     </div>
 
     <div class="drawer-backdrop" id="drawer-backdrop"></div>
@@ -8468,9 +8383,8 @@ async function main(): Promise<void> {
   // The film is the first thing seen: it covers the page before its first
   // picture, and everything below gets ready behind it.
   const frameEl = el('app-frame')
-  if (frameEl) playSignatureSplash(frameEl, tequilaLogoUrl, cinemaStageUrl)
-  versionMenu.mount()
-  watchHeader()
+  if (frameEl && localStorage.getItem('glass.intro')!=='0' && glassSpeed()>0) playSignatureSplash(frameEl, tequilaLogoUrl, cinemaStageUrl)
+  mountWindowGrips()
   const [started, running, benchmark] = await Promise.all([
     invoke<Bootstrap>('bootstrap'),
     invoke<boolean>('game_running').then(found => {
@@ -8612,24 +8526,816 @@ async function main(): Promise<void> {
   }
   whenIdle('marketplace', () => void marketPage.start().catch(error => console.warn('Marketplace updates', error)))
   drawUpdateUi()
-  initLiquidGlass()
+  wireGlass()
   window.setTimeout(() => {
     whenIdle('update', () => void checkForUpdates(false))
   }, 1200)
 
   // First start: open PC Setup once so new users see the recommended fixes.
-  let setupSeen = true
-  try {
-    setupSeen = localStorage.getItem('tequila.setupSeen') === '1'
-    localStorage.setItem('tequila.setupSeen', '1')
-  } catch {
-    // No storage: skip the first-run jump.
-  }
   if (config.paths.larpExe) void modsPage.refresh()
-  if (!setupSeen) selectTab('Setup')
-  else whenIdle('setup', () => void refreshSetup())
+  whenIdle('setup', () => void refreshSetup())
 
   whenIdle('hardware', () => void detectHardware())
+}
+
+// The live game files are authoritative for the active profile. Capture them
+// before leaving it, including changes made by F10 during the last session.
+const gameLaunchKeys = ["engine","console","resolution","display","skipIntro","fastStartup","streamBudget","cardBudget","keptMipsMb","texturePolicy","quadPrewarm","rainBarriers","amdFoliageFix","fineHair","rdna2ShadowFix","memoryGovernor","fsrFgMotion","waterSparkles","ultimateEdition","viceCityPack","dlssPreset","rrPreset","dlssInt8","rrWater","dlssInt8FgEngine","rt","rrForce","smoothTurns","fgFillGaps","mipBias","subrenderWorkers","cpuProfile","lazyPipelines","perfOverlay","hidePipelineBanner","trophies","trophySize","trophyPlace","trophyVolume","keyboardMouse","padMenu","padMenuChord","ultrawide","allowTearing","vsync","asyncCompute","weatherFix","steadyLight","debugVars","rtFarObjects","consoleDetail","sharpShadows","dsTriggers","dsTriggerStrength","dsLightbar","xboxLed","xboxTriggers","dsHaptics","dsSpeaker","dsPhoneCalls","dsPs5Feel","dsHapticsGainDb","dsSpeakerGainDb","dsHapticsLog","dstorageCacheGb","useMfgUnlocker","xemfgStandalone","fgBeforeXemfg","optiscalerXefg","optiscalerXefgMultiplier","fgCamera","frameCap","fogFilter"] as const
+const bindingKeys = ['sensitivity','nativeAim','aimSensitivity','invertY','menuMouse','prompts','keyboardDriving','vehicleAutoCenter','nativeActions','wheelWeaponSwitch','sprintMode','keys'] as const
+type GameProfile = { name:string; launch:Partial<LaunchOptions>; game:Values; keys:Partial<Bindings> }
+type ProfileLibrary = { selected:number; items:GameProfile[] }
+function profileStorage() { return 'glass.profiles.v1.'+config.paths.dataDir.toLowerCase() }
+function library():ProfileLibrary {
+  const stored = JSON.parse(localStorage.getItem(profileStorage()) || 'null')
+  if (stored?.items?.[stored.selected]) return stored
+  return { selected:0, items:[{name:'Default',launch:{},game:{},keys:{}}] }
+}
+function activeName(){return library().items[library().selected].name}
+function profileTrigger(play=false) {
+  return '<button class="profile-button" data-glass="profiles" aria-haspopup="dialog" title="Manage settings profiles">'+(play?I('cube'):'<span>Profile</span>')+'<strong>'+esc(activeName())+'</strong>'+I('down')+'</button>'
+}
+function rendererName(){return config.launch.engine==='native'?'Native':'Classic'}
+function deviceCard(){
+  return '<div class="device-id">'+I('gpu')+'<div><strong>'+esc(compactGpuName(hardware?.gpu)||'Graphics adapter')+'</strong><small>'+rendererName()+' renderer'+(hardware?.vramBytes?' · '+Math.round(hardware.vramBytes/2**30)+' GB':'')+'</small></div></div>'
+}
+function refreshOverview(){
+  const target=el('play-setup-state')
+  if(!target)return
+  const n=setupChecks.filter(c=>['bad','warn'].includes(c.status)).length
+  target.textContent=setupChecks.length?(n?n+' recommendation'+(n===1?'':'s'):'All checks passed'):'View checks'
+  const shader=el('play-shader-state')
+  if(shader)shader.textContent=process?.active&&process.kind==='shaders'?'Preparing shaders':config.launch.engine==='native'&&nativeState?.pipelineBytes?formatBytes(nativeState.pipelineBytes)+' of pipelines':'View log'
+}
+function pickGame<T extends object>(obj:T,keys:readonly (keyof T)[]) {
+  return Object.fromEntries(keys.filter(k=>Object.hasOwn(obj,k)).map(k=>[k,obj[k]])) as Partial<T>
+}
+function captureGame(name:string,game:Values,bindings:Bindings):GameProfile {
+  return {name, launch:pickGame(config.launch,gameLaunchKeys),
+    game:Object.fromEntries([...definitions.keys()].filter(k=>!definitions.get(k)?.launchOnly && k!=='screenshot_folder').map(k=>[k,game[k]??'default'])),
+    keys:pickGame(bindings,bindingKeys)}
+}
+async function openProfiles() {
+  if(presetDisabled() || outsideGame) return setNotice('Close the game and set a data directory before switching profiles.')
+  if(bindingsLoading || savingCount) return setNotice('Saving game settings. Try again in a moment.')
+  const box=document.createElement('dialog')
+  box.className='glass-dialog game-profiles'
+  document.body.append(box)
+  box.addEventListener('close',()=>box.remove())
+  let locked=true
+  box.oncancel=e=>{if(locked)e.preventDefault()}
+  box.onclick=e=>{if(!locked && e.target===box){const r=box.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)box.close()}}
+  box.textContent='Reading game settings…'
+  box.showModal()
+  try {
+    if(!await flushSettingWrites()) throw Error('Could not save your current game settings.')
+    await configQueue
+    if(bindingsSaveTimer!==undefined){clearTimeout(bindingsSaveTimer);bindingsSaveTimer=undefined;if(bindingsState)await invoke('save_bindings',{bindingsPath:config.paths.bindings,gameDir:config.paths.gameDir,bindings:bindingsState})}
+    const dataDir=config.paths.dataDir
+    const paths={bindingsPath:config.paths.bindings,gameDir:config.paths.gameDir}
+    let game=await invoke<Values>('load_settings',{dataDir})
+    let binds=(await invoke<BindingsPayload>('load_bindings',paths)).bindings
+    const lib=library()
+    let active=captureGame(lib.items[lib.selected].name,game,binds)
+    lib.items[lib.selected]=active
+    function storeLibrary(){localStorage.setItem(profileStorage(),JSON.stringify(lib))}
+    storeLibrary()
+    locked=false
+    const buttons='<button type="button" class="btn sm" data-op="copy">Duplicate</button><button type="button" class="btn sm" data-op="share">Share</button><button type="button" class="btn sm" data-op="import">Import</button>'
+    function show(message=''){
+      box.innerHTML='<header><h2>Game profiles</h2><button class="btn sm" data-op="new">+ New profile</button></header><p>Graphics, AMD fixes, controls, sound and debug variables follow the profile.</p><div class="game-list">'+
+        lib.items.map((p,i)=>'<div class="profile-row"><button type="button" data-edit-name="'+i+'" aria-label="Edit profile name, '+esc(p.name)+'">'+esc(p.name)+'</button><button type="button" data-profile-id="'+i+'" aria-label="Select '+esc(p.name)+'" aria-pressed="'+(i===lib.selected)+'"><span>'+esc([p.launch.engine,p.launch.resolution,p.game.upscaler].filter(x=>x&&x!=='default').join(' · '))+'</span></button></div>').join('')+
+        '</div><footer>'+buttons+(lib.items.length>1?'<button class="btn sm" data-op="delete">Delete</button>':'')+'<button class="btn primary sm" data-op="done">Done</button></footer><p role="status" aria-live="polite"></p>'
+      status(message)
+      box.querySelector('[aria-pressed=true]')?.parentElement?.scrollIntoView({block:'nearest'})
+    }
+    function editName(button:HTMLButtonElement){
+      const index=Number(button.dataset.editName)
+      const item=lib.items[index]
+      const old=item.name
+      const input=document.createElement('input')
+      input.className='profile-name-input'
+      input.type='text'
+      input.autocomplete='off'
+      input.maxLength=40
+      input.value=old
+      input.setAttribute('aria-label','Profile name')
+      status('')
+      button.replaceWith(input)
+      const measure=document.createElement('span')
+      measure.className='profile-name-measure'
+      measure.setAttribute('aria-hidden','true')
+      input.parentElement!.append(measure)
+      const fitName=()=>{
+        measure.textContent=input.value
+        input.style.width=Math.max(16,measure.offsetWidth+6)+'px'
+      }
+      fitName()
+      input.addEventListener('input',fitName)
+      input.addEventListener('keydown',e=>{
+        e.stopPropagation()
+        if(e.isComposing || (e.key!=='Enter'&&e.key!=='Escape'))return
+        e.preventDefault()
+        if(e.key==='Escape')input.value=old
+        input.blur()
+        button.focus({preventScroll:true})
+      })
+      input.addEventListener('blur',()=>{
+        const name=input.value.trim()
+        if(!name||lib.items.some((p,i)=>i!==index&&p.name.toLowerCase()===name.toLowerCase())){
+          status('Enter a unique, non-empty name.')
+        }else if(name!==old){
+          item.name=name
+          try{storeLibrary()}catch(error){item.name=old;status(String(error))}
+        }
+        button.textContent=item.name
+        button.setAttribute('aria-label','Edit profile name, '+item.name)
+        measure.remove()
+        input.replaceWith(button)
+        button.nextElementSibling?.setAttribute('aria-label','Select '+item.name)
+        if(index===lib.selected)updateLabel()
+      },{once:true})
+      input.focus({preventScroll:true})
+      input.select()
+    }
+    function status(message:string){
+      box.querySelector('[role=status]')!.textContent=message
+    }
+    async function transfer(op:'share'|'import'){
+      locked=true
+      try{
+        status('')
+        if(op==='share'){
+          await invoke('share_game_profile',{profile:active})
+          status('Copied “'+active.name+'” as a JSON file. Paste it into a chat or folder.')
+          return
+        }
+        const path=await open({title:'Import a game profile or Tequila settings',multiple:false,filters:[{name:'Tequila profiles and settings',extensions:['json']}]})
+        if(!path)return
+        const data=await invoke<GameProfile>('read_game_profile',{path,current:active})
+        const stem=Array.from(data.name.trim()||'Imported').slice(0,40).join('')
+        let name=stem
+        for(let i=2;lib.items.some(p=>p.name.toLowerCase()===name.toLowerCase());i++){
+          const suffix=' ('+i+')'
+          name=stem.slice(0,40-suffix.length).trimEnd()+suffix
+        }
+        lib.items.push({name,launch:pickGame(data.launch,gameLaunchKeys),game:pickGame(data.game,Object.keys(active.game)) as Values,keys:pickGame(data.keys,bindingKeys)})
+        try{storeLibrary()}catch(error){lib.items.pop();throw error}
+        show('Imported “'+name+'”. Select it to apply.')
+        box.querySelector('.game-list .profile-row:last-child')?.scrollIntoView({block:'nearest'})
+      }catch(error){status(String(error))}
+      finally{locked=false}
+    }
+    function updateLabel(){
+      for(const b of document.querySelectorAll<HTMLElement>('.profile-button strong')) b.textContent=lib.items[lib.selected].name
+    }
+    function finish(){box.close();updateLabel()}
+    async function apply(at:number,stay=false){
+      if(at===lib.selected){if(!stay)finish();return}
+      const previous=lib.selected
+      if(presetDisabled()||outsideGame||dataDir!==config.paths.dataDir)throw Error('Game settings are busy.')
+      locked=true
+      box.inert=true
+      const next=lib.items[at]
+      const saved=config.launch
+      const patch=Object.fromEntries(Object.keys(active.game).filter(k=>next.game[k]!==undefined&&next.game[k]!==active.game[k]).map(k=>[k,next.game[k]]))
+      const undo=Object.fromEntries(Object.keys(patch).map(k=>[k,active.game[k]]))
+      const bindings={...binds,...pickGame(next.keys,bindingKeys)}
+      const changedKeys=JSON.stringify(bindings)!==JSON.stringify(binds)
+      let wroteGame=false,wroteKeys=false,wroteConfig=false
+      ++settingsRequest
+      try{
+        const launch={...saved,...pickGame(next.launch,gameLaunchKeys)}
+        if(Object.keys(patch).length){values=await invoke<Values>('save_settings',{dataDir,changes:patch});wroteGame=true}
+        else values=game
+        if(changedKeys){bindingsState=(await invoke<BindingsPayload>('save_bindings',{...paths,bindings})).bindings;wroteKeys=true}
+        else bindingsState=binds
+        config.launch=launch
+        await saveConfig()
+        wroteConfig=true
+        lib.selected=at
+        storeLibrary()
+      }catch(err){
+        lib.selected=previous
+        config.launch=saved
+        bindingsState=binds
+        values=game
+        const rollback:Promise<unknown>[]=[]
+        if(wroteGame)rollback.push(invoke('save_settings',{dataDir,changes:undo}))
+        if(wroteKeys)rollback.push(invoke('save_bindings',{...paths,bindings:binds}))
+        if(wroteConfig)rollback.push(saveConfig())
+        if((await Promise.allSettled(rollback)).some(r=>r.status==='rejected'))throw Error('Profile switch failed. Check settings.ini and bindings.ini before playing.')
+        throw err
+      }
+      if(stay){
+        game=values
+        binds=bindingsState!
+        active=captureGame(next.name,game,binds)
+        lib.items[at]=active
+        locked=false
+        box.inert=false
+        show()
+      }else finish()
+      settleXemfgMultiplier()
+      settingsSearch.stale()
+      renderPane()
+      void refreshSettings()
+      void refreshMfgStatus()
+      scheduleSetupRefresh()
+      setNotice('Game profile applied · '+next.name)
+    }
+    function fail(error:unknown){box.close();setNotice(String(error),true)}
+    box.addEventListener('click',event=>{
+      const b=(event.target as Element).closest('button')
+      if(!b||locked||b.form&&b.type==='submit')return
+      if(b.dataset.editName!=null){editName(b);return}
+      const op=b.dataset.op
+      if(b.dataset.profileId!=null){void apply(Number(b.dataset.profileId),true).catch(fail);return}
+      if(op==='import'||op==='share'){void transfer(op);return}
+      if(op==='done'){finish();return}
+      if(op==='back'){show();return}
+      if(!op)return
+      const deleting=op==='delete'
+      const caption=deleting?'Delete '+esc(active.name)+'?':op==='copy'?'Duplicate profile':'New game profile'
+      box.innerHTML='<form><h2>'+caption+'</h2>'+(deleting?'<p>Switch to another profile and remove this one?</p>':'<input class="input" placeholder="Profile name" aria-label="Profile name" maxlength="40" required>')+'<p role="alert"></p><footer><button type="button" class="btn" data-op="back">Cancel</button><button class="btn primary">'+(deleting?'Delete':'Save')+'</button></footer></form>'
+      const field=box.querySelector('input')
+      if(field){field.value=op==='copy'?active.name+' copy':'';field.select();field.focus()}
+      box.querySelector('form')!.onsubmit=e=>{
+        e.preventDefault()
+        try{
+          if(deleting){
+            const old=lib.selected
+            const target=old===0?1:0
+            void apply(target).then(()=>{lib.items.splice(old,1);lib.selected=0;storeLibrary()}).catch(fail);return
+          }
+          const name=field!.value.trim()
+          if(!name||lib.items.some(p=>p.name.toLowerCase()===name.toLowerCase())){box.querySelector('[role=alert]')!.textContent='Enter a unique name.';return}
+          const copy=structuredClone(active)
+          copy.name=name
+          if(op==='new'){copy.launch=pickGame(boot.defaultLaunch,gameLaunchKeys);copy.game=Object.fromEntries(Object.keys(active.game).map(k=>[k,'default']))}
+          void apply(lib.items.push(copy)-1).catch(fail)
+        }catch(error){fail(error)}
+      }
+    })
+    show()
+  }catch(error){box.close();setNotice(String(error),true)}
+}
+const favorites=new Set<string>(JSON.parse(localStorage.getItem('glass.quick')||'["engine","resolution","console","upscaler"]'))
+function quickField(k:string){
+  if(k==='engine'&&tab==='Play'){
+    const opts=renderSegmentedHtml('option','engine',config.launch.engine,[{label:'Classic',value:'classic'},{label:'Native',value:'native'}],getFieldDimState(k).disabled)
+    return '<div class="setting-row" data-row-key="engine"><div class="setting-info"><div class="setting-label-row"><span class="setting-label">Experimental: Native PC renderer</span></div></div><div class="setting-control-cell">'+opts+'</div></div>'
+  }
+  if(k==='display')return renderDisplaySelectorRow()
+  if(k==='renderScale')return renderRenderScaleRow(getFieldDimState('upscaler_mode'))
+  if(k==='padMenuChord')return renderPadChordRow()
+  return renderFieldByKey(k)
+}
+function groupRows(name:string,keys:string[]){
+  const rows=keys.map(quickField).join('')
+  return '<div class="adv-section"><h3 class="adv-section-title">'+esc(name)+'</h3><div class="flat-rows">'+(rows||'<p class="empty-state">No changes yet.</p>')+'</div></div>'
+}
+function addStars(host:HTMLElement){
+  for(const row of host.querySelectorAll<HTMLElement>('[data-row-key]')){
+    const key=row.dataset.rowKey!
+    if(['showPlaytime','allowDevUpdates','mfgUnlocker'].includes(key)||row.querySelector('.star-pin'))continue
+    const label=row.querySelector('.setting-label')
+    if(!label)continue
+    const on=favorites.has(key)
+    const hint=(on?'Remove from':'Add to')+' Quick settings'
+    label.insertAdjacentHTML('afterend','<button type="button" class="star-pin" aria-label="'+hint+'" title="'+hint+'" data-pin="'+esc(key)+'" aria-pressed="'+on+'"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2.7 14.94 8.66 21.5 9.62 16.75 14.25 17.87 20.8 12 17.7 6.13 20.8 7.25 14.25 2.5 9.62 9.06 8.66Z"/></svg></button>')
+  }
+}
+function sideTree(){
+  const heads:Values={graphics:'Graphics',interface:'Game',launcher:'System'}
+  const symbols=['edit','screen','scale','rays','sun','world','hud','sound','keys','launcher','folder','settings','console'].map(I)
+  return [{id:'modified',label:'Modified'},...settingsTabs].map(({id,label},i)=>
+    (heads[id]?'<h4>'+heads[id]+'</h4>':'')+'<button class="tree-button" data-settings-tab="'+id+'" aria-selected="'+(settingsTab===id)+'"><span aria-hidden="true">'+symbols[i]+'</span>'+esc(label)+'</button><div class="subtree" id="tree-'+id+'"><div></div></div>').join('')
+}
+function previewScaleCaption(mode: string) {
+  const caption=el('glass-count')
+  if(!caption || settingsTab!=='upscaling' || search.trim())return
+  const {sizes}=renderScaleReadout(mode)
+  const [drawn,output]=sizes.split(' → ')
+  const fg=settingValue('frame_generation')
+  const description=fg==='off'||fg==='default'?'Frame generation off':formatChoiceLabel(fg)+' frame generation'
+  caption.innerHTML=(output?esc(drawn.replace('×',' × '))+' '+I('arrowRight')+' <strong>'+esc(output.replace('×',' × '))+'</strong> <em>·</em> ':'')+esc(description)
+}
+function decorateSettings(host:HTMLElement){
+  addStars(host)
+  const scroll=el('glass-scroll')!,tree=el('tree-'+settingsTab)!
+  const heads=[...host.querySelectorAll<HTMLElement>('.adv-section-title')].filter(h=>!h.closest('details:not([open])'))
+  const buttons=heads.map((h,i)=>'<button data-group="'+i+'">'+esc(h.textContent!.trim())+'</button>').join('')
+  if(tree.firstElementChild!.innerHTML!==buttons)tree.firstElementChild!.innerHTML=buttons
+  const heading=el('glass-section')!
+  const changed=heading.dataset.section!==settingsTab
+  heading.dataset.section=settingsTab
+  heading.textContent=search.trim()?'Search results':settingsTabs.find(a=>a.id===settingsTab)?.label||'Modified'
+  const count=host.querySelectorAll('.setting-row').length
+  el('glass-count')!.textContent=(count?count+' settings':'')+(heads.length?'  ·  '+heads.length+' groups':'')
+  previewScaleCaption(settingValue('upscaler_mode'))
+  if(changed){
+    scroll.scrollTop=0
+    tree.previousElementSibling?.scrollIntoView({block:'nearest'})
+    if (heading.dataset.entered) fadeIn(host)
+    heading.dataset.entered='true'
+  }
+  const names=[...tree.querySelectorAll('button')]
+  let frame=0,last=-1
+  const sync=()=>{
+    frame=0
+    if(!heads.length||!scroll.isConnected)return
+    const start=scroll.getBoundingClientRect().top+48
+    let at=0
+    for(let i=1;i<heads.length;i++)if(heads[i].getBoundingClientRect().top<=start)at=i
+    if(scroll.scrollTop>1&&scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<3)at=heads.length-1
+    if(last===at)return
+    names.forEach((b,i)=>{b.classList.toggle('current',i===at);heads[i].classList.toggle('current',i===at)})
+    tree.style.setProperty('--pin',names[at].offsetTop+names[at].offsetHeight/2-9+'px')
+    last=at
+  }
+  scroll.onscroll=()=>{if(!frame)frame=requestAnimationFrame(sync)}
+  tree.onclick=e=>{
+    const button=(e.target as Element).closest('button')
+    if(!button)return
+    const h=heads[Number(button.dataset.group)]
+    const target=h.getBoundingClientRect().top-scroll.getBoundingClientRect().top+scroll.scrollTop-10
+    scroll.scrollTo({top:target,behavior:glassSpeed()?'smooth':'instant'})
+    const card=h.parentElement?.querySelector<HTMLElement>('.flat-rows')||h.parentElement
+    if(card && glassSpeed() && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+      card.getAnimations().filter(a=>a.id==='group-pulse').forEach(a=>a.cancel())
+      const shadow=getComputedStyle(card).boxShadow
+      const base=shadow==='none'?'':shadow+', '
+      const clear=base+'inset 0 0 0 0 transparent, inset 0 0 18px transparent'
+      const lit=base+'inset 0 0 0 2px var(--accent), inset 0 0 18px color-mix(in srgb,var(--accent) 32%,transparent)'
+      card.animate([{boxShadow:clear},{boxShadow:lit,offset:.46},{boxShadow:clear}],{duration:760,id:'group-pulse'})
+    }
+  }
+  requestAnimationFrame(sync)
+}
+function glassSpeed(){return Number(localStorage.getItem('glass.speed')??50)}
+function fadeIn(target:HTMLElement){
+  target.getAnimations().filter(a=>a.id==='glass-enter').forEach(a=>a.cancel())
+  if(glassSpeed()&&!matchMedia('(prefers-reduced-motion: reduce)').matches)target.animate([{translate:'0 -5px'},{translate:'none'}],{duration:300-glassSpeed()*2.1,easing:'ease-out',id:'glass-enter'})
+}
+function animatePane(){const pane=el('pane');if(pane)fadeIn(pane)}
+function homeChecks(){
+  const checks=setupChecks.filter(c=>['bad','warn'].includes(c.status))
+  const caption=setupChecks.length?checks.length+' recommendation'+(checks.length===1?'':'s'):'PC Setup'
+  return '<div class="cardTop"><h2>'+caption+'</h2><small>'+esc(compactGpuName(hardware?.gpu)||'')+'</small></div>'+
+    (checks.length?checks.slice(0,2).map(c=>'<div class="tip">'+I(c.id==='gpu'?'gpu':'setup')+'<div><strong>'+esc(c.title)+'</strong><p>'+esc(c.detail)+'</p></div></div>').join(''):
+    '<p>'+(setupChecks.length?'All recommended checks have passed.':'Open PC Setup to check this PC.')+'</p>')+
+    '<button class="textlink" data-tab="Setup">'+I('arrowRight')+(checks.length?'Review recommendations':'View checks')+'</button>'
+}
+function glassHome(){
+  const link=(key:string,icon:string,label:string)=>'<button class="community" data-action="open-link" data-link="'+key+'">'+I(icon)+label+'<span aria-hidden="true">↗</span></button>'
+  const presets=PALETTE_PRESETS.map(p=>{
+    const t=p.tokens
+    return '<button class="theme-chip" data-preset="'+esc(p.id)+'" aria-pressed="'+(p.id===detectActivePreset(config.theme))+'"><span style="background:linear-gradient(125deg,'+t.bg+' 42%,'+t.accent+' 43% 68%,'+t.ok+' 69%)"></span>'+esc(p.name)+'</button>'
+  }).join('')
+  return `<article class="welcome frost landing"><div class="chromeLogo"><img src="${tequilaLogoUrl}" draggable="false" alt="Tequila"></div>
+  <div class="homeLinks"><button class="start" data-tab="Play">${I('play')}Go to Play</button>${link('fluxer','chat','Fluxer')}${link('bmc','kofi','Buy Me a Coffee')}</div></article>
+  ${updateBannerHtml}
+  <div class="homeGrid"><section><h3>Changelog</h3><article class="panel homeCard">
+  <div class="cardTop"><h2>v${esc(boot.appVersion)}</h2><time>2026-12-31</time></div>
+  <ul class="highlights"><li><strong>Automatic shader refresh</strong><p>Native rebuilds the shader pack on the next launch. Classic refreshes changed programs automatically.</p></li>
+  <li><strong>Texture streaming</strong><p>Native adjusts texture creation on slower frames and prioritizes textures the game is waiting for.</p></li>
+  <li><strong>Vehicle and world geometry</strong><p>Classic and Native now leave mesh packing off by default.</p></li></ul>
+  <div class="historyLinks"><button class="textlink" data-glass="history">All release notes ${I('arrowRight')}</button></div></article></section>
+  <div><section><h3>PC Setup</h3><article class="panel homeCard" id="home-checks">${homeChecks()}</article></section>
+  <section><h3>Appearance</h3><article class="panel homeCard"><div class="presets">${presets}</div><button class="textlink" data-glass="studio">${I('edit')} Palette Studio</button></article></section></div></div>`
+}
+
+function showChangelog(){
+  const box=document.createElement('dialog')
+  box.className='glass-dialog history-dialog'
+  const releases=changelog.split(/^## /m).slice(1)
+  box.innerHTML='<header><h2>Changelog</h2><button class="btn sm">Done</button></header><div class="history-body"><nav>'+releases.map((v,i)=>'<button data-version="'+i+'">'+esc(v.split(' ')[0])+'</button>').join('')+'</nav><article></article></div>'
+  const show=(i:number)=>{
+    const panel=box.querySelector('article')!
+    panel.innerHTML=esc(releases[i]).replace(/^(.+?)\n/,'<h2>$1</h2>').replace(/^### (.+)$/gm,'<h3>$1</h3>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replaceAll('`','')
+    panel.scrollTop=0
+    box.querySelectorAll<HTMLElement>('[data-version]').forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)))
+  }
+  box.onclick=e=>{
+    const b=(e.target as HTMLElement).closest('button')
+    if(b?.dataset.version)show(+b.dataset.version)
+    else if(b||e.target===box)box.close()
+  }
+  box.onclose=()=>box.remove()
+  document.body.append(box);box.showModal();show(0)
+}
+const platformNames:Values={AMD:'AMD Radeon', Intel:'Intel', NVIDIA:'NVIDIA RTX', Core:'Core components', Tools:'Tools & compatibility'}
+function runtimeGroup(id:string){
+  if(/fsr|fidelity|amd/.test(id))return 'AMD'
+  if(/xess|xefg/.test(id)&&!id.includes('dlss'))return 'Intel'
+  if(/dlss|streamline|nvidia/.test(id)&&!id.includes('to-'))return 'NVIDIA'
+  return ['sdl','agility'].includes(id)?'Core':'Tools'
+}
+const rails:Record<string,string[][]>={
+  Setup:[['Overview','setup'],['Recommended','spark'],['Passed','check'],['Info','info']],
+  Runtimes:[['All runtimes','runtimes'],['Installed','shieldCheck'],['Available','download'],['AMD','amd'],['NVIDIA','gpu'],['Intel','chip'],['Core components','cube'],['Tools','settings']],
+  Mods:[['My mods','mods'],['Enabled','check'],['Disabled','stop']],
+  Marketplace:[['Browse all','market'],['Installed','check'],['Updates','refresh'],['Manage sources','folder']],
+  Trophies:[['All trophies','trophies'],['Unlocked','shieldCheck'],['Locked','dot']],
+  Console:[['All events','console'],['Game','play'],['Shaders','shaders'],['Launcher','screen'],['Runtimes','runtimes']]
+}
+const filters:Record<string,{index:number,query:string}>={}
+function pageHeading(title:string,caption:string){
+  return '<header class="glass-title"><div><h2>'+esc(title)+'</h2><small>'+esc(caption)+'</small></div></header>'
+}
+function disclosure(label:string,content:Element){
+  const fold=document.createElement('details')
+  fold.className='card utility-fold'
+  fold.innerHTML='<summary>'+I('right')+esc(label)+'</summary>'
+  content.replaceWith(fold)
+  fold.append(content)
+  return fold
+}
+function decoratePane(pane:HTMLElement){
+  if(tab==='Play'&&el('quick-graphics-body'))addStars(el('quick-graphics-body')!)
+  const page=tab, labels=rails[page]
+  const main=pane.firstElementChild as HTMLElement
+  if(!labels||!main)return
+  main.classList.add('glass-scroll','preview-page')
+  const title=page==='Setup'?'PC Setup':page
+  const state=filters[page]??={index:0,query:''}
+  const all=<T extends HTMLElement=HTMLElement>(s:string)=>Array.from(main.querySelectorAll<T>(s))
+  const one=(s:string)=>main.querySelector<HTMLElement>(s)
+  const count=setupChecks.filter(c=>['bad','warn'].includes(c.status)).length
+  const device=compactGpuName(hardware?.gpu)||'Graphics adapter'
+  const runtimes=all('#runtime-list .runtime-row')
+  const installed=(r:Element)=>!!r.querySelector('.verify-badge:is([data-status=Verified],[data-status=Installed])')
+  const platform=['','','','AMD','NVIDIA','Intel','Core','Tools']
+  const totals=labels.map((_,i)=>runtimes.filter(r=>i===0||(i===1?installed(r):i===2?!installed(r):r.closest('[data-platform]')?.getAttribute('data-platform')===platform[i])).length)
+  const heading=(name:string,detail:string)=>main.insertAdjacentHTML('afterbegin',pageHeading(name,detail))
+  if(page==='Setup'||page==='Runtimes'){
+    const top=one('.runtimes-header-bar')!
+    top.className='view-tools'
+    const tools=one('.runtimes-top-actions')!
+    const copy=one('[data-action="copy-runtime-dir"]')
+    if(copy){copy.classList.remove('icon-only');copy.append('Copy path');tools.insertBefore(copy,tools.lastElementChild)}
+    top.replaceChildren(tools)
+    if(page==='Setup'){
+      heading('PC setup',device+'  ·  '+(setupLoading?'Checking…':setupChecks.length?count+' to look at':'Not checked'))
+      top.insertAdjacentHTML('afterbegin','<span>'+I('gpu')+' '+esc(device)+'</span>')
+      const headers=all(':scope > .runtimes-header-bar')
+      const files=document.createElement('section')
+      files.className='card migrations'
+      if(headers.length){
+        headers[0].before(files)
+        files.insertAdjacentHTML('beforebegin','<h3 class="adv-section-title">Files & migration</h3>')
+      }
+      for(const h of headers){
+        const body=h.nextElementSibling
+        if(!body?.matches('.card'))continue
+        const part=document.createElement('details')
+        const summary=document.createElement('summary')
+        summary.innerHTML=I('right')
+        h.className='file-heading'
+        summary.append(h)
+        body.classList.remove('card')
+        body.classList.add('file-body')
+        part.append(summary,body)
+        files.append(part)
+        if(body.querySelector('[aria-live],.error')||body.querySelector('input:focus'))part.open=true
+      }
+    }else{
+      heading('All runtimes',totals[1]+' installed  ·  '+totals[2]+' available')
+      for(const row of runtimes){
+        const info=row.querySelector('.runtime-info')!
+        const actions=row.querySelector('.runtime-actions')!
+        const btn=document.createElement('button')
+        btn.className='reveal-runtime';btn.innerHTML=I('right')
+        btn.title='Show runtime details'
+        btn.setAttribute('aria-expanded','false')
+        btn.onclick=()=>btn.setAttribute('aria-expanded',String(row.classList.toggle('expanded')))
+        info.addEventListener('click',e=>{if(!(e.target as Element).closest('a,button,input'))btn.click()})
+        info.before(btn)
+        const extras=document.createElement('div')
+        extras.className='runtime-extras'
+        for(const node of row.querySelectorAll('.runtime-files-note,[data-runtime=import],[data-open-runtime-folder]'))extras.append(node)
+        if(extras.childElementCount)actions.after(extras)
+      }
+    }
+  }
+  if(page==='Mods'){
+    const tools=one('.v-tools'), count=one('.v-count')
+    heading('Mods',activeName()+' · '+(count?.lastElementChild?.textContent||modsPage.summary()))
+    const empty=!!one('[data-work=page][data-id=Installed][aria-pressed=true]')&&!one('[data-vtoggle]')
+    if(empty&&tools&&count){
+      const section=document.createElement('section')
+      section.className='card sourceEmpty'
+      section.innerHTML='<span class="marketGlyph">'+I('mods')+'</span><h2>No mods yet</h2><p>Only install mods from sources you trust.</p><div class="toolRow"></div>'
+      const row=section.lastElementChild!
+      for(const [a,i,name] of [['mods-add','upload','Add files…'],['mods-add-folder','folder','Add folder']]){
+        const b=one('[data-action="'+a+'"]')
+        if(b){b.innerHTML=I(i)+name;row.append(b)}
+      }
+      row.insertAdjacentHTML('beforeend','<button class="btn" data-tab="Marketplace">'+I('market')+' Browse marketplace</button>')
+      one('.v-toolbar')?.after(section)
+    }
+    const nav=one('.v-nav')
+    if(nav){
+      const more=disclosure('Mod manager tools',nav)
+      more.open=!one('[data-work=page][data-id=Installed][aria-pressed=true]')
+      if(!more.open)main.append(more)
+    }
+    const refresh=one('[data-action="mods-refresh"]')
+    if(refresh)refresh.append(' Refresh')
+    const folder=one('[data-action="mods-folder"]')
+    if(folder&&tools&&refresh)tools.insertBefore(folder,refresh)
+    if(empty){
+      const more=one('.utility-fold')
+      for(const node of all(':scope > .v-trust,:scope > .v-list'))more?.append(node)
+    }
+  }
+  if(page==='Marketplace'&&!one('.market-welcome'))heading('Marketplace',activeName())
+  if(page==='Trophies'){
+    const progress=one('.trophies-bar')
+    const got=Number(progress?.getAttribute('aria-valuenow')),total=Number(progress?.getAttribute('aria-valuemax'))
+    heading('Trophies',trophiesPage.summary()+(total?'  ·  '+Math.round(got/total*100)+'% complete':''))
+    const head=one('.trophies-head')
+    if(head)disclosure('Trophy display',head)
+    const buttons=all('[data-trophy-filter]')
+    state.index=Math.max(0,buttons.findIndex(b=>b.getAttribute('aria-pressed')==='true'))
+    one('.trophies-grid')?.insertAdjacentHTML('beforebegin','<h3 class="adv-section-title">'+labels[state.index][0]+'</h3>')
+  }
+  if(page==='Console'){
+    heading('Console',logLines.length+' events')
+    const clear=one('[data-action="clear-logs"]')
+    if(clear){clear.innerHTML=I('clearShaders')+'Clear log';one('.sectionbar')?.append(clear)}
+  }
+  const sidebar=document.createElement('aside')
+  sidebar.className='glass-side filter-side'
+  const jump=page==='Mods'?'Marketplace':page==='Marketplace'?'Mods':''
+  sidebar.innerHTML='<h2>'+title+'</h2><label class="rail-search">'+I('search')+'<input type="search" aria-label="Search '+title+'" placeholder="Search '+title.toLowerCase()+'"><kbd>/</kbd></label><nav class="glass-tree">'+
+    labels.map(([label,icon],i)=>(page==='Runtimes'&&i===3?'<h4>By platform</h4>':'')+'<button class="tree-button" data-rail="'+i+'"><span>'+I(icon)+'</span>'+label+(page==='Runtimes'?'<b>'+totals[i]+'</b>':'')+'</button>').join('')+
+    (jump?'<h4>Library</h4><button class="tree-button" data-tab="'+jump+'"><span>'+I(jump==='Mods'?'mods':'market')+'</span>'+(jump==='Mods'?'My mods':'Browse marketplace')+'</button>':'')+'</nav>'+deviceCard()
+  main.before(sidebar)
+  const input=sidebar.querySelector('input')!
+  const original=one(page==='Mods'?'#v-filter':'#market-search') as HTMLInputElement|null
+  if(original&&(page==='Mods'||page==='Marketplace')){
+    original.closest('label,.market-search')?.classList.add('filter-away')
+    state.query=original.value
+  }
+  input.value=state.query
+  const none=document.createElement('p')
+  none.className='empty-state'
+  none.textContent='No matching items'
+  const checkCard=page==='Setup'?one('[aria-label="PC checks"]'):null
+  ;(checkCard||main).append(none)
+  const apply=()=>{
+    const n=state.index,q=state.query.trim().toLowerCase()
+    sidebar.querySelectorAll('[data-rail]').forEach((b,i)=>b.setAttribute('aria-selected',String(n===i)))
+    let seen=0,total=0
+    const test=(e:HTMLElement,pass:boolean)=>{
+      const show=pass&&(!q||e.textContent?.toLowerCase().includes(q))
+      e.classList.toggle('filter-away',!show)
+      if(show)seen++
+      total++
+    }
+    if(page==='Setup'){
+      for(const r of all('.setup-row'))test(r,[true,['bad','warn'].includes(r.dataset.status||''),r.dataset.status==='ok',r.dataset.status==='info'][n])
+      none.textContent=q?'No checks match your search.':n===3?'No informational checks for this PC.':n===1?'No recommendations for this PC.':'No matching checks.'
+      for(const r of all(':scope > :not(.glass-title,.view-tools,[aria-label="PC checks"],.empty-state)'))r.classList.toggle('filter-away',!!(n||q))
+    }else if(page==='Runtimes'){
+      one('.glass-title h2')!.textContent=q?'Search results':labels[n][0]
+      for(const r of runtimes)test(r,n===0||(n===1?installed(r):n===2?!installed(r):r.closest<HTMLElement>('[data-platform]')?.dataset.platform===platform[n]))
+      for(const group of all('[data-platform]'))group.hidden=!group.querySelector('.runtime-row:not(.filter-away)')
+    }else if(page==='Mods'){
+      for(const row of all('[data-match]')){
+        const box=row.querySelector<HTMLInputElement>('[data-vtoggle],[data-vise]')
+        test(row,!n||!!box&&box.checked===(n===1))
+      }
+    }else if(page==='Trophies')for(const row of all('.trophy'))test(row,true)
+    else if(page==='Console')for(const row of all('.log-row'))test(row,logMatch(row,n))
+    none.hidden=!(total&&!seen)
+    if(page==='Marketplace'&&!original){
+      if(n||q){none.hidden=false;none.textContent='No mod sources added yet.'}
+      one('.market-welcome')?.classList.toggle('filter-away',!!(n||q))
+    }
+    if(page==='Mods'){
+      const empty=one('.sourceEmpty')
+      empty?.classList.toggle('filter-away',!!(n||q))
+      if(empty&&(n||q)&&!seen)none.hidden=false
+    }
+  }
+  input.oninput=()=>{
+    state.query=input.value
+    if(original&&original.value!==input.value){original.value=input.value;original.dispatchEvent(new Event('input',{bubbles:true}))}
+    apply()
+  }
+  sidebar.onclick=e=>{
+    const button=(e.target as Element).closest<HTMLElement>('[data-rail]')
+    if(!button)return
+    const n=Number(button.dataset.rail)
+    if(page==='Marketplace'&&n===3){const b=document.createElement('button');b.dataset.market='sources';void marketPage.click(b);return}
+    state.index=n
+    input.value=''
+    input.oninput!(new Event('input'))
+    if(page==='Trophies')all('button[data-trophy-filter]')[n]?.click()
+    if(page==='Marketplace'){
+      const view=all('button[data-market=view]')[n]
+      if(view)view.click()
+      else if(n){none.hidden=false;none.textContent=n===1?'No installed marketplace mods.':'No updates available.'}
+    }
+    if(page==='Mods')one('[data-work=page][data-id=Installed][aria-pressed=false]')?.click()
+    main.scrollTop=0
+  }
+  apply()
+}
+function logMatch(row:HTMLElement,n:number){
+  return !n||(n<=2?row.dataset.category===(n===1?'game':'shaders'):n===3?row.dataset.source==='system':/runtime|dlss|fidelityfx|xess|streamline/i.test(row.textContent||''))
+}
+// Use the slider's existing input/change handlers for dragging and typing alike.
+function editRangeValue(field:HTMLInputElement){
+  const slider=field.parentElement?.querySelector<HTMLInputElement>('input[type=range]')
+  if(!(slider instanceof HTMLInputElement)||slider.type!=='range'||slider.disabled)return
+  const key=slider.dataset.slider
+  // Several game sliders store a step index instead of the displayed value.
+  const step=key==='upscaler_sharpening' ? 0.1 :
+    key && ['audio_volume','neural_rendering_scale','yellow_filter','nr_intensity','nr_structure','nr_tone','nr_color_tone'].includes(key) ? 5 : 1
+  const offset=key==='color_temperature' ? -100 : 0
+  const start=key==='darkening_strength' && slider.valueAsNumber<0 ? '' :
+    String(Number((slider.valueAsNumber*step+offset).toFixed(2)))
+  const label=field.value
+  let cancel=false,dirty=false
+  field.style.width=field.offsetWidth+'px'
+  field.value=start
+  field.select()
+  field.oninput=()=>{dirty=true}
+  field.onkeydown=e=>{
+    e.stopPropagation()
+    if(e.isComposing || (e.key!=='Enter' && e.key!=='Escape'))return
+    e.preventDefault()
+    cancel=e.key==='Escape'
+    field.blur()
+  }
+  field.onblur=()=>{
+    field.onblur=field.oninput=field.onkeydown=null
+    const text=field.value.trim().replace(/[°%]$/,'').trim().replace(',','.')
+    field.style.removeProperty('width')
+    field.value=label
+    if(cancel||!dirty||slider.disabled||!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(text))return
+    const index=Math.round((Number(text)-offset)/step)
+    const min=key==='darkening_strength'?0:Number(slider.min)
+    slider.value=String(Math.max(min,Math.min(Number(slider.max),index)))
+    slider.dispatchEvent(new Event('input',{bubbles:true}))
+    slider.dispatchEvent(new Event('change',{bubbles:true}))
+  }
+}
+
+function glassScale(current:string){
+  const n=Math.round((current==='auto'?appliedZoom||1:Number(current))*100)
+  return '<button class="btn sm" data-glass="auto" aria-pressed="'+(current==='auto')+'">Auto</button>'+range('scale',n,75,150,'Interface size')
+}
+function updateGlassRange(slider:HTMLInputElement){
+  const track=slider.parentElement
+  const readout=track?.nextElementSibling
+  if(readout instanceof HTMLInputElement && document.activeElement!==readout)readout.value=slider.value+'%'
+  track?.style.setProperty('--p',100*(slider.valueAsNumber-Number(slider.min))/(Number(slider.max)-Number(slider.min))+'%')
+}
+function range(key:string,n:number,min:number,max:number,name:string){
+  return '<div class="g-range"><span class="rangeTrack" style="--p:'+100*(n-min)/(max-min)+'%"><input type="range" min="'+min+'" max="'+max+'" aria-label="'+name+'" value="'+n+'" data-glass-range="'+key+'"><i aria-hidden="true"></i></span><input type="text" data-range-value aria-label="'+name+' value" inputmode="numeric" maxlength="8" value="'+n+'%"></div>'
+}
+function glassPreferences(motion=false){
+  const row=(name:string,help:string,ctrl:string)=>'<div class="setting-row"><div class="setting-info"><div class="setting-label-row"><span class="setting-label">'+name+'</span></div><p class="setting-desc">'+help+'</p></div><div class="setting-control-cell">'+ctrl+'</div></div>'
+  if(motion)return (
+    row('Animation speed','Set to 0% to turn off interface animations.',range('speed',glassSpeed(),0,100,'Animation speed'))+
+    row('Launcher intro','Play the logo animation on startup.','<label class="switch"><input id="glass-intro" type="checkbox" '+(localStorage.getItem('glass.intro')!=='0'?'checked':'')+'><span class="switch-track"></span></label>')+
+    '')
+  return '<div class="adv-section"><h3 class="adv-section-title">Wallpaper</h3><div class="flat-rows">'+
+    row('Wallpaper','Choose a JPG, PNG, WebP or AVIF image up to 32 MB.','<input id="wall-file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden><button class="btn sm" data-glass="browse">Browse…</button><button class="btn sm" data-glass="default-wall">Default</button>')+
+    row('Image fit','Fill crops the edges. Fit shows the entire picture.','<div class="segmented">'+['Fill','Fit'].map(name=>'<button class="seg-btn" data-wall-fit="'+name+'" aria-pressed="'+((localStorage.getItem('glass.fit')||'Fill')===name)+'">'+name+'</button>').join('')+'</div>')+
+    row('Wallpaper dimming','Fade the wallpaper into the theme background.',range('dim',Number(localStorage.getItem('glass.dim')||0),0,100,'Wallpaper dimming'))+
+    '</div></div>'
+}
+let objectUrl=''
+async function wallpaper(file?:File|null){
+  if(file){
+    if(file.size>32*1024*1024||!['image/png','image/jpeg','image/webp','image/avif'].includes(file.type))throw Error('Choose a supported image up to 32 MB.')
+    const image=await createImageBitmap(file);image.close()
+  }
+  const image=await new Promise<Blob|undefined>((resolve,reject)=>{
+    const req=indexedDB.open('glass-wall',1)
+    req.onupgradeneeded=()=>req.result.createObjectStore('images')
+    req.onerror=()=>reject(req.error)
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction('images',file===undefined?'readonly':'readwrite'),images=tx.objectStore('images')
+      if(file)images.put(file,'shared')
+      if(file===null)images.delete('shared')
+      const r=images.get('shared')
+      tx.oncomplete=()=>{db.close();resolve(r.result)}
+      tx.onabort=()=>{db.close();reject(tx.error)}
+    }
+  })
+  if(objectUrl)URL.revokeObjectURL(objectUrl)
+  objectUrl=image?URL.createObjectURL(image):''
+  document.querySelector<HTMLElement>('.teq-cinema-stage')!.style.backgroundImage='url("'+(objectUrl||cinemaStageUrl)+'")'
+  document.documentElement.classList.toggle('has-wall',!!image)
+}
+function glassParams(){
+  const r=document.documentElement
+  r.style.setProperty('--wall-fit',localStorage.getItem('glass.fit')==='Fit'?'contain':'cover')
+  r.style.setProperty('--wall-alpha',String(1-Number(localStorage.getItem('glass.dim')||0)/100))
+  r.style.setProperty('--ease-time',(310-2.5*glassSpeed())+'ms')
+  r.classList.toggle('no-glass-motion',!glassSpeed())
+}
+function wireGlass(){
+  for(const item of TABS) el('tab-'+item.id)?.setAttribute('aria-label',item.label)
+  glassParams()
+  void wallpaper().catch(e=>setNotice(String(e),true))
+  app.addEventListener('click',e=>{
+    const b=(e.target as Element).closest('button')
+    if(!b)return
+    if(b.dataset.pin){
+      const k=b.dataset.pin
+      if(favorites.has(k))favorites.delete(k);else favorites.add(k)
+      localStorage.setItem('glass.quick',JSON.stringify([...favorites]))
+      if(tab==='Play')updateQuickGraphics()
+      else{
+        b.setAttribute('aria-pressed',String(favorites.has(k)))
+        b.title=(favorites.has(k)?'Remove from':'Add to')+' Quick settings'
+        b.setAttribute('aria-label',b.title)
+      }
+    }
+    // Store the preference only. The launcher host will choose the UI.
+    if(b.dataset.launcherUi){
+      localStorage.setItem('tequila.launcherUi',b.dataset.launcherUi)
+      b.parentElement?.querySelectorAll('[data-launcher-ui]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))
+    }
+    if(b.dataset.wallFit){localStorage.setItem('glass.fit',b.dataset.wallFit);glassParams();b.parentElement?.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(b===x)))}
+    switch(b.dataset.glass){
+      case 'versions':openVersionRollback();break
+      case 'history':showChangelog();break
+      case 'studio':setPaletteOpen(true);break
+      case 'profiles':void openProfiles().catch(error=>setNotice(String(error),true));break
+      case 'browse':el('wall-file')?.click();break
+      case 'default-wall':void wallpaper(null).catch(e=>setNotice(String(e),true));break
+      case 'auto':writeUiScale('auto');void applyUiScale().then(()=>{if(tab==='Settings')drawSettingsTabContent()});break
+    }
+  })
+  // Smooth taps and keyboard steps. During a drag, follow native input immediately.
+  app.addEventListener('pointerdown',e=>{
+   const input=e.target;
+   if(!(input instanceof HTMLInputElement)||!input.matches('.rangeTrack input:enabled')||e.button!==0)return;
+   const track=input.parentElement!;
+   const controller=new AbortController(),options={signal:controller.signal};
+   function end(ev:Event){
+     if(ev instanceof PointerEvent&&ev.pointerId!==e.pointerId)return;
+     track.classList.remove('dragging');controller.abort()
+   }
+   window.addEventListener('pointermove',ev=>{
+     if(ev.pointerId===e.pointerId&&Math.abs(ev.clientX-e.clientX)>2)track.classList.add('dragging')
+   },options);
+   for(const type of ['pointerup','pointercancel','blur'])window.addEventListener(type,end,options)
+  });
+  app.addEventListener('focusin',e=>{
+    if(e.target instanceof HTMLInputElement && e.target.hasAttribute('data-range-value'))editRangeValue(e.target)
+  })
+  app.addEventListener('input',e=>{
+    const field=e.target as HTMLInputElement
+    const key=field.dataset.glassRange
+    if(!key)return
+    updateGlassRange(field)
+    if(key!=='scale'){localStorage.setItem('glass.'+key,field.value);glassParams()}
+  })
+  app.addEventListener('change',e=>{
+    const field=e.target as HTMLInputElement
+    if(field.id==='wall-file'&&field.files?.length)void wallpaper(field.files[0]).catch(e=>setNotice(String(e),true))
+    if(field.id==='glass-intro')localStorage.setItem('glass.intro',field.checked?'1':'0')
+    if(field.dataset.glassRange==='scale'){
+      writeUiScale(String(field.valueAsNumber/100))
+      field.closest('.setting-row')?.querySelector('button')?.setAttribute('aria-pressed','false')
+      void applyUiScale()
+    }
+  })
+  const halo=document.createElement('div'),tip=document.createElement('div')
+  halo.id='glow-cursor';tip.id='glass-tip';tip.setAttribute('role','tooltip')
+  document.body.append(halo,tip)
+  let timer=0,frame=0,x=0,y=0
+  function hide(){clearTimeout(timer);tip.hidden=true}
+  hide()
+  document.addEventListener('pointermove',e=>{
+    x=e.clientX;y=e.clientY
+    if(!frame)frame=requestAnimationFrame(()=>{frame=0;halo.style.transform='translate3d('+x+'px,'+y+'px,0)';halo.hidden=false})
+  },{passive:true})
+  document.addEventListener('pointerover',e=>{
+    hide()
+    const item=(e.target as Element).closest<HTMLElement>('[title],[data-glass-tip]')
+    if(!item)return
+    if(item.title){item.dataset.glassTip=item.title;item.removeAttribute('title')}
+    timer=window.setTimeout(()=>{
+      if(!item.isConnected||!item.matches(':hover'))return
+      tip.textContent=item.dataset.glassTip||''
+      tip.hidden=!tip.textContent
+      tip.style.left=Math.max(10,Math.min(innerWidth-tip.offsetWidth-12,x+10))+'px'
+      tip.style.top=(y+tip.offsetHeight+32>innerHeight?y-tip.offsetHeight-10:y+20)+'px'
+    },480)
+  },true)
+  document.addEventListener('pointerdown',hide,true)
+  document.addEventListener('scroll',hide,true)
+  document.documentElement.addEventListener('pointerleave',()=>{hide();halo.hidden=true})
 }
 
 void main().catch(error => setNotice(error, true))
