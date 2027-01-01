@@ -157,6 +157,7 @@ export const nativeOnlyFields: string[] = [
   'preload_workers',
   'mip_bias',
   'leave_out',
+  'menu_key',
   'nvapi_cvv',
   'hud_scale',
   'panel_side',
@@ -988,6 +989,7 @@ export const cameraFields: string[] = [
 /** F10 menu, F9 performance overlay & HUD controls shown under Game & Paths. */
 export const interfaceOverlayFields: string[] = [
   'f10_style',
+  'menu_key',
   'perfOverlay',
   'overlay_mode',
   'overlay_key',
