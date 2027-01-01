@@ -1365,8 +1365,8 @@ fn tell(ngx: &Ngx, list: &ID3D12GraphicsCommandList7, f: &Feature, told: &Told) 
     evaluation_result(said, f.accepted, f.rays)
 }
 
-/// What Ray Reconstruction is told on top of that. `paths`: where the light of the picture is VIPT's; `turned`: it was not so of the one before.
-fn tell_guides(f: &Feature, found: &rr::Found, guides: &rr::Guides, (paths, turned): (Option<&vipt::guides::Told>, bool), evaluate: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+/// What Ray Reconstruction is told on top of that. `paths`: where the light of the picture is VIPT's.
+fn tell_guides(f: &Feature, found: &rr::Found, guides: &rr::Guides, paths: Option<&vipt::guides::Told>, evaluate: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let map = Map(f.params as *mut Params);
     let names = [c"DLSS.Input.DiffuseAlbedo", c"DLSS.Input.SpecularAlbedo", c"GBuffer.Normals", c"DLSSD.SpecularHitDistance"];
     names.iter().zip(&guides.surfaces).for_each(|(name, guide)| map.resource(name, guide.as_raw()));
@@ -1376,8 +1376,8 @@ fn tell_guides(f: &Feature, found: &rr::Found, guides: &rr::Guides, (paths, turn
         paths.names.iter().for_each(|(name, texture)| map.resource(name, texture.as_raw()));
         // (With how far these rays went and the camera it finds itself how mirrored things move.)
         map.resource(c"GBuffer.SpecularMvec", std::ptr::null_mut());
-    } else if turned {
-        // (A name keeps what it was given last.)
+    } else if vipt::seen() {
+        // (A name keeps what it was given last, and that is gone soon after. Each time: a picture that came to nothing may have been the first without.)
         map.resource(vipt::guides::RESPONSE, std::ptr::null_mut());
     }
     // (It reads them during the call.)
@@ -1769,7 +1769,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                     numbers: &numbers,
                     reset: turned,
                 };
-                let told = tell_guides(f, found, &guides, (paths.as_ref(), turned), || tell(ngx, list, f, &told));
+                let told = tell_guides(f, found, &guides, paths.as_ref(), || tell(ngx, list, f, &told));
                 sharpen::finish(&renderer.device, list, prepared.as_ref(), &out, told.is_ok());
                 done = Some(told);
             };
@@ -1910,7 +1910,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                     let f = asked.rays.as_ref().ok_or("it is not made")?;
                     let turned = std::mem::replace(&mut asked.of_paths, paths.is_some()) != paths.is_some();
                     let (colour, mask) = paths.as_ref().map_or((source, guides.mask), |p| (&p.colour, Some(&p.mask)));
-                    tell_guides(f, found, &guides, (paths.as_ref(), turned), || make(f, asked.last != Some(true) || raw::begins() || turned, mask, colour))
+                    tell_guides(f, found, &guides, paths.as_ref(), || make(f, asked.last != Some(true) || raw::begins() || turned, mask, colour))
                 })();
                 match made {
                     Ok(()) => {

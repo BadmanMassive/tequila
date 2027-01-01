@@ -156,6 +156,40 @@ fn off_by_the_key_it_can_come_back_at_once() {
     assert!(COMPARES >= Duration::from_secs(30));
 }
 
+/// Turned off, its memory goes only behind the last list that can use it: also one that was begun after it was taken away, by a recorder that had it
+/// already, or by NVIDIA's call for the picture.
+#[test]
+fn what_goes_outlives_every_list_recorded_with_it() {
+    let began = Instant::now();
+    let at = |ms| began + Duration::from_millis(ms);
+    // As `Lists::through` has it: none of the lists under way was begun at that time or before.
+    let through = |lists: &[u64]| {
+        let lists: Vec<_> = lists.iter().map(|ms| at(*ms)).collect();
+        move |since: Instant| lists.iter().all(|begun| *begun > since)
+    };
+    struct Memory<'a>(&'a AtomicBool);
+    impl Drop for Memory<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Relaxed);
+        }
+    }
+    let gone = AtomicBool::new(false);
+    let recorder = Arc::new(Memory(&gone));
+    let mut old = vec![Leaves::new(recorder.clone())];
+    let mut turn = |ms, lists: &[u64]| old.retain_mut(|e| !e.may_go(is_shared, at(ms), through(lists)));
+    // No list of before is under way, but a recorder has it.
+    turn(10, &[]);
+    assert!(!gone.load(Relaxed));
+    // It begins its list only now, and is done with it: the memory stays until the card is through with that one.
+    drop(recorder);
+    turn(30, &[20]);
+    turn(40, &[20, 35]);
+    assert!(!gone.load(Relaxed), "the list of 20 is under way");
+    // (Later lists do not have it.)
+    turn(50, &[35, 45]);
+    assert!(gone.load(Relaxed));
+}
+
 /// "VIPT on" is said when its light is on the screen, not when the key goes down; and if it does not come the player hears why.
 #[test]
 fn the_player_hears_what_came_of_the_key() {

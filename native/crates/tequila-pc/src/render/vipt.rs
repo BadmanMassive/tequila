@@ -56,6 +56,36 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What nobody gets any more, until the card is through with it.
+///
+/// Who recorded with it had his own hold on it ([`Arc`]), and may have begun his list only after it was taken away: on another thread than the one a frame
+/// ends on, or as NVIDIA's call for a picture, whose list comes behind the one its guides were made in. Lists count from when nobody has such a hold any
+/// more, not from when it was taken away.
+struct Leaves<T> {
+    what: T,
+    alone: Option<Instant>,
+}
+
+impl<T> Leaves<T> {
+    fn new(what: T) -> Leaves<T> {
+        Leaves { what, alone: None }
+    }
+
+    /// Whether it may go. `held`: somebody may still record with it. `through`: the card is through with all lists begun before then.
+    fn may_go(&mut self, held: impl FnOnce(&mut T) -> bool, now: Instant, through: impl FnOnce(Instant) -> bool) -> bool {
+        if held(&mut self.what) {
+            self.alone = None;
+            return false;
+        }
+        through(*self.alone.get_or_insert(now))
+    }
+}
+
+/// Somebody else has a hold on it. (Of something nobody can get any more: what is found alone stays so.)
+fn is_shared<T: ?Sized>(what: &mut Arc<T>) -> bool {
+    Arc::get_mut(what).is_none()
+}
+
 /// The scenes the rays of a frame go through: the card's addresses of the structures, and of where the triangles of their instances are.
 pub(super) struct Scenes {
     pub(super) at: [u64; 2],
@@ -103,8 +133,8 @@ struct Making {
 /// The tracer, and what comes and goes with it. Only a frame's end changes it.
 struct House {
     making: Option<Making>,
-    /// What lists on their way to the card may still use, and since when nobody else does.
-    old: Vec<(Instant, Arc<Tracer>)>,
+    /// What recorders and lists on their way to the card may still use.
+    old: Vec<Leaves<Arc<Tracer>>>,
     /// It could not be made for this level.
     refused: Option<(usize, String)>,
     /// Since when it is there for nothing.
@@ -332,7 +362,7 @@ impl Here {
     fn turn(&self, r: &Renderer) {
         self.split.store(settings::split(), Relaxed);
         let mut house = held(&self.house);
-        house.old.retain(|(since, _)| !r.lists.through(*since));
+        house.old.retain_mut(|e| !e.may_go(is_shared, Instant::now(), |since| r.lists.through(since)));
         looks::tell(&self.looks, |since| r.lists.through(since));
         let guides = guides::frame(|since| r.lists.through(since));
         if let Some(making) = house.making.take_if(|m| m.thread.is_finished()) {
@@ -340,7 +370,7 @@ impl Here {
                 Ok(tracer) => {
                     tracing::info!("VIPT: ready, for up to {} pixels, with {} MiB", world::SIZES[tracer.level], world::size_for(world::SIZES[tracer.level]) >> 20);
                     let before = held(&self.tracer).replace(Arc::new(tracer));
-                    house.old.extend(before.map(|e| (Instant::now(), e)));
+                    house.old.extend(before.map(Leaves::new));
                 }
                 Err(why) if !making.given_up.load(Relaxed) => {
                     tracing::warn!("VIPT: not to be had: {why}");
@@ -384,7 +414,7 @@ impl Here {
                     if old.is_some() {
                         guides::leave();
                     }
-                    house.old.extend(old.map(|e| (Instant::now(), e)));
+                    house.old.extend(old.map(Leaves::new));
                     house.refused = None;
                 }
                 false

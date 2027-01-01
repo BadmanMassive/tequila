@@ -2,7 +2,7 @@
 //! paint and wet things, sheen, the sun's shadows in water. It reads the guides [`rr::guides`](super::super::rr) made and writes others, so those stay as
 //! they are; behind that, in the same list, on the engine's queue. (NVIDIA's call may run beside the next frame, which writes the memory of the paths.)
 use std::ffi::CStr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12Resource};
@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 
 use super::super::passes::{Batch, Is, Pass, plain, texture, turn_batch};
 use super::super::rr::View;
-use super::{HERE, held, programs, settings, world};
+use super::{HERE, Leaves, held, is_shared, programs, settings, world};
 
 const READ: usize = 7;
 const WRITTEN: usize = 8;
@@ -49,17 +49,18 @@ pub(super) struct Made {
     level: usize,
     pass: Pass,
     size: [u32; 2],
-    textures: [ID3D12Resource; WRITTEN],
+    /// (Shared with [`Told`]: the library reads them in a list that is begun later.)
+    textures: Arc<[ID3D12Resource; WRITTEN]>,
 }
 // SAFETY: D3D12's objects are free-threaded.
 unsafe impl Send for Made {}
 
 static MADE: Mutex<Option<Made>> = Mutex::new(None);
-/// What lists on their way may still use.
-static OLD: Mutex<Vec<(Instant, Made)>> = Mutex::new(Vec::new());
+/// What lists on their way may still use, and those that are to come.
+static OLD: Mutex<Vec<Leaves<Made>>> = Mutex::new(Vec::new());
 
 fn retire(made: Option<Made>) {
-    held(&OLD).extend(made.map(|m| (Instant::now(), m)));
+    held(&OLD).extend(made.map(Leaves::new));
 }
 /// Nobody needs them now.
 pub(super) fn leave() {
@@ -68,14 +69,15 @@ pub(super) fn leave() {
 /// Lets go of what the card is through with. Whether anything is left.
 pub(super) fn frame(through: impl Fn(Instant) -> bool) -> bool {
     let mut old = held(&OLD);
-    old.retain(|(since, _)| !through(*since));
+    old.retain_mut(|m| !m.may_go(|m| is_shared(&mut m.textures), Instant::now(), &through));
     !old.is_empty() || held(&MADE).is_some()
 }
 
 fn make(device: &ID3D12Device, level: usize, size: [u32; 2]) -> Result<Made, String> {
     let pass = Pass::with_buffers(device, programs::code("guides", level)?, WORDS as u32, READ as u32, WRITTEN as u32, 1)?;
     let textures = OUTPUTS.iter().map(|(_, format)| texture(device, size, *format)).collect::<Result<Vec<_>, _>>()?;
-    Ok(Made { level, pass, size, textures: textures.try_into().map_err(|_| "not as many textures as there are guides")? })
+    let textures: [_; WRITTEN] = textures.try_into().map_err(|_| "not as many textures as there are guides")?;
+    Ok(Made { level, pass, size, textures: Arc::new(textures) })
 }
 
 /// The constants of the program (`Constants` in `guides.hlsl`).
@@ -108,6 +110,8 @@ pub(in crate::render) struct Told {
     pub(in crate::render) names: Vec<(&'static CStr, ID3D12Resource)>,
     pub(in crate::render) colour: ID3D12Resource,
     pub(in crate::render) mask: ID3D12Resource,
+    /// Nothing of this goes before the list of the library's call is begun.
+    _hold: Arc<[ID3D12Resource; WRITTEN]>,
 }
 
 /// Whether the picture that is to be made is of our light, as far as that is known before its list is recorded.
@@ -145,5 +149,5 @@ pub(in crate::render) unsafe fn tell(device: &ID3D12Device, batch: &Batch, frame
     HERE.counts.count(&HERE.counts.guides);
     // (How rough it is stands with the normals.)
     let names = (0..WRITTEN).filter(|i| ![ROUGHNESS, MASK, COLOUR].contains(i)).map(|i| (OUTPUTS[i].0, made.textures[i].clone())).collect();
-    Some(Told { names, colour: made.textures[COLOUR].clone(), mask: made.textures[MASK].clone() })
+    Some(Told { names, colour: made.textures[COLOUR].clone(), mask: made.textures[MASK].clone(), _hold: made.textures.clone() })
 }
