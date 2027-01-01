@@ -12,11 +12,10 @@ import { LAUNCHER_LANGUAGES, getLanguagePreference, readLanguagePreference, setL
 import { initPicker } from './picker/picker'
 import { maxRtLoss } from './max-rt'
 import { askAboutMaxRt } from './max-rt-dialog'
-import { hasReleaseNotes } from './release-notes'
 import { formatPlaytime, formatSessionElapsed, livePlaytime } from './playtime'
 import { shadersPrepared, warnAboutShaders } from './shader-warning'
 import { CUSTOM_RES_BOUNDS, parseCustomResolution } from './custom-resolution'
-import { closeReleaseNotes, openReleaseNotes } from './release-notes-dialog'
+import { createReleaseNotesPage } from './release-notes-page'
 import { askBeforeReset } from './reset-dialog'
 import { askForTestPassword } from './test-lock-dialog'
 import { askBeforePrebuild } from './fast-stream-dialog'
@@ -153,6 +152,7 @@ import { watchIme } from './ime'
 import { createMarketPage } from './marketplace/marketplace'
 import { createJournalTab } from './journal-tab'
 import './trophies/trophies.css'
+import './release-notes.css'
 import './picker/picker.css'
 import { createTrophiesPage } from './trophies/trophies'
 import { createSettingsSearch, SETTING_ROWS } from './settings-search'
@@ -1565,6 +1565,7 @@ const PREBUILD_HINT =
 
 function getPageTitleHtml(): string {
   if (tab === 'Setup') return t('PC <b>Setup</b>')
+  if (tab === 'Notes') return 'Release notes'
   if (tab !== 'Play') return esc(tab)
   if (gameRuns()) return 'Playing'
   if (process?.active && process.kind === 'shaders') return t('Preparing <b>shaders</b>')
@@ -1597,6 +1598,8 @@ function getTopbarSubtitle(): string {
       return 'Every trophy of the game, and how far you are.'
     case 'Console':
       return `${logLines.length.toLocaleString()} lines captured`
+    case 'Notes':
+      return 'What each version of TEQUILA brought.'
   }
 }
 
@@ -1668,8 +1671,10 @@ function updateChrome(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
     const selected = btn.dataset.tab === tab
     btn.setAttribute('aria-selected', String(selected))
-    btn.tabIndex = selected ? 0 : -1
+    // (The Release notes have no tab of their own: the first one is the way into the row then.)
+    btn.tabIndex = selected || (tab === 'Notes' && btn.id === 'tab-Play') ? 0 : -1
   }
+  drawNotesButton()
 
   const runtimesBadge = el('nav-badge-runtimes')
   if (runtimesBadge) {
@@ -6045,6 +6050,66 @@ const trophiesPage = createTrophiesPage({
 })
 
 /* ============================================================================
+ * Release notes
+ * ============================================================================ */
+
+/** The version whose notes were last seen: what came after it is new. */
+const NOTES_SEEN_KEY = 'tequila.notesSeen'
+let newNotes = false
+
+const notesPage = createReleaseNotesPage({
+  seen: () => {
+    try {
+      return localStorage.getItem(NOTES_SEEN_KEY)
+    } catch {
+      return null
+    }
+  },
+  notice: setNotice,
+  showVersions: openVersionRollback,
+})
+
+function markNotesSeen(): void {
+  newNotes = false
+  try {
+    localStorage.setItem(NOTES_SEEN_KEY, boot.appVersion)
+  } catch {
+    // No storage: they are new again at the next start.
+  }
+}
+
+/** At the start. `firstStart`: nothing is new to who has only just come. */
+async function lookForNewNotes(firstStart: boolean): Promise<void> {
+  if (firstStart) return markNotesSeen()
+  try {
+    newNotes = localStorage.getItem(NOTES_SEEN_KEY) !== boot.appVersion && (await notesPage.hasNew())
+  } catch (error) {
+    console.warn('Release notes', error)
+  }
+  // (Opened meanwhile, it has shown them.)
+  if (tab === 'Notes') newNotes = false
+  drawNotesButton()
+}
+
+function drawNotesButton(): void {
+  const button = el<HTMLButtonElement>('rail-notes-btn')
+  if (!button) return
+  if (tab === 'Notes') button.setAttribute('aria-current', 'page')
+  else button.removeAttribute('aria-current')
+  const dot = el('nav-dot-notes')
+  if (dot) dot.hidden = !newNotes
+  button.title = newNotes ? 'Release notes: this version is new' : 'Release notes of every version'
+  button.setAttribute('aria-label', button.title)
+}
+
+function openNotes(version?: string): void {
+  selectTab('Notes')
+  notesPage.opened(version)
+  markNotesSeen()
+  drawNotesButton()
+}
+
+/* ============================================================================
  * Main View Renderer
  * ============================================================================ */
 
@@ -6061,7 +6126,7 @@ function drawPane(): void {
   if (drawnSettingsTab && el('settings-content')?.childElementCount) settingsPlaces.set(drawnSettingsTab, canvas.scrollTop)
 
   canvas.classList.toggle('is-console', tab === 'Console')
-  pane.setAttribute('aria-labelledby', 'tab-' + tab)
+  pane.setAttribute('aria-labelledby', tab === 'Notes' ? 'rail-notes-btn' : 'tab-' + tab)
 
   switch (tab) {
     case 'Play':
@@ -6092,6 +6157,10 @@ function drawPane(): void {
       appendConsoleLines(logLines, true)
       wireConsoleScroll()
       syncReportButtons()
+      break
+    case 'Notes':
+      // (Drawn again it is the same element: what has the focus in it keeps it.)
+      if (pane.firstElementChild !== notesPage.element()) pane.replaceChildren(notesPage.element())
       break
   }
 
@@ -8399,9 +8468,8 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       await checkForUpdates(true)
       break
     case 'show-release-notes':
-      if (!updateChecking && !updateInstalling && updateInfo && hasReleaseNotes(updateInfo)) {
-        openReleaseNotes(updateInfo, triggerBtn, openVersionRollback)
-      }
+      // From the banner of an update: that version's notes.
+      openNotes(triggerBtn?.dataset.version)
       break
     case 'install-update':
       await installUpdate()
@@ -8475,7 +8543,6 @@ async function switchRelease(entry: ReleaseEntry, fromMenu: boolean): Promise<vo
   }
   if (entry.isCurrent) return
   if (!(await askBeforeVersionSwitch(entry))) return
-  closeReleaseNotes()
   updateInstalling = true
   updateDismissed = false
   updateProgress = { stage: 'checking', message: `Switching to TEQUILA v${entry.version}…`, bytes: 0, total: null }
@@ -8543,18 +8610,6 @@ function drawUpdateUi(): void {
 
   const banner = el('update-banner')
   const show = updateInstalling || (Boolean(updateInfo?.updateAvailable) && !updateDismissed)
-  const canShowNotes = !updateInstalling && hasReleaseNotes(updateInfo)
-
-  const notesBtn = el<HTMLButtonElement>('rail-notes-btn')
-  if (notesBtn) {
-    const hideNotes = !canShowNotes || show
-    notesBtn.disabled = updateChecking || updateInstalling
-    if (notesBtn.hidden !== hideNotes) {
-      notesBtn.hidden = hideNotes
-      headerFitted = ''
-      fitHeader()
-    }
-  }
 
   if (!banner) return
   banner.hidden = !show
@@ -8594,7 +8649,7 @@ function drawUpdateUi(): void {
           <small>Installed v${esc(updateInfo.currentVersion)}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</small>
         </div>
         <div class="update-banner-actions">
-          ${canShowNotes ? `<button type="button" class="btn sm ghost" data-action="show-release-notes"${updateChecking ? ' disabled' : ''}>Patch notes</button>` : ''}
+          <button type="button" class="btn sm ghost" data-action="show-release-notes" data-version="${esc(updateInfo.latestVersion)}">Release notes</button>
           <button type="button" class="btn sm ghost" data-action="dismiss-update">Later</button>
           <button type="button" class="btn sm primary" data-action="install-update"${busy ? ' disabled' : ''}>
             <span>Update &amp; Restart</span>
@@ -8659,7 +8714,6 @@ async function installUpdate(): Promise<void> {
     setNotice('Wait for runtime installation to finish before updating.', true)
     return
   }
-  closeReleaseNotes()
   updateInstalling = true
   updateDismissed = false
   updateProgress = { stage: 'checking', message: 'Starting update…', bytes: 0, total: null }
@@ -9065,7 +9119,6 @@ function wireEvents(): void {
   document.addEventListener(
     'keydown',
     event => {
-      if ((event.target as Element | null)?.closest('.release-notes-dialog')) return
       if (
         event.key === 'Enter' &&
         event.target instanceof HTMLInputElement &&
@@ -9450,8 +9503,8 @@ function mountShell(): void {
           <button type="button" class="top-bmc-btn" data-action="open-link" data-link="bmc" title="Buy Me a Coffee — buymeacoffee.com/recompdev">
             ${icons.kofi}<span>Buy me a coffee</span>
           </button>
-          <button type="button" class="top-notes-btn" id="rail-notes-btn" data-action="show-release-notes" title="View release patch notes" hidden>
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg><span>Patch notes</span>
+          <button type="button" class="top-notes-btn" id="rail-notes-btn" data-action="show-release-notes" title="Release notes of every version">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg><span>Release notes</span><i class="notes-dot" id="nav-dot-notes" aria-hidden="true" hidden></i>
           </button>
           <button type="button" class="top-ver-btn" id="rail-update-btn" data-action="check-update" title="Check for TEQUILA updates">
             <span class="rail-update-ver">v${esc(boot?.appVersion || packageVersion)}</span>
@@ -9769,6 +9822,7 @@ async function main(): Promise<void> {
   } catch {
     // No storage: skip the first-run jump.
   }
+  void lookForNewNotes(!setupSeen)
   if (config.paths.larpExe) void modsPage.refresh()
   if (!setupSeen) selectTab('Setup')
   else whenIdle('setup', () => void refreshSetup())
