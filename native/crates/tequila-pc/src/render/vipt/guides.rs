@@ -320,3 +320,7 @@ mod tests {
         assert!(gpu.complaints().is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "secondary_tests.rs"]
+mod secondary_tests;
