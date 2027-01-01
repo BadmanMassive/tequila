@@ -1130,6 +1130,8 @@ pub(crate) struct Counts {
     spilled: AtomicU64,
     /// Demand allocations that needed the card after all (system budget or heap creation).
     spill_fallbacks: AtomicU64,
+    /// Bytes of the frame arena put in ordinary memory because adjacent heaps could not be had.
+    arena_fallback: AtomicU64,
     /// Heaps for buffers that stayed on a small card with room though its caches had to go ([`LocalRoom`]).
     stayed: AtomicU64,
     pub(crate) heaps_most: AtomicU64,
@@ -2932,12 +2934,15 @@ impl Space {
         // A retry can need all the memory the failed probes occupied.
         self.unaccount_arena(&unused);
         drop(unused);
+        let total = card + own;
         match found {
-            Ok(_) => tracing::warn!("PC renderer: {} MiB of card and {} MiB of ordinary memory were never in a row, using ordinary memory for all", card >> 20, own >> 20),
-            Err(why) if retry => tracing::warn!("PC renderer: could not allocate adjacent frame heaps ({why}), trying a shared arena"),
+            Ok(_) => tracing::warn!("PC renderer: {} MiB of card and {} MiB of ordinary memory were never in a row, using ordinary memory for all (total {} MiB in system RAM — GPU raw reads may be much slower)", card >> 20, own >> 20, total >> 20),
+            Err(why) if retry => tracing::warn!("PC renderer: could not allocate adjacent frame heaps ({why}), trying a shared arena (total {} MiB in system RAM — GPU raw reads may be much slower)", total >> 20),
             Err(why) => return Err(why),
         }
-        Ok(vec![(card + own, make(card + own, WRITE_BACK)?)])
+        let heap = make(total, WRITE_BACK)?;
+        self.counts.arena_fallback.fetch_add(total, Relaxed);
+        Ok(vec![(total, heap)])
     }
 
     /// Only for unpublished arena heaps, which never enter the tile retirement queue.
@@ -3309,6 +3314,10 @@ impl Space {
                 });
                 format!("; the frames' data: {} MiB of the card's and {} MiB of ordinary memory{cached}", b.on_card >> 20, (b.len - b.on_card) >> 20)
             })
+            + &match c.arena_fallback.load(Relaxed) >> 20 {
+                0 => String::new(),
+                n => format!("; {n} MiB of frame arena fallback"),
+            }
             + if self.staged { "; staged buffers" } else if cvv::using_shared_fallback() { "; shared fallback in use" } else { "" }
             + &if tight_heaps() { format!("; {} MiB of empty heaps went for room in others", TIGHT_WENT.load(Relaxed) >> 20) } else { String::new() }
             + "; "
