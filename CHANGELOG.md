@@ -5,7 +5,6 @@
 **Shaders are prepared again once (Classic and Native),** because the recipe for `render.pack` changed. **The Fast-Stream Cache fills again from the start,** see below.
 
 ### New
-- **A Glass look and a sidebar (Launcher, both off until you pick them, `recompdev#617`):** Interface, Appearance has two new rows. Style is Default or Glass, with larger text and pictures of its own. Layout is Top bar or Sidebar, which puts the pages on the left. Any two go together, your theme and colors stay, and one click goes back. Design by **rosa-atra**.
 - **Release notes in the launcher (`recompdev#544`, `recompdev#548`):** a page with the notes of every version, which also installs an earlier one, back to 0.7.0. Your settings, controls and OptiScaler's own settings are kept over the change. By **ranyery**.
 - **Pre-build Cache (Native, `dev#384`):** a button beside Play fills the Fast-Stream Cache from the game's files before you play, for every cache size. You can cancel it and go on later. By **thefrizzynero**.
   - The cache names its textures in a new way, so what it had is not found again. Clear under Advanced → Memory gives the space back.

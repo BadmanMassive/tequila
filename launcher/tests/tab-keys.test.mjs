@@ -15,11 +15,11 @@ test('other keys, and a place that is no tab, are left alone', () => {
   assert.equal(tabForKey('Home', 0, 0), -1)
 })
 
-test('the keys work on the tabs of both layouts', () => {
+test('the keys work on the top bar tabs', () => {
   const main = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
   const asked = /closest<HTMLElement>\('\.([\w-]+)\[role="tablist"\] \[data-tab\]'\)/.exec(main)?.[1]
   assert.ok(asked, 'the keys look for the tab they were pressed on')
   const list = /<nav class="([^"]*)" role="tablist"/.exec(main)?.[1].split(' ')
-  assert.ok(list?.includes(asked), 'the class is there from the start, not only in the sidebar')
+  assert.ok(list?.includes(asked), 'the tab list matches the keyboard selector')
   assert.ok(!main.includes(`classList.toggle('${asked}'`))
 })
