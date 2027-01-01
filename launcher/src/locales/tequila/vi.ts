@@ -1824,7 +1824,7 @@ export default {
   "Tag": "Thẻ",
   "Takes the place of DLSS Frame Generation, which stays on in the game.": "Thay thế DLSS Frame Generation, vốn vẫn bật trong trò chơi.",
   "Target frame rate": "Tốc độ khung hình mục tiêu",
-  "Target frame-rate cap. Leave Auto or pick 60 for smooth pacing.": "Giới hạn tốc độ khung hình. Để Tự động hoặc chọn 60 để có nhịp khung hình mượt.",
+  "Highest frame rate the game runs at. Auto keeps the 30 FPS of the console.": "Tốc độ khung hình cao nhất mà game chạy. Tự động giữ mức 30 FPS của máy console.",
   "Target is also the cap": "Mục tiêu cũng là giới hạn",
   "Targeted at NVIDIA RTX 20/30 series GPUs.": "Dành cho GPU NVIDIA dòng RTX 20 và 30.",
   "Tequila": "Tequila",

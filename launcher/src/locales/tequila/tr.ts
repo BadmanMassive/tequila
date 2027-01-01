@@ -1821,7 +1821,7 @@ export default {
   "Tag": "Etiket",
   "Takes the place of DLSS Frame Generation, which stays on in the game.": "Oyunda açık kalan DLSS Frame Generation’ın yerini alır.",
   "Target frame rate": "Hedef kare hızı",
-  "Target frame-rate cap. Leave Auto or pick 60 for smooth pacing.": "Hedef kare hızı sınırı. Otomatik bırakın veya akıcı zamanlama için 60 seçin.",
+  "Highest frame rate the game runs at. Auto keeps the 30 FPS of the console.": "Oyunun ulaşabileceği en yüksek kare hızı. Otomatik, konsolun 30 FPS değerini korur.",
   "Target is also the cap": "Hedef aynı zamanda sınır olsun",
   "Targeted at NVIDIA RTX 20/30 series GPUs.": "NVIDIA RTX 20/30 serisi GPU’lara yöneliktir.",
   "Tequila": "Tequila",

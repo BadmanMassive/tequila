@@ -1821,7 +1821,7 @@ export default {
   "Tag": "태그",
   "Takes the place of DLSS Frame Generation, which stays on in the game.": "게임에서 켜진 채로 있는 DLSS Frame Generation을 대신합니다.",
   "Target frame rate": "목표 프레임 속도",
-  "Target frame-rate cap. Leave Auto or pick 60 for smooth pacing.": "목표 프레임 제한입니다. 부드러운 페이싱을 위해 자동을 유지하거나 60을 선택하세요.",
+  "Highest frame rate the game runs at. Auto keeps the 30 FPS of the console.": "게임의 최대 프레임 상한입니다. 자동은 콘솔의 30 FPS를 유지합니다.",
   "Target is also the cap": "목표를 상한으로도 사용",
   "Targeted at NVIDIA RTX 20/30 series GPUs.": "NVIDIA RTX 20/30 시리즈 GPU용 기능입니다.",
   "Tequila": "Tequila",

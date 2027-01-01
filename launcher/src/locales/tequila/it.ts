@@ -1821,7 +1821,7 @@ export default {
   "Tag": "Etichetta",
   "Takes the place of DLSS Frame Generation, which stays on in the game.": "Sostituisce DLSS Frame Generation, che resta attivo nel gioco.",
   "Target frame rate": "FPS obiettivo",
-  "Target frame-rate cap. Leave Auto or pick 60 for smooth pacing.": "Limite frame rate obiettivo. Lascia Auto o scegli 60 per un frame pacing fluido.",
+  "Highest frame rate the game runs at. Auto keeps the 30 FPS of the console.": "Numero massimo di fotogrammi al secondo del gioco. Auto mantiene i 30 FPS della console.",
   "Target is also the cap": "L’obiettivo è anche il limite",
   "Targeted at NVIDIA RTX 20/30 series GPUs.": "Pensato per le GPU NVIDIA delle serie RTX 20 e 30.",
   "Tequila": "Tequila",

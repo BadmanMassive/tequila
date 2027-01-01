@@ -1823,7 +1823,7 @@ export default {
   "Tag": "标签",
   "Takes the place of DLSS Frame Generation, which stays on in the game.": "取代 DLSS Frame Generation，后者在游戏中保持开启。",
   "Target frame rate": "目标帧率",
-  "Target frame-rate cap. Leave Auto or pick 60 for smooth pacing.": "设置目标帧率上限。建议使用「自动」或选择 60，以保持流畅。",
+  "Highest frame rate the game runs at. Auto keeps the 30 FPS of the console.": "游戏运行的最高帧率。「自动」保持主机的 30 FPS。",
   "Target is also the cap": "目标同时作为上限",
   "Targeted at NVIDIA RTX 20/30 series GPUs.": "面向 NVIDIA RTX 20/30 系列显卡。",
   "Tequila": "Tequila",

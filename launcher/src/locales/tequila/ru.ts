@@ -1821,7 +1821,7 @@ export default {
   "Tag": "Метка",
   "Takes the place of DLSS Frame Generation, which stays on in the game.": "Заменяет DLSS Frame Generation, который остаётся включённым в игре.",
   "Target frame rate": "Целевая частота кадров",
-  "Target frame-rate cap. Leave Auto or pick 60 for smooth pacing.": "Верхний предел частоты кадров. Оставьте «Авто» или выберите 60 для равномерного вывода кадров.",
+  "Highest frame rate the game runs at. Auto keeps the 30 FPS of the console.": "Максимальная частота кадров игры. «Авто» сохраняет консольные 30 FPS.",
   "Target is also the cap": "Цель — это и ограничение",
   "Targeted at NVIDIA RTX 20/30 series GPUs.": "Предназначено для видеокарт NVIDIA серий RTX 20 и 30.",
   "Tequila": "Tequila",
