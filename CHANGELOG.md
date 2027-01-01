@@ -23,6 +23,7 @@
 - **The launcher warns before a very slow start (Classic):** the first Play on a new version, or after the shader cache was cleared, says that the shaders may not be prepared and offers Prepare Shaders. Play anyway starts at once, and it is not asked again for that version.
 - **A copy of your saves at every start (Classic and Native):** if something in them is new, they are copied to `save-backups` beside the `saves` folder before the game opens them. The last 10 copies stay. `LARP_SAVE_BACKUPS=0` turns this off. (After **LarpSandwich Native**.)
 - **Windows HDR goes on and off with the game (Classic and Native):** with HDR on in Tequila, Windows' own HDR no longer has to be switched on by hand. It goes off again when the game ends, also after a crash, and stays as it is if it was on before. `LARP_HDR_AUTO=0` turns this off. (After **LarpSandwich Native**, **larp-more-better** and **RankFTW**'s HDR Auto-Toggle.)
+- **Clearer glass under water (Classic and Native):** the light in water was written into only a part of its volume, and the rest kept an older picture, which glass under water showed as stripes. Every part is written now. `LARP_WATER_CELLS=0` turns this off. (After **LarpSandwich Native**.)
 
 ## v1.1.0-rc1 (2026-12-31)
 
