@@ -4587,12 +4587,23 @@ button.fact-item:hover {
   letter-spacing: 0;
 }
 
-.log-row[data-source="stderr"] :is(.log-src, .log-msg) {
+.log-row[data-source="stderr"]:not([data-level="info"]) :is(.log-src, .log-msg),
+.log-row[data-level="warn"] :is(.log-src, .log-msg) {
   color: var(--warn-ink);
 }
 
 .log-row[data-source="launcher"] .log-msg {
   color: var(--text-2);
+}
+
+/* After the rules for the sources: an error stands out wherever it was written. */
+.log-row[data-source][data-level="error"] {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.log-row[data-source][data-level="error"] :is(.log-src, .log-msg) {
+  color: var(--danger-ink);
 }
 
 .console-empty {
