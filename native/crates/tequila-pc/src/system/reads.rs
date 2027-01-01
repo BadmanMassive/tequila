@@ -632,6 +632,7 @@ impl Reads {
             }
         }
         let n = reads.len();
+        crate::journal::reads_wait(n);
         lock(&self.lanes).submit(lane, reads);
         if n == 1 { self.more.notify_one() } else { self.more.notify_all() }
     }
@@ -673,6 +674,7 @@ impl Reads {
                 }
             };
             done = Some(next.lane);
+            let at_work = crate::journal::reader_at_work();
             if spare {
                 self.more.notify_one();
             }
@@ -696,6 +698,7 @@ impl Reads {
             // urgent burst is already backing up. Use queue age, not assembly time.
             let delayed = carry && queued >= Duration::from_millis(1);
             self.finish(next, &mut room, behind.filter(|_| !self.guard || !(critical || delayed)));
+            drop(at_work);
             if !carry {
                 drop(raised.take());
             }
@@ -704,15 +707,19 @@ impl Reads {
 
     /// Does a read, and says so. Meanwhile the disk can look for what comes behind it.
     fn finish(&self, underway: Underway, room: &mut Room, behind: Option<Read>) {
-        let Underway { read, landing, left, number, queued, .. } = underway;
+        let Underway { read, landing, left, number, queued, lane, .. } = underway;
         if let Some(read) = behind {
             let began = Instant::now();
             self.soon(&read);
             self.counts.prefetch_us.fetch_max(began.elapsed().as_micros() as u64, Relaxed);
         }
         let there = matches!(landing, Landing::There);
+        let began = crate::journal::moment();
         let ok = !matches!(landing, Landing::Across) && self.do_it(&read, room, queued);
         self.counts.reads.fetch_add(1, Relaxed);
+        if let (Some(began), Source::File(file, at)) = (began, read.from) {
+            crate::journal::read(&crate::journal::Read { file: &file.name, at, stored: read.stored, unpacked: read.bytes, urgency: lane, queued, began, ok });
+        }
         if !ok {
             self.counts.failed.fetch_add(1, Relaxed);
         }
@@ -840,6 +847,7 @@ impl Reads {
                 let began = Instant::now();
                 let n = store.get(&key, &file.name, out, other);
                 self.counts.reading.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
+                crate::journal::disk(began);
                 if let Some(n) = n {
                     self.counts.kept.fetch_add(1, Relaxed);
                     return Ok(n);
@@ -919,6 +927,7 @@ impl Reads {
                 let began = Instant::now();
                 file.read(at, out).map_err(|e| Wrong::Gone(e.to_string()))?;
                 self.counts.reading.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
+                crate::journal::disk(began);
             }
             // SAFETY: the engine's memory, which has as many bytes until the read has landed.
             Source::Memory(at) => out.copy_from_slice(unsafe { std::slice::from_raw_parts(at as *const u8, out.len()) }),
@@ -1026,6 +1035,7 @@ pub(super) fn install(threads: usize, store: Option<Store>) -> Result<(), String
             ReaderShield::Late { .. } => "lifted only for what is late",
         }
     );
+    crate::journal::readers(workers);
     for i in 0..workers {
         std::thread::Builder::new()
             .name(format!("pc-reads-{i}"))

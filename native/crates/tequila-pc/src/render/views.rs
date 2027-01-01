@@ -48,6 +48,9 @@ use crate::title::get;
 #[path = "fade.rs"]
 pub(super) mod fade;
 
+#[path = "../journal/taps/views.rs"]
+pub(crate) mod tap;
+
 /// Slots of the title's records (`view_heap_layout.hlsli`: the numbers are built into the programs).
 pub(crate) const TITLE: u32 = 606_782;
 /// Beside the length of a buffer view: it is one for writing.
@@ -3353,6 +3356,7 @@ impl Hears for Views {
         if drawn {
             self.textures.make_room();
             self.textures.made_at(address, object);
+            crate::journal::texture_made(object, address);
         }
         if !files::is_handle(address) {
             self.files.memory_written(address);

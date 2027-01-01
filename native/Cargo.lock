@@ -472,6 +472,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tequila-journal"
+version = "0.1.0"
+
+[[package]]
 name = "tequila-overlay"
 version = "1.2.0-rc3"
 dependencies = [
@@ -501,6 +505,7 @@ dependencies = [
  "memchr",
  "serde_json",
  "tequila-input",
+ "tequila-journal",
  "tequila-overlay",
  "tequila-sound",
  "tracing",

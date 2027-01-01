@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::RtlCaptureStackBackTrace;
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 
 use crate::system::{self, Game};
-use crate::{achievements, advice, engine, impulse, mods, panels, player, render, rows, scale, scene, scripthook, session, settings, title, trainer};
+use crate::{achievements, advice, engine, impulse, journal, mods, panels, player, render, rows, scale, scene, scripthook, session, settings, title, trainer};
 
 /// Everything of ours is in place when this comes back: with where the thread goes on, at the engine's own entry point. If the game cannot start, the
 /// process ends here and says why.
@@ -267,6 +267,7 @@ fn set_up() -> Result<Option<usize>, String> {
             total_ms = began.elapsed().as_millis() as u64, "loading: device and recording setup");
         made
     })?;
+    journal::begins(&at.data, &own.name);
     // SAFETY: the program of this build, by the hash of the file it was made from; nothing of it has run, and this is its first thread.
     unsafe {
         let began = Instant::now();

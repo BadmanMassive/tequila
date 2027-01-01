@@ -87,6 +87,8 @@ fn maker() -> [u8; 12] {
 const DRAWS: usize = 0x23C_EFB0;
 const RECORDS: usize = 0x43C_4140;
 const WORKS: usize = 0x221_C1F0;
+/// The same for the journal, in this order.
+pub(crate) const ROUTINES: [usize; 3] = [DRAWS, RECORDS, WORKS];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Placement {

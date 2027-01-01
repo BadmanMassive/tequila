@@ -371,6 +371,9 @@ fn camera() -> Option<Camera> {
     }
 }
 
+#[path = "../journal/taps/generate.rs"]
+pub(crate) mod tap;
+
 pub(super) type M4 = [[f64; 4]; 4];
 
 fn mul(a: &M4, b: &M4) -> M4 {

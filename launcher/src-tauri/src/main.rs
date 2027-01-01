@@ -14,6 +14,7 @@ mod flicker_test;
 mod foreground;
 mod game_state;
 mod hardware;
+mod journal;
 mod marketplace;
 mod migrate;
 mod mods;
@@ -1206,6 +1207,23 @@ fn open_logs(state: State<'_, Launcher>) -> Reply<()> {
     })())
 }
 
+/// What the native engine's journals take on the disk, in bytes.
+#[tauri::command]
+async fn journals_size(data_dir: PathBuf) -> u64 {
+    async_runtime::spawn_blocking(move || journal::size(&data_dir)).await.unwrap_or(0)
+}
+
+/// The folder of the native engine's journals ([`journal`]).
+#[tauri::command]
+fn open_journals(data_dir: PathBuf) -> Reply<()> {
+    reply((|| {
+        let folder = journal::folder(&config::data_dir(&data_dir)?)?;
+        let explorer = std::env::var_os("WINDIR").map(PathBuf::from).context("The Windows folder could not be located")?.join("explorer.exe");
+        process::command(explorer).arg(folder).spawn().context("Opening the journals' folder")?;
+        Ok(())
+    })())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SupportBundle {
@@ -1543,6 +1561,8 @@ fn main() {
             list_releases,
             install_release,
             open_logs,
+            open_journals,
+            journals_size,
             support_bundle,
             make_report,
             copy_report,

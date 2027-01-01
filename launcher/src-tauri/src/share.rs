@@ -38,6 +38,7 @@ const LOCAL_LAUNCH: &[&str] = &[
     "fgWithOptiscaler",
     "dlssInt8FgEngine",
     "allowDevUpdates",
+    "journal",
     "debugVars",
     "prewarmReviewed",
     "workersReviewed",

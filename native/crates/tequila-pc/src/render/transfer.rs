@@ -457,13 +457,16 @@ impl Recorder {
             };
             for &view in targets {
                 match self.targets.get(&r.textures, view, false) {
-                    Ok((_, t)) => list.ClearRenderTargetView(t.at, &get::<[f32; 4]>(value(view)), None),
+                    Ok((tex, t)) => {
+                        crate::render::lives::clears(&tex, || true);
+                        list.ClearRenderTargetView(t.at, &get::<[f32; 4]>(value(view)), None);
+                    }
                     Err(why) => r.why(&format!("a clear: {why}")),
                 }
             }
             if depth || stencil {
                 match self.targets.get(&r.textures, of_depth, true) {
-                    Ok((_, t)) => {
+                    Ok((tex, t)) => {
                         // What a view only tests against is not cleared through it.
                         let writes = |plane: usize| t.bound.get(plane).is_some_and(|b| b.1 == Layout::Depth);
                         let mut what = D3D12_CLEAR_FLAGS(0);
@@ -473,6 +476,7 @@ impl Recorder {
                             r.counts.kept.fetch_add(1, Relaxed);
                         }
                         if what.0 != 0 {
+                            crate::render::lives::clears(&tex, || what.0.count_ones() == tex.planes);
                             let at = value(of_depth);
                             list.ClearDepthStencilView(t.at, what, get::<f32>(at), get::<u8>(at + 4), None::<&[RECT]>);
                         }

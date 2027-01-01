@@ -13,9 +13,9 @@ pub(crate) use f1::set_by_rows;
 mod figures;
 pub(crate) mod leave;
 mod limits;
-mod load;
+pub(crate) mod load;
 mod notice;
-mod overlay;
+pub(crate) mod overlay;
 mod page;
 mod paint;
 mod quick_card;
@@ -359,6 +359,13 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
                 _ if again => {}
                 false => settings::turn_vipt(),
                 true => settings::turn_vipt_split(),
+            }
+            true
+        }
+        // (Behind the others: a key that somebody has stays his.)
+        WM_KEYDOWN | WM_SYSKEYDOWN if ours && crate::journal::is_mark_key(wparam) => {
+            if !again {
+                crate::journal::marked();
             }
             true
         }

@@ -24,7 +24,7 @@ mod drawn_steps;
 mod vehicleguard;
 mod junctionguard;
 pub mod crowds;
-mod csm_tuning;
+pub(crate) mod csm_tuning;
 pub mod cutscene_bars;
 mod depth_copy;
 pub mod draw_distance;
@@ -53,7 +53,7 @@ pub mod first_person;
 mod futex;
 #[path = "../render/gdeflate_mod_guard.rs"]
 pub mod gdeflate_mod_guard;
-mod gradient;
+pub(crate) mod gradient;
 mod guards;
 mod hair;
 mod hand_over;
@@ -65,7 +65,7 @@ mod indirect_mesh;
 mod interior_bounds;
 mod job_wake;
 mod jobpool;
-mod joinwake;
+pub(crate) mod joinwake;
 mod kind_lookup;
 mod model_check;
 mod model_detail;
@@ -154,7 +154,7 @@ mod visible;
 mod watchdog_table;
 mod water_order;
 mod water_step;
-mod weather;
+pub(crate) mod weather;
 mod weathers;
 mod wheelguard;
 mod wide_clear;
@@ -183,7 +183,7 @@ fn known<T>(entry: Option<T>, what: &str) -> Result<T, String> {
 ///
 /// # Safety
 /// `f` is of the program mapped at `base`, of which nothing runs yet, and `ours` has the function's signature.
-unsafe fn before(base: usize, f: &Function, ours: usize, original: &AtomicUsize, what: &str) -> Result<(), String> {
+pub(crate) unsafe fn before(base: usize, f: &Function, ours: usize, original: &AtomicUsize, what: &str) -> Result<(), String> {
     // SAFETY: by contract; the bytes are compared.
     unsafe { larp_loader::detour(base + f.rva, f.entry, f.rip_relative, ours, original) }.map_err(|e| format!("the engine: {what} at +{:#x}: {e}", f.rva))
 }
@@ -399,6 +399,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Only on AMD processors from Zen to Zen 4, and not with `LARP_MASKED_STORES=0`.)
     // SAFETY: by contract.
     unsafe { masked_stores::install(base) };
+    // (Behind all the others, for it only listens: they compare the engine's own code first, and `gradient` changes one of the places it listens at.)
+    // SAFETY: by contract.
+    unsafe { crate::journal::listens(base) };
     Ok(())
 }
 

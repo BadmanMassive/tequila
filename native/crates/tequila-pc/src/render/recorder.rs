@@ -365,7 +365,7 @@ pub(crate) struct Renderer {
     pub(crate) device: ID3D12Device,
     pub(crate) engine: Engine,
     pub(crate) space: Arc<Space>,
-    pub(super) buffers: Arc<super::buffers::Buffers>,
+    pub(crate) buffers: Arc<super::buffers::Buffers>,
     pub(crate) textures: Arc<Textures>,
     pub(crate) views: Arc<Views>,
     /// Pieces of the tables' buffer behind the persistent words.
@@ -1335,6 +1335,9 @@ fn peek<T: Copy>(place: usize) -> T {
     unsafe { get(place) }
 }
 
+#[path = "../journal/taps/recorder.rs"]
+pub(crate) mod tap;
+
 #[path = "transfer.rs"]
 mod transfer;
 use transfer::{Asking, Queries, Uploads};
@@ -1759,6 +1762,7 @@ impl Recorder {
         };
         r.views.settle();
         if worked {
+            super::lives::closes(open.name);
             open.leads = split.then(|| self.tracker.split());
             self.led = if split { open.name } else { 0 };
             if !split {
@@ -1865,6 +1869,7 @@ impl Recorder {
             unsafe { self.traces() };
         }
         textures.iter().for_each(|t| self.tracker.open(t));
+        tap::aside(textures, says);
         let at = Location::caller();
         // (Without the clock the kind stays the one it always was: nothing is worked out for it.)
         let kind = if clock::running().is_some() { clock::ours_kind(at) } else { clock::ASIDE };
@@ -1916,6 +1921,7 @@ impl Recorder {
             }
         };
         open.name = listing::number();
+        tap::alone(reads, writes, open.name);
         let mut touch = Box::<Touch>::default();
         reads.iter().for_each(|&t| touch.reads(t, By::View(overlap::RAYS)));
         touch.writes.extend(writes);
@@ -2193,6 +2199,7 @@ impl Recorder {
     pub(crate) fn texture_barrier(&mut self, layouts: [u32; 2], object: usize, sub: [u32; 6]) {
         let after = layouts[1];
         if let Some(tex) = self.texture_for(object, after == WRITTEN) {
+            tap::barrier(&tex, layouts, sub);
             // (Targets become ones when they are bound.)
             let target = matches!(after, 2 | 4);
             // Between halves of a split, enter keeps the pending changes instead of rebuilding them.
@@ -2331,6 +2338,7 @@ impl Recorder {
                 self.list().map(|cmd| self.prove(&cmd, Pipe::Graphics, made, prove::Call::Draw(work)))
             } else { None };
             let Some(cmd) = commands(&self.open, list) else { return };
+            self.gives();
             let began = slow::begins();
             match work {
                 Work::Vertices { count, instances, first } => cmd.DrawInstanced(count, instances, first, 0),
@@ -2358,6 +2366,7 @@ impl Recorder {
             let indexed = matches!(work, Work::Indices { .. } | Work::Indirect { kind: 1, .. });
             self.tracker.shaders(true, !mesh && self.vertex_count != 0, indexed, matches!(work, Work::Indirect { .. }), &made.plan);
             self.tally.draws += 1;
+            self.given_draw(&work, made);
             if rr::on() {
                 self.tell_of_rays(Pipe::Graphics);
             }
@@ -2383,7 +2392,7 @@ impl Recorder {
     ///
     /// # Safety
     /// As [`Self::says`].
-    pub(super) unsafe fn bytes_at(&mut self, pipe: Pipe, slot: u8, entry: u32) -> Option<(u64, u64)> {
+    pub(crate) unsafe fn bytes_at(&mut self, pipe: Pipe, slot: u8, entry: u32) -> Option<(u64, u64)> {
         // SAFETY: the caller's.
         unsafe { self.record_at(pipe, slot, entry).and_then(|record| self.r.views.own_bytes_shown(record)) }
     }
@@ -2572,11 +2581,13 @@ impl Recorder {
                 }
             }
             self.first_group = pairs;
+            super::lives::begins_dispatch();
             if !self.arguments(list, pipe, made, 0) {
                 r.counts.left_out.fetch_add(1, Relaxed);
                 self.write_down(pipe, "LEFT OUT (arguments)", None, None, None);
                 return;
             }
+            self.dispatched(pipe, made, hash, groups[0], indirect);
             self.writes_depth(pipe, groups, indirect.is_none());
             if sums_exposure(self.hashes()[0]) {
                 self.wait(Wait::SUMS);
@@ -2610,6 +2621,7 @@ impl Recorder {
                 groups[1] = rows;
                 self.tally.trimmed_34fb += 1;
             }
+            self.gives();
             let began = slow::begins();
             match indirect {
                 _ if parts > 1 || cut.is_some() => {
@@ -2651,6 +2663,7 @@ impl Recorder {
             self.worked = true;
             self.tracker.shaders(false, false, false, indirect.is_some(), &made.plan);
             self.tally.dispatches += 1;
+            self.given_dispatch(pipe, made, &groups, indirect.is_some());
             if rr::on() {
                 self.tell_of_rays(pipe);
             }
@@ -2747,6 +2760,9 @@ impl Recorder {
             let names = self.program.as_ref().map(|(_, p)| p.names()).unwrap_or_default();
             self.crumb(|| format!("draw {names}"));
         }
+        if self.marks_draw() {
+            return;
+        }
         if let Some(clock) = clock::running()
             && let Some(open) = &mut self.open
         {
@@ -2770,6 +2786,9 @@ impl Recorder {
             crash::mark(open, name());
         }
         if let Some(clock) = clock::running() {
+            if tap::marks_dispatch(clock, open, self.program.as_ref().map(|(_, p)| p.hashes()[0]), name) {
+                return;
+            }
             clock.mark(open, object as u64, name);
         }
     }
@@ -2865,6 +2884,7 @@ impl Recorder {
     /// Sees to it that memory stands behind bytes named by an address alone.
     #[inline]
     fn reach(&self, who: &'static str, address: u64, len: u64) {
+        super::lives::reaches(who, address, len);
         if address != 0 && !self.r.space.backed(address, len) {
             self.back_missing(who, address, len);
         }
@@ -2915,6 +2935,7 @@ impl Recorder {
     /// As [`Self::draw`].
     #[cold]
     unsafe fn write_down(&mut self, pipe: Pipe, call: &str, from: Option<(usize, u64)>, made: Option<(&Made, u32)>, counted: Option<u32>) {
+        if made.is_none() { crate::journal::left_out(call) }
         if !listing::on() {
             return;
         }
@@ -3218,6 +3239,7 @@ impl Recorder {
                 state_call!(cmd, OMSetRenderTargets(colours, (colours != 0).then_some(handles.as_ptr()), false, depth.as_ref().map(std::ptr::from_ref)));
             }
             self.targets_of = Some((views, colours));
+            tap::targets(&self.bound);
             if rr::on() {
                 rr::targets(&formats[..colours as usize], &self.bound, r.space.frames());
             }
@@ -3729,6 +3751,7 @@ impl Recorder {
                 let address = r.space.title_address(address);
                 let size = if constants.is_some() { len as u32 } else { 0 };
                 let bytes = if constants.is_some() { 0 } else { len.min(u32::MAX.into()) as u32 };
+                super::lives::gives(if constants.is_some() { super::lives::For::Constants } else { super::lives::For::Reads }, address, len);
                 if r.fast_lookup && address % 16 == 0 && let Some((va, short)) = r.space.backed_view(address, len) {
                     return Cell { record, slot: NONE, short: short_word(short), va, size, len: bytes, ..EMPTY };
                 }
@@ -4084,6 +4107,7 @@ impl Recorder {
                 self.bring(slot);
             }
         }
+        tap::named(&r.views, run, numbers, halves);
         // Entries that show a copy, and in which slots.
         self.word_copies.clear();
         if let Some(program) = self.argument_touch().map(|t| t.program) {
@@ -4301,7 +4325,7 @@ impl Recorder {
                 if r.fast_lookup && !has_touch && self.seen.is_none() && let (1, [(0, v)]) = (run.count, &run.views[..])
                     && stage.halves.binary_search(&(v.slot, v.entry)).is_err()
                     && let Some(i) = slots.table_at(v.slot)
-                    && let Some((handle, shift)) = self.single_view(n, i, v.entry, v.shift_index < 16)
+                    && let Some((handle, shift)) = self.single_view(n, i, v.entry, v.shift_index < 16, unordered)
                 {
                     if v.shift_index < 16 {
                         shifts |= shift << (2 * v.shift_index);
@@ -4396,10 +4420,12 @@ impl Recorder {
     /// An unwatched singleton still needs the upload wait and raw shift.
     /// Resolve it once without repeating the slot and format checks in run_of.
     #[inline]
-    unsafe fn single_view(&mut self, n: usize, i: usize, entry: u32, shift: bool) -> Option<(u64, u32)> {
+    unsafe fn single_view(&mut self, n: usize, i: usize, entry: u32, shift: bool, unordered: bool) -> Option<(u64, u32)> {
         let t = &self.tables[n][i];
         if t.run != NONE {
-            return Some(self.r.views.ready_view(t.place(entry)?, shift));
+            let place = t.place(entry)?;
+            self.r.views.tells_at(place, unordered);
+            return Some(self.r.views.ready_view(place, shift));
         }
         if !self.v2 {
             return None;
@@ -4412,6 +4438,7 @@ impl Recorder {
         };
         self.bring(slot);
         let views = &self.r.views;
+        views.tells(slot, unordered);
         Some((views.card(slot).ptr, if shift { views.shift(slot) } else { 0 }))
     }
 
@@ -4458,6 +4485,7 @@ impl Recorder {
                 return match slots.table_at(v.slot) {
                     Some(i) => {
                         let mut slot = self.slot_of(n, i, v.entry);
+                        r.views.tells(slot, unordered);
                         self.bring(slot);
                         if !unordered && let Some(seen) = self.seen_instead(self.seen, slot) {
                             slot = seen;
@@ -4498,6 +4526,7 @@ impl Recorder {
                 let Some(i) = slots.table_at(v.slot) else { continue };
                 let mut slot = self.slot_of(n, i, v.entry);
                 self.bring(slot);
+                r.views.tells(slot, unordered);
                 if halves.binary_search(&(v.slot, v.entry)).is_ok() {
                     let (twin, record) = (self.ring_slots(1), self.slot_record(n, i, v.entry));
                     if record != 0 && r.views.twin(twin, record) {

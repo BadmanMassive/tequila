@@ -170,6 +170,7 @@ fn last_things() {
     if !saves::settle(SAVES) {
         tracing::warn!("saves: not everything handed in is on disk yet, and the game ends");
     }
+    crate::journal::ends();
     if let Some(&stop) = STOPS.get()
         && !within(REST, stop)
     {

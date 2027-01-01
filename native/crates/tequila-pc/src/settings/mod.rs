@@ -833,6 +833,11 @@ pub fn output() -> Option<(u32, u32)> {
     Some(chosen(&state().as_ref()?.opts)?.0.output)
 }
 
+/// The size of the window's picture as the engine's settings have it, once it has asked for them.
+pub(crate) fn picture() -> Option<(u32, u32)> {
+    state().as_ref()?.output
+}
+
 /// What `resolution` comes to with `aspect_ratio` and `supersampling`, and what of it cannot be.
 fn chosen(opts: &[Opt]) -> Option<(shape::Shape, Option<String>)> {
     // (A size the engine lists gives way to the one in `uw-options.ini`: `LARP_ULTRAWIDE=1`.)
@@ -1013,6 +1018,7 @@ fn take(key: &str, pick: Option<usize>) -> Result<(PathBuf, &'static Setting), S
     let def = o.def;
     s.turned_off.take_if(|(of, _)| *of == key);
     tracing::info!("settings: {key} = {}", pick.map_or("default", |i| def.choices[i].text));
+    crate::journal::changed(key, pick.map_or("default", |i| def.choices[i].text));
     let at_once = o.select(pick);
     if at_once {
         tell(o);
@@ -1130,6 +1136,7 @@ pub(crate) fn keep_overlay_mode(size: u32) {
 
 /// The file keeps what a key changed. (Whoever presses the key is the thread the game runs on, and a disk may take its time.)
 fn keep_later(path: PathBuf, def: &'static Setting, said: &'static str) {
+    crate::journal::changed(def.key, said);
     let _ = keep_later_value(path, def, said);
 }
 

@@ -63,6 +63,9 @@ use super::views::Mapped;
 use crate::d3d::err;
 use crate::system::pieces;
 
+#[path = "../journal/taps/space.rs"]
+pub(crate) mod tap;
+
 /// Title addresses lie below this, as all of a program's do. (The title's own heaps lie where Windows puts them: terabytes up.)
 pub(crate) const SPAN: u64 = 1 << 47;
 /// How far apart the windows begin, and the longest thing that surely lies in one.
@@ -3426,6 +3429,10 @@ mod tests {
         // SAFETY: our own bytes, as many as there are.
         let write = |at: u64, bytes: &[u8]| unsafe { space.write(at, bytes.as_ptr(), bytes.len() as u64) }.expect("written");
         assert!(space.lock().heaps.iter().all(|t| t.heap.as_ref().is_some_and(|h| h.on_card.is_some())), "memory of the card's behind it");
+        // The journal finds the way back from the card's address.
+        let (va, all) = (space.va(address + 5), space.addresses());
+        let &(from, len_there, title) = all[..all.partition_point(|a| a.0 <= va)].last().unwrap();
+        assert!(va - from < len_there && title + (va - from) == address + 5 && all.is_sorted());
         assert_eq!(space.bytes_on_card(), HEAP);
         assert_eq!(space.counts.spilled.load(Relaxed), 0);
         assert!(!space.direct_upload(address, len));

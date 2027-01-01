@@ -1043,6 +1043,7 @@ impl Recorder {
     fn on_card(&mut self, address: u64, len: u64) -> u64 {
         let space = &self.shared().space;
         let address = space.title_address(address);
+        crate::render::lives::gives(crate::render::lives::For::Rays, address, len);
         let backed = address != 0 && space.backed(address, len);
         if address != 0 && (!backed || space.any_copied(address, len)) && !space.any_shown(address, len) && pieces::around(address as usize).is_none() {
             // Streamed memory whose buffer is gone: copy it instead of opening the page in place for good.

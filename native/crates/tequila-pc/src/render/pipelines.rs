@@ -1647,6 +1647,9 @@ impl Shared {
         let make = || recipe.make(self, &mut hit);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).unwrap_or_else(|_| Err("its making panicked".to_owned()));
         let micros = began.elapsed().as_micros() as u64;
+        if crate::journal::is_on() && !ahead && began.elapsed() >= LONG {
+            crate::journal::program_waited(&recipe.programs, result.as_ref().ok().map(|made| made.1), began.elapsed(), at_work.share());
+        }
         if !ahead && began.elapsed() >= LONG && self.long.fetch_add(1, Ordering::AcqRel) < TOLD {
             let from = match &result {
                 Ok((_, true)) => "from disk",
@@ -1772,6 +1775,9 @@ pub(super) type PairKey = ([Option<u64>; 4], u8, bool);
 pub(super) fn pair_key(of: &Pipeline, quad: bool) -> PairKey {
     ([of.compute, of.mesh, of.vertex, of.pixel], of.form, quad)
 }
+
+#[path = "../journal/taps/pipelines.rs"]
+mod tap;
 
 struct Resolved {
     programs: Programs,
