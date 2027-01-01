@@ -78,6 +78,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
   added to the listing by hand. No script here does that, so the bytes are not reproduced.
 
 ## Programs new or changed since `207a096c` (307)
+## Programs new or changed since `207a096c` (302)
 
 | DXIL | HLSL source | Profile | Entry | Defines | After dxc | Command |
 |---|---|---|---|---|---|---|

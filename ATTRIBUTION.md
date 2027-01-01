@@ -356,3 +356,7 @@ Gamerviciado, [SavageCore/EngineHook](https://github.com/SavageCore/EngineHook),
 (`crates/enginehook-shader-tuning/src/corrections/lamp_tiles.rs`, GPL-3.0-or-later). The five Native
 v0.7.1 trace overrides in `shaders/native` adapt the single-value shadow tile correction. They round
 the mean already computed for variance and preserve individual atlas samples and history.
+## EngineHook HDR10 interface blending
+Native adapts **Gamerviciado**'s linear BT.2020 blend for translucent HUD elements and text edges from **SavageCore/EngineHook**
+(`857db753703375378bd61e6da70cdd581afc48c7`, `crates/enginehook-d3d12/shaders/compose.hlsl` and `hdr10.hlsli`, GPL-3.0-or-later)
+in `native/crates/tequila-pc/shaders/screen.hlsl`. The HDR display handling in `native/crates/tequila-pc/src/render/hdr.rs` derives from **Darner**.
