@@ -47,6 +47,7 @@
 - **A shorter Mods page (Launcher, `Ememas07#134`):** it has a button for Tequila Mod Tool, which now does all the work with mods, and one row for VISE Runner. It opens without holding up the window. By **albiiced**.
 
 ### Fixes
+- **The shadow of an open gate no longer flickers (Native, `Ememas07#168`):** with ray tracing, an open gate could throw the shadow of a closed one in every second frame when another gate of the same kind stood down the road. `LARP_RT_POSES=0` restores the previous behaviour. By **PETETHEGREEK516**.
 - **Graphics card stopped with Fast-Stream Cache (Native, `dev#380`):** with a cache of many files, one could be closed while DirectStorage was still reading it (`0x80070006`). The card then got the bytes of another file and could stop (`0x887A0006`), mostly on a reload or a second benchmark. Files now stay open until they are read. By **thefrizzynero**.
   - The cache also works beside VISE's texture plugin while no texture mod uses it, and the log says when the drive is too full to go on.
   - After a stopped card, the log and the crash message say what DirectStorage was doing.
@@ -101,7 +102,6 @@
 - **Shader savings and the fog tuning are on by default (Native):** the passes that suit the graphics card's driver run when the shaders are prepared. `LARP_PACK_SSA_SAVINGS=0` and `LARP_PACK_EH_TUNING=0` go back, and the shaders are then prepared again. By **thefrizzynero**, after **EngineHook**.
 
 ### Fixes
-- **The shadow of an open gate no longer flickers (Native):** with ray tracing, an open gate could throw the shadow of a closed one in every second frame when another gate of the same kind stood down the road. `LARP_RT_POSES=0` goes back.
 - **Keys on foot are right after the weapon wheel (Native, `Ememas07#155`):** with a controller layout other than the default, Shift, Ctrl, Space and R could do something else for up to 0.6 s after the wheel closed. By **kole07139**.
 - **Frame generation labels (Launcher):** the hint for XeSS names the multiplier buttons from 2x to 6x, and going from 4x back to Normal no longer shows two different numbers. By **thefrizzynero**.
 
