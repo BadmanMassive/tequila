@@ -13,7 +13,7 @@ function read(storage: () => Storage, key: string): string | null {
   }
 }
 
-/** Stays the same until the page is loaded again. */
+/** Liquid Glass until Classic is chosen. Stays the same until the page is loaded again. */
 export const look = read(() => localStorage, KEY) === 'classic' ? 'classic' : 'liquid-glass'
 export const GLASS = look === 'liquid-glass'
 

@@ -15,6 +15,7 @@ const paths:Record<string,string>={
  cube:'M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22M8 5L16 10',
  amd:'M4 3H21V20L16 15V8H9ZM3 10V21H14L10 17H7V14Z',
  gpu:'M2 5H22V18H2ZM5 21H14M14 11.5a4 4 0 1 1-8 0a4 4 0 1 1 8 0M17 10H19M17 13H19',
+ classicLook:'M3 4.5H21V19.5H3ZM3 9.5H21M8.5 9.5V19.5', heart:'M12 20.5C5 16 3 12.4 3 9A4.7 4.7 0 0 1 12 7A4.7 4.7 0 0 1 21 9C21 12.4 19 16 12 20.5Z',
  right:'M9 5L16 12L9 19', down:'M6 9L12 15L18 9', dot:'M19 12a7 7 0 1 1-14 0a7 7 0 1 1 14 0'
 };
 export const I=(name:string)=>icons[name]||'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';

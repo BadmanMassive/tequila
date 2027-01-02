@@ -232,11 +232,11 @@ html[data-theme=paper] #app-frame .glass-side,html[data-theme=paper] #app-frame 
 #app-frame #pane .play-stack{display:block}
 #app-frame #hero-telemetry{
  container-type:inline-size;align-items:stretch;
- margin-top:var(--space);padding:16px clamp(18px,2vw,36px);gap:14px 20px
+ margin-top:var(--space);padding:18px clamp(20px,2vw,36px);gap:14px 24px
 }
-#app-frame .live-stat{flex:1 1 155px;min-width:0;flex-direction:column-reverse;justify-content:flex-end;align-items:flex-start;gap:4px}
-#app-frame .live-stat-val{font-size:clamp(19px,2.1cqi,30px);overflow-wrap:anywhere}
-#app-frame .live-stat-label{overflow-wrap:anywhere}
+#app-frame .live-stat{flex:1 1 140px;min-width:0;flex-direction:column-reverse;justify-content:flex-end;align-items:flex-start;gap:3px}
+#app-frame .live-stat-val{font:680 clamp(16px,1.55cqi,21px)/1.25 var(--font-sans);font-variant-numeric:tabular-nums;letter-spacing:-.015em;white-space:normal;overflow-wrap:anywhere}
+#app-frame .live-stat-label{font:500 12px/1.4 var(--font-sans);color:var(--muted);overflow-wrap:anywhere}
 #app-frame #pane>.update-banner{
  flex:none;margin-top:var(--space);border-radius:var(--pane-r)
 }
@@ -261,7 +261,7 @@ html[data-theme=paper] #app-frame .glass-side,html[data-theme=paper] #app-frame 
 #app-frame .dashboard .ps5-pill[aria-pressed=true]{background:var(--accent);color:var(--bg)}
 #app-frame .overview button{text-align:left;justify-content:flex-start;gap:16px;cursor:pointer;font:620 16px var(--font-sans)}
 #app-frame .overview button:hover,#app-frame .dashboard .pinned-grid .setting-row:hover{background:#f4f3ff0b}
-#app-frame .overview button>svg{margin-left:auto;color:var(--text-2)}
+#app-frame .overview button>svg{margin-left:auto;flex:none;color:var(--text-2)}
 #app-frame .overview small{display:block;margin:3px 0 0;font:500 14px var(--font-sans);color:var(--text-2)}
 .glyph,.marketGlyph{width:40px;height:40px;border-radius:14px;background:#d3d5ff19;display:grid;place-items:center;box-shadow:inset 0 1px 2px #fff3;flex:none;color:var(--accent)}
 .glyph svg{width:20px;height:20px}
@@ -326,7 +326,33 @@ html[data-theme=paper] #app-frame .setup-tag-info{color:#075b91}
 #app-frame .preview-page .card+.card{margin-top:16px}
 #app-frame .glass-scroll .setting-desc,#app-frame .preview-page .runtime-detail{font-size:14px;line-height:1.45}
 #app-frame .chromeLogo:hover{animation:logo-shine .68s ease-out 1}
-#app-frame .overview button>span:not(.glyph){overflow-wrap:anywhere;min-width:0}
+#app-frame .overview button>span:not(.glyph,.overview-donate-pill){flex:1 1 auto;min-width:0;overflow:hidden;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#app-frame .overview button.overview-donate{
+ background:linear-gradient(125deg,rgb(212 148 30/.14),rgb(246 211 101/.08) 54%,rgb(224 165 38/.14));
+ border-top-color:rgb(246 211 101/.24)
+}
+#app-frame .overview button.overview-donate:hover{
+ background:linear-gradient(125deg,rgb(212 148 30/.24),rgb(246 211 101/.14) 54%,rgb(224 165 38/.22))
+}
+#app-frame .overview .donate-glyph{
+ background:linear-gradient(135deg,#d4941e 0%,#f6d365 48%,#fff0a6 78%,#e0a526 100%);
+ box-shadow:inset 0 1px 0 rgb(255 255 255/.65),0 3px 12px rgb(246 201 76/.34);
+ color:#1c1203
+}
+#app-frame .overview .overview-donate-pill{
+ flex:none;margin-left:auto;display:inline-flex;align-items:center;gap:5px;
+ padding:6px 13px;border-radius:999px;white-space:nowrap;
+ background:linear-gradient(125deg,#d4941e 0%,#f6d365 36%,#fff0a6 58%,#e0a526 100%);
+ box-shadow:inset 0 1px 0 rgb(255 255 255/.64),0 3px 14px rgb(246 201 76/.3);
+ color:#1c1203;font:700 13px/1.2 var(--font-sans);text-shadow:0 1px 0 rgb(255 246 205/.45);
+ transition:filter var(--ease-time),box-shadow var(--ease-time),transform var(--ease-time)
+}
+#app-frame .overview button.overview-donate:hover .overview-donate-pill{
+ filter:brightness(1.07);box-shadow:inset 0 1px 0 rgb(255 255 255/.76),0 5px 20px rgb(246 201 76/.5);
+ transform:translateY(-1px)
+}
+#app-frame .overview :is(strong,small){display:block;min-width:0;white-space:normal;text-overflow:ellipsis}
+#app-frame .overview small :is(span,b){white-space:normal}
 #app-frame .dashboard .pinned-grid .seg-btn{font-size:14px;padding-inline:13px}
 #app-frame .dashboard .pinned-grid .setting-info{flex:1 1 152px}
 #app-frame .dashboard .pinned-grid .setting-label-row{gap:4px}
@@ -490,8 +516,8 @@ html:not([data-game-running=true]) #app-frame .segmented.has-glass-thumb:has(.se
  background:var(--chosen);color:var(--fg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent),inset 0 1px 2px #fff3
 }
 #app-frame .preview-header nav button[aria-selected=true] svg{color:var(--pink)}
-#app-frame #reportButton{flex:none;color:var(--pink);border:1px solid var(--line);background:var(--chosen);width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
-#app-frame #reportButton:hover{color:var(--fg);box-shadow:0 0 16px var(--chosen)}
+#app-frame :is(#reportButton,#look-toggle-btn){flex:none;color:var(--pink);border:1px solid var(--line);background:var(--chosen);width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
+#app-frame :is(#reportButton,#look-toggle-btn):enabled:hover{color:var(--fg);box-shadow:0 0 16px var(--chosen)}
 #app-frame #rail-update-btn{
  margin-left:auto;white-space:nowrap;flex:none;font-variant-numeric:tabular-nums;background:var(--field);
  border:1px solid var(--line);border-radius:16px;font:600 13px var(--font-sans);padding:7px 12px;box-shadow:inset 0 1px 4px #0a103431
@@ -521,6 +547,9 @@ html:not([data-game-running=true]) #app-frame .segmented.has-glass-thumb:has(.se
  #app-frame #rail-update-btn{padding-inline:10px}
  #app-frame #rail-update-btn:before{display:none}
  #app-frame #tab-Home img{width:86px}
+ /* The icons stand closer together, so the button of the other look takes no room from the tabs */
+ #app-frame :is(#rail-notes-btn,#look-toggle-btn){margin-left:-7px}
+ #app-frame #look-toggle-btn{margin-right:-6px}
 }
 @container(max-width:1090px){
  #app-frame .preview-header nav button svg{display:none}
@@ -576,6 +605,20 @@ html:not([data-theme=sunset]) #app-frame .chromeLogo{filter:grayscale(1)}
 #app-frame .homeLinks button{border-radius:24px;padding:0 22px;height:46px;font-weight:650;font-size:15px;transition:translate var(--ease-time),background-color var(--ease-time)}
 #app-frame .homeLinks .community{background:var(--field);box-shadow:inset 0 1px 1px #fff3;border:1px solid var(--line);gap:9px}
 #app-frame .community span{opacity:.7}
+/* The donate pill is gold in every theme, so its ink never follows the palette. */
+#app-frame .homeLinks .community.donate{
+ color:#1c1203;border-color:#f8dc86;
+ background:linear-gradient(125deg,#d4941e 0%,#f6d365 30%,#fff0a6 46%,#e9b43a 64%,#f6d365 82%,#d4941e 100%) 0 50%/190% 100%;
+ box-shadow:inset 0 1px 0 rgb(255 255 255/.62),inset 0 -1px 0 rgb(122 74 6/.26),0 4px 18px rgb(246 201 76/.28);
+ text-shadow:0 1px 0 rgb(255 246 205/.5);
+ transition:translate var(--ease-time),background-position 420ms cubic-bezier(.2,.7,.2,1),box-shadow var(--ease-time)
+}
+#app-frame .homeLinks .community.donate:hover{
+ background-position:72% 50%;
+ box-shadow:inset 0 1px 0 rgb(255 255 255/.74),inset 0 -1px 0 rgb(122 74 6/.22),0 8px 28px rgb(246 201 76/.48)
+}
+#app-frame .homeLinks .community.donate:active{translate:0 0}
+#app-frame .homeLinks .community.donate svg{color:inherit}
 #app-frame .homeLinks button:hover{translate:0 -2px;box-shadow:inset 0 0 0 1px var(--accent)}
 #app-frame .homeGrid .homeCard{border-radius:25px;overflow:hidden}
 #app-frame .homeGrid .tip{align-items:flex-start}
@@ -762,6 +805,169 @@ input[data-range-value]:disabled{cursor:default}
 /* Longer words than in English: the row goes denser until all tabs are in it (fitHeader). */
 #app-frame .preview-header nav.is-fitting button{transition:none!important}
 #app-frame .preview-header nav:is([data-dense="1"],[data-dense="2"]) button svg{display:none}
+#app-frame .preview-header nav[data-dense="1"] button{padding-inline:7px}
 #app-frame .preview-header nav[data-dense="2"] button{font-size:13px;padding-inline:5px}
 #app-frame .preview-header nav[data-dense="3"] button{font-size:0;gap:0;width:40px;padding-inline:0}
 #app-frame .preview-header nav[data-dense="3"] button svg{display:block;width:17px;height:17px}
+
+/* ---------------------------------------------------------------------------
+ * Sunset in Liquid Glass: the accent is light, not paint. What starts something wears the
+ * full dusk gradient, what is on wears a deeper cut of it, what is chosen is lit glass.
+ * Only for Sunset: every other theme and palette keeps its own accent and its own ink.
+ * ------------------------------------------------------------------------ */
+:root[data-theme=sunset]:not([data-custom-theme]){
+ /* Deeper than --main, so that small white words stay readable on all of it. */
+ --sun-on:linear-gradient(135deg,#d9469f 0%,#b343c6 52%,#3f66ee 100%);
+ --sun-pill:linear-gradient(135deg,rgb(255 116 190/.36),rgb(168 85 247/.27) 55%,rgb(59 130 246/.32));
+ --sun-pill-soft:linear-gradient(135deg,rgb(255 116 190/.2),rgb(168 85 247/.13) 55%,rgb(59 130 246/.18));
+ --sun-rim:rgb(255 170 216/.46);
+ --sun-ink:#ffeaf5;
+ --sun-ink-hi:#ffc2e3;
+ --sun-edge:inset 0 1px 0 rgb(255 255 255/.3),inset 0 0 0 1px rgb(255 170 216/.26);
+ --sun-glow:0 3px 14px rgb(200 70 200/.3);
+ --sun-cta:inset 0 1px 0 rgb(255 255 255/.36),inset 0 0 0 1px rgb(255 255 255/.12),0 4px 18px rgb(224 70 178/.34);
+ --sun-cta-hi:inset 0 1px 0 rgb(255 255 255/.48),inset 0 0 0 1px rgb(255 255 255/.2),0 6px 26px rgb(236 90 193/.5),0 2px 10px rgb(59 130 246/.3);
+ --sun-ring:#ff9ed2;
+}
+/* Panes: a lit top rim over the same shadow. */
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame.glass-shell{
+ --pane-shadow:inset 0 1px 0 rgb(255 255 255/.15),inset 0 0 0 1px #ffffff06,inset 0 0 14px #cfe2ff08,0 8px 26px #05092526
+}
+
+/* What starts something */
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(.buttons,.homeLinks,.welcome) button.start,
+:root[data-theme=sunset]:not([data-custom-theme]) :is(#app-frame,.glass-dialog,.palette-drawer) button.btn.primary:enabled{
+ background:var(--main);color:#fff;text-shadow:var(--main-ink-shadow);border-color:transparent;box-shadow:var(--sun-cta)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(.buttons,.homeLinks,.welcome) button.start:enabled:hover,
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(.preview-page,.glass-scroll,.home-box,.view-tools,.update-banner) button.btn.primary:enabled:hover,
+:root[data-theme=sunset]:not([data-custom-theme]) :is(#app-frame,.glass-dialog,.palette-drawer) button.btn.primary:enabled:hover{
+ background:var(--main-hi);color:#fff;border-color:transparent;filter:none;box-shadow:var(--sun-cta-hi)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(.buttons,.homeLinks,.welcome) button.start:enabled:active,
+:root[data-theme=sunset]:not([data-custom-theme]) :is(#app-frame,.glass-dialog,.palette-drawer) button.btn.primary:enabled:active{
+ background:var(--main);box-shadow:inset 0 2px 6px rgb(40 8 70/.42),inset 0 0 0 1px rgb(255 255 255/.14)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(.buttons,.homeLinks,.welcome) button.start svg,
+:root[data-theme=sunset]:not([data-custom-theme]) :is(#app-frame,.glass-dialog,.palette-drawer) button.btn.primary:enabled svg{
+ color:inherit;filter:drop-shadow(0 1px 1px rgb(7 16 40/.4))
+}
+/* The buttons next to it answer with light, not with a flat pink line. */
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .homeLinks button:not(.start,.donate):hover{
+ border-color:var(--sun-rim);box-shadow:inset 0 1px 0 rgb(255 255 255/.3),0 6px 20px rgb(168 85 247/.24)
+}
+
+/* What is on: segments, pills, chips, steps, boxes, switches */
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .seg-btn[aria-pressed=true],
+:root[data-theme=sunset]:not([data-custom-theme]) .glass-dialog .seg-btn[aria-pressed=true],
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .ps5-pill[aria-pressed=true]:not(.ps5-pill-gold),
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame button.filter-pill[aria-pressed=true],
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .preview-page button.filter-pill[aria-pressed=true],
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .pad-chip[aria-pressed=true]{
+ background:var(--sun-on);color:#fff;text-shadow:var(--main-ink-shadow);border-color:transparent;
+ box-shadow:var(--sun-edge),var(--sun-glow)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .ps5-pill[aria-pressed=true]:not(.ps5-pill-gold):enabled:hover,
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .preview-page button.filter-pill[aria-pressed=true]:enabled:hover,
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .pad-chip[aria-pressed=true]:enabled:hover{
+ background:var(--sun-on);color:#fff;filter:brightness(1.1);box-shadow:var(--sun-edge),0 4px 18px rgb(224 90 190/.42)
+}
+/* The sliding thumb carries the light; its button keeps only the ink (rule of .has-glass-thumb). */
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .seg-glass-thumb{background:var(--sun-on);box-shadow:var(--sun-edge),var(--sun-glow)}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .switch input:checked+.switch-track{
+ background:var(--sun-on);box-shadow:inset 0 1px 0 rgb(255 255 255/.3),inset 0 0 0 1px rgb(255 190 226/.3),0 0 12px rgb(214 80 196/.34)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .switch input:checked+.switch-track:after{
+ background:radial-gradient(circle at 38% 28%,#fff,#fff1f9 62%,#ffd3ea);box-shadow:0 1px 4px rgb(30 6 60/.45)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .vk-opt-tile input[type=checkbox]:checked{
+ background:var(--sun-on);color:#fff;box-shadow:var(--sun-edge),0 0 10px rgb(214 80 196/.34)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) .ask-never input{accent-color:#c84fc0}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .setup-step.now .step-num{
+ background:var(--sun-on);color:#fff;text-shadow:var(--main-ink-shadow);box-shadow:var(--sun-edge),0 0 16px rgb(214 80 196/.42)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .mod-dot{background:var(--main);box-shadow:0 0 8px rgb(255 116 190/.6)}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame #rail-update-btn:before{background:var(--main);box-shadow:0 0 8px rgb(255 116 190/.7)}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .highlights li:before{background:var(--main);box-shadow:0 0 7px rgb(255 116 190/.5)}
+
+/* What is chosen in a list: lit glass, so that the page behind still shows */
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(.preview-header nav button,.tree-button,.top-tab,.notes-item)[aria-selected=true],
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .homeGrid .presets button[aria-pressed=true],
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .preset-card[aria-pressed=true],
+:root[data-theme=sunset]:not([data-custom-theme]) :is(#app-frame,.palette-drawer) .theme-chip[aria-pressed=true],
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .btn[data-glass=auto][aria-pressed=true],
+:root[data-theme=sunset]:not([data-custom-theme]) .glass-dialog button[aria-pressed=true]:where(:not([data-profile-id],.seg-btn)){
+ background:var(--sun-pill);color:var(--sun-ink);border-color:var(--sun-rim);box-shadow:var(--sun-edge),var(--sun-glow)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .preview-header nav button[aria-selected=true]{text-shadow:0 1px 2px rgb(7 16 40/.4)}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .preview-header nav button[aria-selected=true] svg,
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .tree-button[aria-selected=true] :is(span,svg){color:var(--sun-ink-hi)}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .tree-button[aria-selected=true] b{background:rgb(255 255 255/.16);color:#fff}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .fg-mode[aria-checked=true]{
+ background:var(--sun-pill),color-mix(in srgb,var(--bg) 62%,transparent);border-color:var(--sun-rim);box-shadow:var(--sun-edge),var(--sun-glow)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) .game-profiles .profile-row:has([aria-pressed=true]){
+ background:var(--sun-pill-soft);border-color:var(--sun-rim);box-shadow:inset 0 1px 0 rgb(255 255 255/.2)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(.subtree button.current,.adv-section-title.current){color:var(--sun-ink-hi)}
+:root[data-theme=sunset]:not([data-custom-theme]) .subtree>div:not(:empty)::after{
+ background:linear-gradient(180deg,#ff8fca,#a855f7 62%,#3b82f6);box-shadow:0 0 8px rgb(255 116 190/.55)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .scale-tick[aria-pressed=true]{
+ background:var(--sun-pill-soft);color:var(--sun-ink);box-shadow:inset 0 0 0 1px var(--sun-rim)
+}
+
+/* Ranges: blue dusk to pink, under a bead of light */
+:root[data-theme=sunset]:not([data-custom-theme]) .rangeTrack i:before{background:var(--tab-line);box-shadow:0 0 9px rgb(224 90 190/.34)}
+:root[data-theme=sunset]:not([data-custom-theme]) .rangeTrack i:after{
+ background:radial-gradient(circle at 36% 30%,#fff,#ffe6f4 58%,#ffb6de);
+ box-shadow:0 0 0 3px rgb(255 116 190/.24),0 0 12px rgb(224 90 190/.42),0 1px 5px #0006
+}
+:root[data-theme=sunset]:not([data-custom-theme]) .rangeTrack input:enabled:active+i:after{
+ box-shadow:0 0 0 5px rgb(255 116 190/.26),0 0 20px rgb(236 90 193/.72),0 1px 5px #0006
+}
+:root[data-theme=sunset]:not([data-custom-theme]) .rangeTrack:has(input:disabled) i:is(:before,:after){box-shadow:none}
+
+/* Small glass: glyph tiles and the round buttons of the header */
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(.glyph:not(.donate-glyph),.marketGlyph){
+ background:linear-gradient(135deg,rgb(255 116 190/.24),rgb(168 85 247/.16) 52%,rgb(59 130 246/.22));
+ box-shadow:inset 0 1px 0 rgb(255 255 255/.26),inset 0 0 0 1px rgb(255 190 226/.13);color:#ffb3dc
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(#reportButton,#look-toggle-btn){
+ background:var(--sun-pill-soft);border-color:rgb(255 190 226/.24);box-shadow:inset 0 1px 0 rgb(255 255 255/.22)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(#reportButton,#look-toggle-btn):enabled:hover{
+ background:var(--sun-pill);border-color:var(--sun-rim);color:#fff;box-shadow:inset 0 1px 0 rgb(255 255 255/.34),0 0 18px rgb(214 80 196/.42)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame #rail-update-btn:hover{
+ border-color:var(--sun-rim);box-shadow:inset 0 1px 0 rgb(255 255 255/.24),0 0 16px rgb(214 80 196/.3)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) .glass-dialog :is(.game-list .profile-row,.history-body button):hover{
+ border-color:var(--sun-rim);box-shadow:0 0 14px rgb(214 80 196/.2)
+}
+
+/* Typing in something, or going about with the Tab key */
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .rail-search:focus-within,
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame .filter-side .rail-search:focus-within,
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame #debug-search:focus{
+ box-shadow:inset 0 0 0 1.5px var(--sun-ring),0 0 0 3px rgb(168 85 247/.26),0 0 18px rgb(224 90 190/.24)
+}
+:root[data-theme=sunset]:not([data-custom-theme]) :is(#app-frame,.glass-dialog,.palette-drawer) :is(.input,.select-native):enabled:hover{border-color:rgb(255 190 226/.36)}
+:root[data-theme=sunset]:not([data-custom-theme])[data-tabbing] :is(#app-frame,.glass-dialog,.palette-drawer,.ask-dialog) :focus-visible,
+:root[data-theme=sunset]:not([data-custom-theme])[data-tabbing] .switch input:focus-visible+.switch-track,
+:root[data-theme=sunset]:not([data-custom-theme]) .rangeTrack:has(input:focus-visible) i{outline-color:var(--sun-ring)}
+:root[data-theme=sunset]:not([data-custom-theme]) #app-frame ::selection{background:#b343c6;color:#fff}
+
+@media(prefers-reduced-motion:no-preference){
+ /* The light comes up and goes down with the lift of the button. */
+ :root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(.buttons,.homeLinks,.welcome) button.start,
+ :root[data-theme=sunset]:not([data-custom-theme]) #app-frame .homeLinks button:not(.donate),
+ :root[data-theme=sunset]:not([data-custom-theme]) :is(#app-frame,.glass-dialog,.palette-drawer) button.btn.primary{
+  transition:box-shadow calc(1.3 * var(--ease-time)),filter var(--ease-time),translate var(--ease-time),transform var(--ease-time),scale var(--ease-time),background-color var(--ease-time)
+ }
+ :root[data-theme=sunset]:not([data-custom-theme]) #app-frame :is(#reportButton,#look-toggle-btn,#rail-update-btn){
+  transition:box-shadow var(--ease-time),border-color var(--ease-time),color var(--ease-time)
+ }
+}
+@media(prefers-reduced-motion:reduce){#app-frame .homeLinks .community.donate{transition:none}}

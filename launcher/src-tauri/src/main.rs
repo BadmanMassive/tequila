@@ -1749,7 +1749,8 @@ mod screenshots_tests {
     }
 }
 
-/// The launcher looks as it did before Liquid Glass (`launcher_look`).
+/// The launcher looks as it did before Liquid Glass (`launcher_look`). The window opens in Liquid Glass,
+/// rounded and without a Windows shadow (`tauri.conf.json`), until the page asks for Classic.
 #[cfg(windows)]
 static CLASSIC_LOOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1777,15 +1778,23 @@ fn round_launcher(hwnd: *mut std::ffi::c_void) {
 
     static LAST: Mutex<(usize, [i32; 5])> = Mutex::new((0, [0; 5]));
     if CLASSIC_LOOK.load(std::sync::atomic::Ordering::Relaxed) {
-        if let Ok(mut last) = LAST.lock() {
+        // No real size is negative, so Liquid Glass always cuts its corners again after this.
+        let whole = (hwnd as usize, [-1; 5]);
+        {
+            let Ok(mut last) = LAST.lock() else { return };
             // Only once: without a region the window is whole, whatever its size.
-            if *last == (0, [-1; 5]) {
+            if *last == whole {
                 return;
             }
-            *last = (0, [-1; 5]);
+            *last = whole;
         }
         // SAFETY: as below. No region: the whole window shows.
-        unsafe { SetWindowRgn(hwnd, std::ptr::null_mut(), 1) };
+        if unsafe { SetWindowRgn(hwnd, std::ptr::null_mut(), 1) } == 0
+            && let Ok(mut last) = LAST.lock()
+        {
+            // Tried again at the next change of size.
+            *last = (0, [0; 5]);
+        }
         return;
     }
     // SAFETY: the main window owns this live handle for the duration of the callback.

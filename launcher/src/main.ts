@@ -996,6 +996,7 @@ function keepTimer(name: string, wanted: boolean, work: () => void, pace: number
 function syncGameRunning(): void {
   const running = gameRuns()
   document.documentElement.dataset.gameRunning = String(running && !nativeProgress)
+  updateLookButtons()
   keepTimer('idle', !running, idleTick, 2500)
   keepTimer('releases', !running, renewReleases, RENEW_MS)
   keepTimer('outside-game', outsideGame, () => void lookForGame(), 5000)
@@ -1839,6 +1840,7 @@ function updateChrome(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-action="replay-intro"]')) {
     btn.disabled = gameRuns()
   }
+  updateLookButtons()
   updateResetButtons()
 }
 
@@ -2767,6 +2769,7 @@ ${livePanelHtml()}      <div class="dashboard">
         </div><div class="panel quickList flat-rows" id="quick-graphics-body">${renderQuickGraphicsInner()}</div></section>
         <section><div class="sectionbar"><h3>Overview</h3></div><div class="panel flat-rows overview">
           ${[['Mods','mods','My mods','play-mod-state',modsPage.summary()],['Trophies','trophies','Trophies','play-trophy-state',trophiesPage.summary()],['Setup','setup','PC setup','play-setup-state','View checks'],['Console','shaders','Shader cache','play-shader-state','View log']].map(([go,icon,label,id,detail])=>`<button data-tab="${go}"><span class="glyph">${I(icon)}</span><span><strong>${label}</strong><small id="${id}">${captionHtml(detail.split(' · '))}</small></span>${I('right')}</button>`).join('')}
+          <button type="button" class="overview-donate" data-action="open-link" data-link="bmc" title="Donate — buymeacoffee.com/recompdev"><span class="glyph donate-glyph">${I('heart')}</span><span><strong>Support Tequila</strong><small>Keep Tequila free &amp; open-source</small></span><span class="overview-donate-pill"><span>Donate</span><span aria-hidden="true">↗</span></span></button>
         </div></section>
       </div>
     </div>`
@@ -6625,6 +6628,7 @@ async function installRuntimeIds(ids: string[]): Promise<void> {
     await refreshRuntimes(false)
   } finally {
     runtimeBusy = false
+    updateLookButtons()
     runtimeProgress = undefined
     void refreshMfgStatus()
     void refreshBenchmarkAvailability()
@@ -6680,6 +6684,7 @@ async function runRuntimeAction(act: string, id?: string): Promise<void> {
     await refreshRuntimes(false)
   } finally {
     runtimeBusy = false
+    updateLookButtons()
     runtimeProgress = undefined
     void refreshMfgStatus()
     void refreshBenchmarkAvailability()
@@ -9383,6 +9388,7 @@ function glassShell(): string {
         </nav>
         <button id="reportButton" data-action="report-problem" title="Report a problem" aria-label="Report a problem">${I('report')}</button>
         <button id="rail-notes-btn" data-action="show-release-notes" title="Release notes of every version" aria-label="Release notes of every version">${I('notes')}<span class="dot live" id="nav-dot-notes" hidden></span></button>
+        <button id="look-toggle-btn" data-look="classic" title="Switch to Classic" aria-label="Switch to Classic"${lookLocked() ? ' disabled' : ''}>${I('classicLook')}</button>
         <button id="rail-update-btn" data-action="check-update" title="Check for TEQUILA updates">v${esc(boot?.appVersion || packageVersion)}</button>
         ${versionMenuHtml}
         <div class="windowActions" role="group" aria-label="Window controls">
@@ -10041,7 +10047,7 @@ function glassHome(){
     return '<button class="theme-chip" data-preset="'+esc(p.id)+'" aria-pressed="'+(p.id===detectActivePreset(config.theme))+'"><span style="background:linear-gradient(125deg,'+t.bg+' 42%,'+t.accent+' 43% 68%,'+t.ok+' 69%)"></span>'+esc(p.name)+'</button>'
   }).join('')
   return `<article class="welcome frost landing"><div class="chromeLogo"><img src="${tequilaLogoUrl}" draggable="false" alt="Tequila"></div>
-  <div class="homeLinks"><button class="start" data-tab="Play">${I('play')}Go to Play</button>${link('fluxer','chat','Fluxer')}${link('bmc','kofi','Buy Me a Coffee')}</div></article>
+  <div class="homeLinks"><button class="start" data-tab="Play">${I('play')}Go to Play</button>${link('fluxer','chat','Fluxer')}<button class="community donate" data-action="open-link" data-link="bmc" title="Donate — buymeacoffee.com/recompdev">${I('heart')}Donate<span aria-hidden="true">↗</span></button></div></article>
   ${updateBannerHtml}
   <div class="homeGrid"><section><h3>Changelog</h3><article class="panel homeCard">
   ${newsHtml()}
@@ -10548,8 +10554,21 @@ function paletteDrawerHtml(): string {
     </aside>`
 }
 
+/** The page is loaded again for the other look: not while something runs or is being put in place. */
+function lookLocked(): boolean {
+  return gameRuns() || !!process?.active || runtimeBusy || updateInstalling
+}
+
+/** The button in the header and the row in Settings open and close together. */
+function updateLookButtons(): void {
+  const locked = lookLocked()
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('button[data-look]')) {
+    btn.disabled = locked && btn.dataset.look !== look
+  }
+}
+
 function renderLookRow(): string {
-  const busy = gameRuns() || !!process?.active || runtimeBusy || updateInstalling
+  const busy = lookLocked()
   return `<div class="setting-row">
           <div class="setting-info">
             <div class="setting-label-row"><span class="setting-label" id="look-label">Launcher look</span></div>
@@ -10565,7 +10584,7 @@ function renderLookRow(): string {
 /** Puts the page together again in the other look, once all that was changed is on the drive. */
 async function switchLook(next: string): Promise<void> {
   if (next === look || !LOOKS.some(([value]) => value === next)) return
-  if (gameRuns() || process?.active || runtimeBusy || updateInstalling) {
+  if (lookLocked()) {
     setNotice('Close the game first. Then the look can be changed.')
     return
   }
@@ -10664,7 +10683,10 @@ function classicQuickGraphics(): string {
 function classicPlay(): string {
   return `
     <div class="play-stack">
-      <button type="button" class="v-play-strip" data-tab="Mods"><span>${icons.mods}<strong>Mod Manager</strong></span><span id="play-mod-state">${captionHtml(modsPage.summary().split(' · '))}</span><span class="v-play-strip-action"><span>Manage</span>${icons.arrowRight}</span></button>
+      <div class="play-strips">
+        <button type="button" class="v-play-strip" data-tab="Mods"><span>${icons.mods}<strong>Mod Manager</strong></span><span id="play-mod-state">${captionHtml(modsPage.summary().split(' · '))}</span><span class="v-play-strip-action"><span>Manage</span>${icons.arrowRight}</span></button>
+        <button type="button" class="v-play-strip v-donate-strip" data-action="open-link" data-link="bmc" title="Donate — buymeacoffee.com/recompdev"><span class="v-donate-lead">${icons.heart}<span class="v-donate-copy"><strong>Support Tequila</strong><small class="v-donate-sub">Keep Tequila free &amp; open-source</small></span></span><span class="v-play-strip-action v-donate-cta"><span>Donate</span><span aria-hidden="true">↗</span></span></button>
+      </div>
 ${livePanelHtml()}${shaderDrawerHtml}${nativePrepHtml}
       <section class="quick-card" aria-label="Quick graphics settings">
         <div class="section-head">
@@ -10845,11 +10867,14 @@ function classicShell(): string {
           <button type="button" class="top-fluxer-btn" data-action="open-link" data-link="fluxer" title="Fluxer Community — fluxer.gg/bRXXJq3X">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>Fluxer</span>
           </button>
-          <button type="button" class="top-bmc-btn" data-action="open-link" data-link="bmc" title="Buy Me a Coffee — buymeacoffee.com/recompdev">
-            ${icons.kofi}<span>Buy me a coffee</span>
+          <button type="button" class="top-bmc-btn" data-action="open-link" data-link="bmc" title="Donate — buymeacoffee.com/recompdev">
+            ${icons.heart}<span>Donate</span>
           </button>
           <button type="button" class="top-notes-btn" id="rail-notes-btn" data-action="show-release-notes" title="Release notes of every version">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg><span>Release notes</span><i class="notes-dot" id="nav-dot-notes" aria-hidden="true" hidden></i>
+          </button>
+          <button type="button" class="top-look-btn" id="look-toggle-btn" data-look="liquid-glass" title="Switch to Liquid Glass" aria-label="Switch to Liquid Glass"${lookLocked() ? ' disabled' : ''}>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4l1.9 5.1L17 11l-5.1 1.9L10 18l-1.9-5.1L3 11l5.1-1.9z"/><path d="M19 3v4"/><path d="M17 5h4"/><path d="M19 17v4"/><path d="M17 19h4"/></svg>
           </button>
           <button type="button" class="top-ver-btn" id="rail-update-btn" data-action="check-update" title="Check for TEQUILA updates">
             <span class="rail-update-ver">v${esc(boot?.appVersion || packageVersion)}</span>
