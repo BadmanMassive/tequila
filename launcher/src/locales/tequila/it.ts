@@ -1960,6 +1960,7 @@ export default {
   "TEQUILA": "TEQUILA",
   "TEQUILA Core (tequila.exe)": "TEQUILA Core (tequila.exe)",
   "TEQUILA Executable is set to tequila-launcher.exe (the launcher itself). Select tequila.exe in Settings -> Game & Paths.": "L’eseguibile di TEQUILA è impostato su tequila-launcher.exe (il launcher stesso). Seleziona tequila.exe in Impostazioni -> Gioco e percorsi.",
+  "TEQUILA added files the previous launcher had skipped. Fast-Stream Cache and Tequila Mod Tool work now.": "TEQUILA ha aggiunto i file che il launcher precedente aveva saltato. Fast-Stream Cache e Tequila Mod Tool ora funzionano.",
   "TEQUILA asks sites slowly, under its own name, and follows their robots.txt.": "TEQUILA interroga i siti lentamente, con il proprio nome, e segue il loro robots.txt.",
   "TEQUILA backup saved to:": "Backup TEQUILA salvato in:",
   "TEQUILA comes without mods and without sources. Add the address of a site or catalog you trust, and its mods show up here.": "TEQUILA non include mod né fonti. Aggiungi l'indirizzo di un sito o catalogo di cui ti fidi e le sue mod appariranno qui.",

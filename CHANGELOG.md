@@ -48,6 +48,7 @@
   - Smoother fog (`LARP_FOG_SMOOTHING=1`, `recompdev#639`).
   - FSR frame generation on a queue of its own (`LARP_FG_QUEUE=1`, `recompdev#636`) and without ghosts of the car's outline (`LARP_FG_CAR_FIX=1`, `recompdev#637`).
   - Hair memory that is only taken where it is needed (`LARP_HAIR_TILED=1`, `recompdev#634`, with **motixo**).
+- **Files an older launcher skipped (Launcher):** launchers up to 1.1.0 leave out files of a newer version that they do not know, so Fast-Stream Cache, Tequila Mod Tool and the Benchmark button did not work after such an update. The launcher now downloads them by itself at its first start, and never changes a file that is there.
 
 ### Changed
 - **Fast-Stream Cache with LZ4 (Native, `dev#406`):** LZ4 is the default now, unpacked by the processor in place of the graphics card. Full takes about 90 GB in place of 190 GB. What the cache had is not used again, and Clear gives its space back. `LARP_PC_FAST_CACHE_CODEC=gdeflate` goes back. By **thefrizzynero**.

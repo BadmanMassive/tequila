@@ -8613,6 +8613,18 @@ function drawUpdateUi(): void {
   }
 }
 
+/** An update by launcher 1.1.0 or older leaves files out that it does not know. This one gets them, without the player. */
+async function completeRelease(): Promise<void> {
+  const added = await invoke<boolean>('complete_release', { larpExe: config.paths.larpExe }).catch(error => {
+    console.warn('Files of this release', error)
+    return false
+  })
+  if (added !== true) return
+  if (!notice) setNotice('TEQUILA added files the previous launcher had skipped. Fast-Stream Cache and Tequila Mod Tool work now.')
+  void refreshBenchmarkAvailability()
+  void modsPage.refresh()
+}
+
 async function checkForUpdates(manual: boolean): Promise<void> {
   if (updateChecking || updateInstalling) return
   if (manual && updateInfo?.updateAvailable && updateDismissed) {
@@ -9626,6 +9638,7 @@ async function main(): Promise<void> {
   void loadPs5PresetValues()
   if (config.paths.larpExe) {
     whenIdle('runtimes', () => void refreshRuntimes(false))
+    whenIdle('release-files', () => void completeRelease())
   }
   whenIdle('marketplace', () => void marketPage.start().catch(error => console.warn('Marketplace updates', error)))
   drawUpdateUi()
@@ -10594,6 +10607,7 @@ function classicQuickGraphics(): string {
 
   return `
     <div class="quick-grid">
+      ${row(
         'Console profile',
         'Which Xbox the game runs as. Series S asks less of the GPU. PS5 Pro applies a tuned 60 FPS RTX preset. With 12 GB of VRAM or more it turns on Max Ray Tracing.',
         renderSegmentedHtml('option', 'console', activeConsolePreset(), [

@@ -792,6 +792,15 @@ async fn install_update(
     .map_err(|error| error.to_string())?
 }
 
+/// Downloads files of this version that an older launcher left out when it installed it. True: some were added.
+#[tauri::command]
+async fn complete_release(larp_exe: PathBuf) -> Reply<bool> {
+    ensure_updates()?;
+    async_runtime::spawn_blocking(move || reply(updater::complete_release(&larp_exe)))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 async fn list_releases(
     state: State<'_, Launcher>,
@@ -1634,6 +1643,7 @@ fn main() {
             release_notes::release_notes,
             release_notes::open_release_link,
             install_release,
+            complete_release,
             open_logs,
             open_journals,
             journals_size,

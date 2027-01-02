@@ -1957,6 +1957,7 @@ export default {
   "TEQUILA": "TEQUILA",
   "TEQUILA Core (tequila.exe)": "TEQUILA 核心 (tequila.exe)",
   "TEQUILA Executable is set to tequila-launcher.exe (the launcher itself). Select tequila.exe in Settings -> Game & Paths.": "TEQUILA 執行檔設為 tequila-launcher.exe（啟動器本身）。請在 設定 -> 遊戲與路徑 中選擇 tequila.exe。",
+  "TEQUILA added files the previous launcher had skipped. Fast-Stream Cache and Tequila Mod Tool work now.": "TEQUILA 已補上先前的啟動器略過的檔案。Fast-Stream Cache 和 Tequila Mod Tool 現在可以使用了。",
   "TEQUILA asks sites slowly, under its own name, and follows their robots.txt.": "TEQUILA 以自己的名稱緩慢存取網站，並遵守其 robots.txt。",
   "TEQUILA backup saved to:": "TEQUILA 備份已儲存到：",
   "TEQUILA comes without mods and without sources. Add the address of a site or catalog you trust, and its mods show up here.": "TEQUILA 不附帶任何模組和來源。新增你信任的網站或目錄的位址，它的模組就會顯示在這裡。",

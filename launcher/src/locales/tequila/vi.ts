@@ -1960,6 +1960,7 @@ export default {
   "TEQUILA": "TEQUILA",
   "TEQUILA Core (tequila.exe)": "Lõi TEQUILA (tequila.exe)",
   "TEQUILA Executable is set to tequila-launcher.exe (the launcher itself). Select tequila.exe in Settings -> Game & Paths.": "Tệp chạy TEQUILA đang trỏ tới tequila-launcher.exe (chính trình khởi chạy). Hãy chọn tequila.exe trong Cài đặt -> Game và đường dẫn.",
+  "TEQUILA added files the previous launcher had skipped. Fast-Stream Cache and Tequila Mod Tool work now.": "TEQUILA đã thêm các tệp mà trình khởi chạy trước bỏ qua. Fast-Stream Cache và Tequila Mod Tool giờ đã hoạt động.",
   "TEQUILA asks sites slowly, under its own name, and follows their robots.txt.": "TEQUILA gửi truy cập đến các trang một cách chậm rãi, dưới tên của chính nó, và tuân theo tệp robots.txt của họ.",
   "TEQUILA backup saved to:": "Bản sao lưu TEQUILA đã lưu tại:",
   "TEQUILA comes without mods and without sources. Add the address of a site or catalog you trust, and its mods show up here.": "TEQUILA không kèm sẵn mod hay nguồn mod. Hãy thêm địa chỉ của một trang web hoặc danh mục bạn tin tưởng, mod của nguồn đó sẽ hiện ở đây.",

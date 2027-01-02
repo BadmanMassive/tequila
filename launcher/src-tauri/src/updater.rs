@@ -1109,8 +1109,21 @@ fn download(
     Ok((downloaded, format!("{:x}", hasher.finalize())))
 }
 
+/// There is no such release.
+#[derive(Debug)]
+struct NotThere;
+
+impl std::fmt::Display for NotThere {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SHA256SUMS.txt download returned HTTP {}", StatusCode::NOT_FOUND)
+    }
+}
+
+impl std::error::Error for NotThere {}
+
+/// `tell` gets the stage, a text for the player, the bytes so far and how many there are.
 fn download_verified_zip(
-    app: &AppHandle,
+    tell: &dyn Fn(&str, String, u64, Option<u64>),
     client: &Client,
     info: &UpdateInfo,
     dir: &Path,
@@ -1133,8 +1146,7 @@ fn download_verified_zip(
         "Refusing checksums from an unknown host"
     );
 
-    emit_progress(
-        app,
+    tell(
         "checking",
         format!("Fetching checksums for v{}…", info.latest_version),
         0,
@@ -1144,6 +1156,9 @@ fn download_verified_zip(
         .get(checksums_url)
         .send()
         .context("GitHub could not be reached. Nothing was changed. Downloading SHA256SUMS.txt")?;
+    if sums_resp.status() == StatusCode::NOT_FOUND {
+        bail!(NotThere);
+    }
     ensure!(
         sums_resp.status().is_success(),
         "SHA256SUMS.txt download returned HTTP {}",
@@ -1168,8 +1183,7 @@ fn download_verified_zip(
     let expected_hash = parse_checksum(&sums_text, ASSET_NAME)
         .with_context(|| format!("SHA256SUMS.txt did not contain a SHA-256 entry for {ASSET_NAME}"))?;
 
-    emit_progress(
-        app,
+    tell(
         "downloading",
         format!("Downloading TEQUILA v{}…", info.latest_version),
         0,
@@ -1193,7 +1207,7 @@ fn download_verified_zip(
                     true => "The connection was lost. Trying again…".to_owned(),
                     false => format!("Downloading TEQUILA v{}…", info.latest_version),
                 };
-                emit_progress(app, "downloading", message, downloaded, total);
+                tell("downloading", message, downloaded, total);
                 last_emit = Instant::now();
             }
         },
@@ -1201,10 +1215,9 @@ fn download_verified_zip(
     let total = Some(downloaded);
     temp.as_file_mut().seek(SeekFrom::Start(0))?;
 
-    emit_progress(
-        app,
+    tell(
         "verifying",
-        "Verifying SHA-256 checksum…",
+        "Verifying SHA-256 checksum…".to_owned(),
         downloaded,
         total,
     );
@@ -1832,6 +1845,15 @@ pub fn install_release(
     install_verified_info(app, base, core_exe, info)
 }
 
+/// The folder of the release: where the game's `tequila.exe` is, else this launcher's.
+fn install_folder(core_exe: &Path, current_exe: &Path) -> Result<PathBuf> {
+    [core_exe, current_exe]
+        .into_iter()
+        .filter(|exe| !exe.as_os_str().is_empty())
+        .find_map(|exe| exe.parent().map(Path::to_owned))
+        .context("Could not determine TEQUILA install directory")
+}
+
 fn install_verified_info(
     app: &AppHandle,
     base: &Path,
@@ -1839,23 +1861,13 @@ fn install_verified_info(
     info: UpdateInfo,
 ) -> Result<UpdateInfo> {
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
-    let install_dir = if !core_exe.as_os_str().is_empty() {
-        core_exe
-            .parent()
-            .map(Path::to_owned)
-            .or_else(|| current_exe.parent().map(Path::to_owned))
-            .context("Could not determine TEQUILA install directory")?
-    } else {
-        current_exe
-            .parent()
-            .map(Path::to_owned)
-            .context("Could not determine TEQUILA install directory")?
-    };
+    let install_dir = install_folder(core_exe, &current_exe)?;
 
     ensure_ready(&install_dir)?;
     // (For one read, not for the whole download.)
     let client = http_client(Duration::from_secs(30))?;
-    let temp = download_verified_zip(app, &client, &info, &install_dir)?;
+    let tell = |stage: &str, message: String, bytes, total| emit_progress(app, stage, message, bytes, total);
+    let temp = download_verified_zip(&tell, &client, &info, &install_dir)?;
 
     emit_progress(
         app,
@@ -1889,6 +1901,120 @@ fn install_verified_info(
     }
     app.exit(0);
     Ok(info)
+}
+
+/// Files of this release that launchers up to 1.1.0 leave out when they install it: they do not know them yet.
+const LEFT_OUT: [&str; 4] = [
+    "native/dstorage.dll",
+    "native/dstoragecore.dll",
+    "native/tequila-modhost.dll",
+    "tools/tequila-modtool.exe",
+];
+/// In the release's folder: the version whose files were all looked at. What is missing after that was taken away by
+/// the player or a virus scanner, and is not downloaded at every start.
+const LOOKED_AT: &str = ".tequila-files-checked";
+
+/// The release this launcher came from. 2.0.0-legacy has a tag that no launcher reads as a version.
+fn own_tag(version: &str) -> String {
+    let prefix = if version.ends_with("-legacy") { "manual-" } else { "v" };
+    format!("{prefix}{version}")
+}
+
+fn lacks_files(root: &Path) -> bool {
+    // (Not in a developer's build folder.)
+    ["tequila.exe", "native/tequila_native.dll"].iter().all(|name| root.join(name).is_file())
+        && LEFT_OUT.iter().any(|name| !root.join(name).exists())
+        && !fs::read_to_string(root.join(LOOKED_AT)).is_ok_and(|version| version == CURRENT_VERSION)
+}
+
+/// The ZIP of the release this launcher came from.
+fn download_own_release(dir: &Path) -> Result<NamedTempFile> {
+    let client = http_client(Duration::from_secs(30))?;
+    let tag = own_tag(CURRENT_VERSION);
+    let mut result = Err(anyhow!(NotThere));
+    // A release candidate is only in the other repository. Whatever comes has to be this very build, see `add_left_out`.
+    for source in sources(true) {
+        let asset = |name: &str| format!("https://github.com/{}/releases/download/{tag}/{name}", source.repo);
+        let info = UpdateInfo {
+            current_version: CURRENT_VERSION.to_owned(),
+            latest_version: CURRENT_VERSION.to_owned(),
+            update_available: false,
+            release_name: tag.clone(),
+            release_url: format!("https://github.com/{}/releases/tag/{tag}", source.repo),
+            notes: String::new(),
+            asset_url: Some(asset(ASSET_NAME)),
+            asset_size: None,
+            checksums_url: Some(asset(CHECKSUMS_NAME)),
+            source: source.name.to_owned(),
+        };
+        result = download_verified_zip(&|_, _, _, _| {}, &client, &info, dir);
+        if !result.as_ref().is_err_and(|error| error.is::<NotThere>()) {
+            break;
+        }
+    }
+    result
+}
+
+/// Adds the files of this release that the launcher before left out. Nothing that is there is changed. Returns whether
+/// files were added.
+pub fn complete_release(core_exe: &Path) -> Result<bool> {
+    let root = install_folder(core_exe, &std::env::current_exe().context("Locating current launcher executable")?)?;
+    if !lacks_files(&root) {
+        return Ok(false);
+    }
+    ensure_ready(&root)?;
+    let zip = download_own_release(&root)?;
+    // The launcher before may still take this version back.
+    version_switch::wait_for_watch(&root, version_switch::LONGEST)?;
+    let added = add_left_out(zip.reopen().context("Reopening the downloaded release")?, &root)?;
+    write_atomic_file(&root.join(LOOKED_AT), CURRENT_VERSION.as_bytes())?;
+    Ok(added)
+}
+
+fn add_left_out(archive: File, root: &Path) -> Result<bool> {
+    let _lock = install_lock(root)?;
+    ensure!(!root.join(JOURNAL).try_exists()?, "Restart to finish the previous update");
+    let mut archive = ZipArchive::new(archive).context("Opening downloaded ZIP archive")?;
+    let read = |member: &mut zip::read::ZipFile<'_, File>| -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        member.take(MAX_RELEASE_MEMBER + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() as u64 <= MAX_RELEASE_MEMBER, "Archive member exceeded size limit");
+        Ok(bytes)
+    };
+    // The same version can have been built twice: files of another build are not mixed in.
+    let game = read(&mut archive.by_name("tequila.exe").context("The release has no tequila.exe")?)?;
+    if fs::read(root.join("tequila.exe"))? != game {
+        eprintln!("updater: the installed tequila.exe is not the released one, so its missing files are not added");
+        return Ok(false);
+    }
+    drop(game);
+    // An existing benchmark may have custom routes or settings. Do not mix it with a new one.
+    let benchmark = !root.join("benchmark/VIrage.asi").exists();
+    let mut files: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    for i in 0..archive.len() {
+        let mut member = archive.by_index(i).context("Reading ZIP entry")?;
+        let Some(rel) = allowed_release_entry(member.name()) else { continue };
+        let name = rel.to_string_lossy().replace('\\', "/");
+        if !LEFT_OUT.contains(&name.as_str()) && !(benchmark && rel.starts_with("benchmark")) {
+            continue;
+        }
+        ensure!(!member.is_symlink(), "Archive contains unsupported symlink entry {name}");
+        ensure_no_symlink_components(root, &rel)?;
+        if root.join(&rel).try_exists()? {
+            continue;
+        }
+        let bytes = read(&mut member).with_context(|| format!("Extracting {name}"))?;
+        if rel.starts_with("benchmark") {
+            ensure!(crate::runtimes::benchmark_hash(&name) == Some(sha_hex(&bytes).as_str()), "Invalid VIrage file {name}");
+        }
+        files.push((rel, bytes));
+    }
+    // Last the ones that are looked for at the next start, should this be cut short.
+    files.sort_by_key(|(rel, _)| !rel.starts_with("benchmark"));
+    for (rel, bytes) in &files {
+        write_atomic_file(&root.join(rel), bytes)?;
+    }
+    Ok(!files.is_empty())
 }
 
 /// The ZIP, what is in it and the copies of what it replaces: about 500 MB for 1.0.0.
@@ -3045,6 +3171,108 @@ mod tests {
             assert_eq!(fs::read(dir.join(name)).unwrap(), b"old");
         }
         assert!(!dir.join(format!("nvidia-od/{stem}.dxil")).exists());
+    }
+
+    #[test]
+    fn a_release_finds_its_own_files() {
+        assert_eq!(own_tag("2.0.0"), "v2.0.0");
+        assert_eq!(own_tag("2.0.0-rc2"), "v2.0.0-rc2");
+        assert_eq!(own_tag("2.0.0-legacy"), "manual-2.0.0-legacy");
+        for name in LEFT_OUT {
+            assert!(allowed_release_entry(name).is_some(), "{name}");
+        }
+    }
+
+    /// An install as a launcher before 2.0 leaves it, and the ZIP of its release.
+    fn cut_install(root: &Path, game: &[u8], extra: &[(&str, &[u8])]) -> File {
+        for (name, bytes) in [("tequila.exe", &b"game"[..]), ("native/tequila_native.dll", b"native"), ("native/dstorage.dll", b"the player's")] {
+            write_atomic_file(&root.join(name), bytes).unwrap();
+        }
+        let mut file = tempfile::tempfile().unwrap();
+        let mut zip = zip::ZipWriter::new(&mut file);
+        let shipped = LEFT_OUT.map(|name| (name, &b"new"[..]));
+        for (name, bytes) in shipped.into_iter().chain([("tequila.exe", game), ("README.md", b"new"), ("native/other.dll", b"new")]).chain(extra.iter().copied()) {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file
+    }
+
+    #[test]
+    fn files_the_old_launcher_left_out_are_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert!(!lacks_files(root), "no release here");
+        let zip = cut_install(root, b"game", &[]);
+        assert!(lacks_files(root));
+        assert!(add_left_out(zip, root).unwrap());
+        assert_eq!(fs::read(root.join("native/dstorage.dll")).unwrap(), b"the player's", "what is there stays");
+        for name in &LEFT_OUT[1..] {
+            assert_eq!(fs::read(root.join(name)).unwrap(), b"new", "{name}");
+        }
+        for name in ["README.md", "native/other.dll"] {
+            assert!(!root.join(name).exists(), "{name}");
+        }
+        assert!(!lacks_files(root));
+    }
+
+    #[test]
+    fn files_of_another_build_are_not_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert!(!add_left_out(cut_install(root, b"another build", &[]), root).unwrap());
+        assert!(!root.join("tools").exists() && !root.join("native/tequila-modhost.dll").exists());
+        // Looked at once: not downloaded again at the next start, but again for the next version.
+        fs::write(root.join(LOOKED_AT), CURRENT_VERSION).unwrap();
+        assert!(!lacks_files(root));
+        fs::write(root.join(LOOKED_AT), "1.9.0").unwrap();
+        assert!(lacks_files(root));
+    }
+
+    #[test]
+    fn only_the_pinned_benchmark_is_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let zip = cut_install(root, b"game", &[("benchmark/VIrage.ini", b"something else")]);
+        assert!(add_left_out(zip, root).is_err());
+        assert!(!root.join("benchmark").exists() && !root.join("tools").exists());
+        // The player's own benchmark is not looked at.
+        write_atomic_file(&root.join("benchmark/VIrage.asi"), b"custom").unwrap();
+        let zip = cut_install(root, b"game", &[("benchmark/VIrage.ini", b"something else")]);
+        assert!(add_left_out(zip, root).unwrap());
+        assert!(!root.join("benchmark/VIrage.ini").exists());
+    }
+
+    /// The package of this version, after an update by a launcher before 2.0. TEQUILA_TEST_ZIP names the package.
+    #[test]
+    #[ignore = "needs a built package"]
+    fn a_built_package_is_completed() {
+        let zip = std::env::var_os("TEQUILA_TEST_ZIP").expect("TEQUILA_TEST_ZIP");
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (mut expected, mut cut) = (Vec::new(), Vec::new());
+        let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+        for i in 0..archive.len() {
+            let mut member = archive.by_index(i).unwrap();
+            let (name, mut bytes) = (member.name().to_owned(), Vec::new());
+            member.read_to_end(&mut bytes).unwrap();
+            if LEFT_OUT.contains(&name.as_str()) || name.starts_with("benchmark/") {
+                cut.push(name.clone());
+            } else {
+                write_atomic_file(&root.join(&name), &bytes).unwrap();
+            }
+            expected.push((name, bytes));
+        }
+        assert!(lacks_files(root));
+        assert!(add_left_out(File::open(&zip).unwrap(), root).unwrap());
+        assert!(!lacks_files(root));
+        for (name, bytes) in &expected {
+            assert!(fs::read(root.join(name)).is_ok_and(|there| there == *bytes), "{name}");
+        }
+        println!("added {cut:?}");
+        assert!(LEFT_OUT.iter().all(|name| cut.iter().any(|there| there == name)));
     }
 
     /// Install a Native-only package over an older install, then roll back. The player's files and
