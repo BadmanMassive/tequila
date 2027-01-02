@@ -88,6 +88,8 @@
 - **Corrections to the game's shaders (`dev#402`).** `LARP_PACK_CORRECTIONS=0` turns them off. By **thefrizzynero**, after **EngineHook**.
 - **Power cables are as thin as they should be (Native, `dev#403`).** `LARP_PC_CABLE_WIDTH=0` goes back. By **thefrizzynero**, after **EngineHook**.
 - **Files of the Fast-Stream Cache stay open until the last read is over (Native, `dev#405`).** By **thefrizzynero**.
+- **Pre-build Fast-Stream Cache with idle `vise-textures.asi` (Native, `Ememas07#183`):** pre-building the Fast-Stream Cache is no longer blocked when `vise-textures.asi` is present without any `.dgtex` texture mods. By **albiiced**.
+- **Tequila Mod Tool initial install folder (Tools, `Ememas07#182`):** launching `tools\tequila-modtool.exe` now prefers the Tequila installation holding it over an older saved path in `last-root.txt`. By **albiiced**.
 - **The log names the place where a graphics card stopped (Native, `dev#404`),** in long lists too, and says whether DirectStorage was still working. By **thefrizzynero**.
 - **Textures the game writes as raw numbers (Native, `Ememas07#172`)** are bound as such. `LARP_PC_RAW_UAV_TWIN=0` goes back. By **albiiced**.
 - **Frame generation, pacing and NVIDIA driver settings (Native, part of `Ememas07#167`):** settings that were being tried when the game crashed are taken back at the next start. `LARP_NV_CLEAR_FORCED_FG=1` clears a frame generation multiplier forced in the driver. By **albiiced**.
