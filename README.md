@@ -2,7 +2,7 @@
 
 **[💬 Join Tequila on Fluxer](https://fluxer.gg/bRXXJq3X)** · **[☕ Support on Buy Me a Coffee](https://buymeacoffee.com/recompdev)**
 
-**Tequila v2.0.0-rc1** is a Windows D3D12 compatibility runtime with its own desktop launcher, focused on clean visuals, smooth frame pacing, and stability on NVIDIA RTX GPUs (8 GB to 16 GB+) and modern multi-core CPUs.
+**Tequila v2.0.0** is a Windows D3D12 compatibility runtime with its own desktop launcher, focused on clean visuals, smooth frame pacing, and stability on NVIDIA RTX GPUs (8 GB to 16 GB+) and modern multi-core CPUs.
 
 > **GPU support: NVIDIA RTX recommended.** AMD Radeon and Intel Arc are supported since v0.8 as **early support** (with major AMD RDNA layout, probe, and water-sparkle UX improvements in v1.0.0): it does not work on every card yet.
 
@@ -15,6 +15,16 @@
 - **Support development:** [Buy Me a Coffee](https://buymeacoffee.com/recompdev)
 
 ---
+
+## What's New in v2.0.0
+
+**This release runs Native only.** For the Classic renderer, use **2.0.0-legacy**. The full list is in [CHANGELOG.md](CHANGELOG.md).
+
+- **Liquid Glass Launcher & Classic Toggle:** new Liquid Glass look (default) with Home page, Sunset pink-to-blue gradients, settings tree, starred Quick settings, profiles, 75–150% UI scale, golden Donate placement in both layouts, quick top-right Classic ↔ Liquid Glass toggle, Release Notes with version rollback back to v0.7.0, and **Benchmark** (VIrage) beside Play.
+- **Fast-Stream Cache (LZ4 + Pre-build):** LZ4 is now the default (~90 GB full vs ~190 GB), with a **Pre-build Cache** button beside Play for every cache size and automatic download of files skipped by older updaters.
+- **Engine, VIPT & VRAM Upgrades:** faster and cleaner VIPT (18 lighting fixes + native 4K on 16 GB+ GPUs), full-resolution sun shadows, 1 ms streamed-texture frame budget, lower VRAM usage (default on ≤12 GB NVIDIA cards + up to 265 MiB RT savings + dynamic hair memory + "Free VRAM now" in F10), high-FPS script/water/weather timer fixes, fifth-frame GPU hang fix, and full **Tune my PC** + **Free-camera photo mode** in F10.
+- **Upscaling, Frame Gen & Mods:** DLSS Frame Generation 5×/6× on RTX 50, OptiScaler FG Input/Output routing, experimental OptiScaler-F5 & ANR support, **Tequila Mod Tool** & Mod Host, and expanded **DualSense** haptics (Trigger Style, Road Feel, Hits & Doors, Better car feeling, lower Bluetooth latency, full-press trigger calibration).
+- **Shader note:** `render.pack` prepares once on first launch, and the Fast-Stream Cache rebuilds from scratch for the new LZ4 layout.
 
 ## What's New in v1.1.0-rc1
 

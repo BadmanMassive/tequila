@@ -1264,7 +1264,7 @@ dependencies = [
 
 [[package]]
 name = "larp-backups"
-version = "2.0.0-rc1"
+version = "2.0.0"
 dependencies = [
  "tracing",
  "windows-sys 0.61.2",
@@ -1310,7 +1310,7 @@ dependencies = [
 
 [[package]]
 name = "larp-hdr"
-version = "2.0.0-rc1"
+version = "2.0.0"
 dependencies = [
  "tracing",
  "windows",
@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "larp-modman"
-version = "2.0.0-rc1"
+version = "2.0.0"
 
 [[package]]
 name = "larp-opus"
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "larp-rays"
-version = "2.0.0-rc1"
+version = "2.0.0"
 dependencies = [
  "tracing",
 ]
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "larp-triggers"
-version = "2.0.0-rc1"
+version = "2.0.0"
 dependencies = [
  "tracing",
  "windows-sys 0.61.2",
@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "larp-wide"
-version = "2.0.0-rc1"
+version = "2.0.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -2566,7 +2566,7 @@ dependencies = [
 
 [[package]]
 name = "tequila-modtool"
-version = "2.0.0-rc1"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2581,7 +2581,7 @@ dependencies = [
 
 [[package]]
 name = "tequila-overlay"
-version = "2.0.0-rc1"
+version = "2.0.0"
 dependencies = [
  "smallvec",
  "tracing",
